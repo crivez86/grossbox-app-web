@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A gennaio inizi tu · GrossBox Rubano</title>
+<meta name="description" content="Parti da zero? Al GrossBox di Rubano impari tutto in 3 lezioni con il coach, negli orari che vuoi tu. Percorso OnRamp a 100 €.">
+<meta property="og:title" content="A gennaio inizi tu · GrossBox Rubano">
+<meta property="og:description" content="Percorso OnRamp: 3 lezioni con il coach, negli orari che vuoi tu. Poi entri in classe.">
+<meta property="og:image" content="https://static.wixstatic.com/media/0313be_e185b409d21949b9b8afa4014489fc76~mv2.jpeg/v1/fill/w_1200,h_1600,q_80,enc_auto/allenamento.jpg">
+<meta name="theme-color" content="#0c0c0c">
+<link rel="icon" href="https://static.wixstatic.com/media/ece36a_42a19fcd89194e52be0920e7838d6aeb~mv2.png/v1/fit/w_560,h_360,q_90,enc_auto/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--acc:#fd7205;--acc2:#ff9a4a;--bg:#0c0c0c;--bg2:#151515;--card:#1b1b1b;--line:rgba(244,244,242,.12);--txt:#f4f4f2;--muted:#c4c4c0;--cond:'Barlow Condensed','Arial Narrow',sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:'Barlow',system-ui,sans-serif;font-size:18px;line-height:1.45;-webkit-font-smoothing:antialiased;padding-bottom:84px}
+img{max-width:100%;display:block}
+a{color:var(--acc)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+h1,h2,h3{font-family:var(--cond);font-weight:800;text-transform:uppercase;line-height:.92;margin:0}
+h2{font-size:clamp(42px,8vw,64px);margin-bottom:18px}
+h2 em,h1 em{font-style:normal;color:var(--acc)}
+.hl{display:inline-block;background:var(--acc);color:#111;padding:4px 16px 0;transform:skewX(-8deg);margin-left:-6px}
+.kick{display:inline-block;background:var(--txt);color:#111;font-family:var(--cond);font-weight:700;font-size:16px;letter-spacing:2.5px;text-transform:uppercase;padding:6px 16px;transform:skewX(-8deg)}
+section{padding:64px 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:14px;padding:17px 26px;font-family:var(--cond);font-weight:800;font-size:26px;letter-spacing:.5px;text-transform:uppercase;text-decoration:none;cursor:pointer;transition:transform .15s,background .15s}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--acc);color:#111}
+.btn.pri:hover{background:var(--acc2)}
+.btn.ghost{background:transparent;color:var(--txt);border:2px solid var(--line)}
+.btn.ghost:hover{border-color:var(--txt)}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+/* hero */
+.hero{position:relative;min-height:92vh;display:flex;align-items:flex-end;padding:150px 0 40px;overflow:hidden}
+.hero .bg{position:absolute;inset:0;background:url(https://static.wixstatic.com/media/0313be_e185b409d21949b9b8afa4014489fc76~mv2.jpeg/v1/fill/w_1200,h_1600,q_80,enc_auto/allenamento.jpg) 50% 30%/cover no-repeat}
+.hero .bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(12,12,12,.55) 0%,rgba(12,12,12,.25) 30%,rgba(12,12,12,.85) 62%,#0c0c0c 100%)}
+.hero .top{position:absolute;left:0;right:0;top:18px;z-index:2}
+.hero .top .wrap{display:flex;align-items:center;justify-content:space-between}
+.hero .logo{width:130px;height:160px;object-fit:contain;margin:-34px 0;flex:0 0 auto}
+.hero .top .kick{font-size:13px;letter-spacing:2px;white-space:nowrap;padding:5px 12px}
+.hero .in{position:relative;z-index:2}
+.hero h1{font-size:clamp(64px,17vw,150px);margin:0 0 16px}
+.hero p.lead{font-size:clamp(20px,4.6vw,24px);font-weight:600;max-width:560px;margin:0 0 20px}
+.prezzo{display:inline-flex;align-items:center;gap:16px;background:rgba(12,12,12,.7);border:2px solid var(--acc);border-radius:14px;padding:10px 18px;margin-bottom:22px}
+.prezzo b{font-family:var(--cond);font-size:24px;line-height:1;text-transform:uppercase}
+.prezzo span{font-family:var(--cond);font-size:44px;line-height:1;font-weight:800;color:var(--acc);white-space:nowrap}
+.cta{display:flex;flex-wrap:wrap;gap:12px;max-width:640px}
+.cta .btn{white-space:nowrap}
+.cta .btn{flex:1 1 240px}
+/* liste */
+.chk{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+.chk li{display:flex;gap:14px;align-items:flex-start;font-size:19px}
+.chk li::before{content:"";flex:0 0 28px;height:28px;border-radius:8px;background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23111' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat;margin-top:1px}
+.passi{display:grid;gap:16px;counter-reset:p}
+.passo{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 22px 22px 96px;min-height:120px}
+.passo::before{counter-increment:p;content:counter(p);position:absolute;left:22px;top:18px;font-family:var(--cond);font-weight:800;font-size:76px;line-height:.9;color:var(--acc)}
+.passo h3{font-size:32px;margin-bottom:6px}
+.passo p{margin:0;color:var(--muted)}
+.duo{display:grid;gap:26px;align-items:center}
+.foto{border-radius:20px;overflow:hidden;aspect-ratio:4/5;background:#222}
+.foto img{width:100%;height:100%;object-fit:cover}
+.classi{display:grid;gap:10px}
+.classe{background:var(--card);border-left:6px solid var(--acc);border-radius:10px;padding:14px 18px}
+.classe h3{font-size:30px;color:var(--acc)}
+.classe p{margin:2px 0 0;color:var(--muted)}
+.plus{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.plus div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.plus h3{font-size:28px;margin-bottom:4px}
+.plus p{margin:0;color:var(--muted);font-size:16px}
+.box-prezzo{background:linear-gradient(135deg,#1d1209,#141414 60%);border:2px solid var(--acc);border-radius:22px;padding:28px}
+.box-prezzo .cifra{font-family:var(--cond);font-weight:800;font-size:96px;line-height:.9;color:var(--acc)}
+.box-prezzo small{display:block;color:var(--muted);font-size:16px;margin-top:10px}
+details{border-bottom:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;font-weight:700;font-size:19px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-family:var(--cond);font-size:30px;line-height:.8;color:var(--acc)}
+details[open] summary::after{content:"–"}
+details p{margin:10px 0 0;color:var(--muted)}
+/* modulo */
+#modulo{background:var(--bg2);border-top:1px solid var(--line)}
+form{display:grid;gap:14px;max-width:620px}
+.riga{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:grid;gap:6px;font-weight:700;font-size:16px}
+label small{font-weight:400;color:var(--muted)}
+input,select{width:100%;font:inherit;font-size:18px;color:var(--txt);background:#0f0f0f;border:2px solid var(--line);border-radius:12px;padding:14px}
+select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%23fd7205' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:20px;padding-right:44px}
+.consenso{display:flex;gap:12px;align-items:flex-start;font-weight:400;font-size:15px;color:var(--muted)}
+.consenso input{width:24px;height:24px;flex:0 0 24px;accent-color:var(--acc);margin-top:2px}
+.hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
+.err{color:#ff8a80;font-weight:700;min-height:1em;margin:0}
+.ok{display:none;background:var(--card);border:2px solid #2e7d32;border-radius:18px;padding:26px;max-width:620px}
+.ok h3{font-size:42px;margin-bottom:10px}
+footer{padding:40px 0 30px;color:var(--muted);font-size:15px;border-top:1px solid var(--line)}
+footer a{color:var(--muted)}
+.barra{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(12,12,12,.94);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));transition:transform .25s}
+.barra.via{transform:translateY(120%)}
+.barra .btn{width:100%;max-width:620px;margin:0 auto;display:flex;font-size:24px;padding:14px}
+@media (min-width:820px){
+  body{padding-bottom:0}.barra{display:none}
+  .duo{grid-template-columns:1fr 1fr;gap:48px}
+  .passi{grid-template-columns:repeat(3,1fr)}
+  .plus{grid-template-columns:repeat(4,1fr)}
+  .hero{min-height:88vh}.hero .bg{background-position:center 30%}
+  .hero .logo{width:190px;height:234px;margin:-50px 0}.hero .top .kick{font-size:16px}
+}
+@media (max-width:420px){.riga{grid-template-columns:1fr}.plus{grid-template-columns:1fr}}
+.cookie{position:fixed;left:12px;right:12px;bottom:12px;z-index:40;max-width:560px;margin:0 auto;background:#1b1b1b;border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.6);display:none}
+.cookie.on{display:block}
+.cookie p{margin:0 0 14px;font-size:15px;color:var(--muted)}
+.cookie p b{color:var(--txt)}
+.cookie .bt{display:flex;gap:10px}
+.cookie .bt .btn{flex:1;font-size:20px;padding:12px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.barra{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="bg" role="img" aria-label="Un atleta del GrossBox solleva il bilanciere sopra la testa"></div>
+  <div class="top"><div class="wrap"><span class="kick">Crosstraining · Rubano (PD)</span><img class="logo" src="https://static.wixstatic.com/media/ece36a_42a19fcd89194e52be0920e7838d6aeb~mv2.png/v1/fit/w_560,h_360,q_90,enc_auto/logo.png" alt="GrossBox Franc1"></div></div>
+  <div class="wrap in">
+    <h1>A gennaio<br><span class="hl">inizi tu.</span></h1>
+    <p class="lead">Parti da zero? Bene così. Ti insegniamo tutto in 3 lezioni con il coach, negli orari che vuoi tu. Poi entri in classe con il gruppo.</p>
+    <div class="prezzo"><b>Percorso OnRamp<br>3 lezioni con il coach</b><span>100 €</span></div>
+    <div class="cta" id="ctaHero">
+      <a class="btn pri" href="#modulo" data-traccia="hero">Voglio iniziare</a>
+      <a class="btn ghost wa" href="https://wa.me/393899275172?text=Ciao%20GrossBox!%20Vorrei%20informazioni%20sul%20percorso%20OnRamp%20di%20gennaio." target="_blank" rel="noopener">Scrivici su WhatsApp</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap duo">
+    <div>
+      <h2>È per te <em>se…</em></h2>
+      <ul class="chk">
+        <li>Non ti alleni da tempo e vuoi ripartire con qualcuno che ti segue.</li>
+        <li>Non hai mai fatto crosstraining e non sai da dove cominciare.</li>
+        <li>In palestra ti annoi: cerchi allenamenti sempre diversi, in gruppo.</li>
+        <li>Vuoi rimetterti in forma, diventare più forte e stare meglio.</li>
+      </ul>
+      <p style="color:var(--muted);margin:20px 0 0">Non serve essere già in forma: si parte dal tuo livello e il coach adatta ogni esercizio.</p>
+    </div>
+    <div class="foto"><img src="https://static.wixstatic.com/media/0313be_459a41977e344b568c641837a9a0286c~mv2.jpeg/v1/fill/w_900,h_1000,q_80,enc_auto/coach.jpg" alt="Un coach del GrossBox corregge lo squat di un'atleta" loading="lazy" width="900" height="1000"></div>
+  </div>
+</section>
+
+<section style="background:var(--bg2)">
+  <div class="wrap">
+    <h2>Come <em>funziona</em></h2>
+    <div class="passi">
+      <div class="passo"><h3>Lasciaci i tuoi dati</h3><p>Compili il modulo qui sotto: ti ricontattiamo noi per conoscerci e fissare le lezioni.</p></div>
+      <div class="passo"><h3>3 lezioni OnRamp</h3><p>Con il coach impari i movimenti di base, la tecnica e come allenarti in sicurezza. Giorni e orari li scegli tu.</p></div>
+      <div class="passo"><h3>Entri in classe</h3><p>Finito l'OnRamp scegli l'abbonamento e la classe che fa per te. Da lì ti alleni con il gruppo.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap duo">
+    <div class="foto" style="aspect-ratio:1/1"><img src="https://static.wixstatic.com/media/0313be_f97374146e8846b2a2274a3a7ab5f3bf~mv2.jpeg/v1/fill/w_900,h_900,q_80,enc_auto/classe.jpg" alt="Una classe del GrossBox ai remoergometri" loading="lazy" width="900" height="900"></div>
+    <div>
+      <h2>Poi scegli <em>la tua classe</em></h2>
+      <div class="classi">
+        <div class="classe"><h3>CrossTraining</h3><p>Forza, ginnastica e fiato. Mattina, pranzo e sera, dal lunedì al venerdì.</p></div>
+        <div class="classe"><h3>Strength e Weightlifting</h3><p>Forza e tecnica con il bilanciere.</p></div>
+        <div class="classe"><h3>Skill Class</h3><p>La tecnica dei movimenti, uno alla volta.</p></div>
+        <div class="classe"><h3>Saturday's Class</h3><p>Il sabato ci si allena a team.</p></div>
+        <div class="classe"><h3>Open Gym</h3><p>Per conto tuo, tutti i giorni dalle 6 alle 22.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="background:var(--bg2)">
+  <div class="wrap">
+    <h2>Non è solo <span class="hl">allenamento.</span></h2>
+    <div class="plus">
+      <div><h3>Programma Badge</h3><p>Ogni classe conta. A fine anno vieni premiato.</p></div>
+      <div><h3>Un gruppo unito</h3><p>Entri da solo, trovi una squadra.</p></div>
+      <div><h3>I party</h3><p>Ci alleniamo forte, festeggiamo meglio.</p></div>
+      <div><h3>I contest</h3><p>Sfide e gare interne: mettiti alla prova.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap duo">
+    <div class="box-prezzo">
+      <span class="kick">Percorso OnRamp</span>
+      <div class="cifra" style="margin-top:16px">100 €</div>
+      <ul class="chk" style="margin-top:18px">
+        <li>3 lezioni con il coach</li>
+        <li>Giorni e orari a tua scelta</li>
+        <li>Tecnica, posizioni e sicurezza</li>
+        <li>Poi entri in classe con il gruppo</li>
+      </ul>
+      <small>Al primo ingresso serve il tesseramento con assicurazione (35 €) e il certificato medico sportivo non agonistico.</small>
+    </div>
+    <div>
+      <h2>Domande <em>frequenti</em></h2>
+      <details><summary>Non sono in forma: posso iniziare?</summary><p>Sì, l'OnRamp esiste proprio per questo. Si parte dal tuo livello e ogni esercizio viene adattato a te.</p></details>
+      <details><summary>Quando faccio le 3 lezioni?</summary><p>Le fissiamo insieme, nei giorni e negli orari che ti sono più comodi.</p></details>
+      <details><summary>Serve il certificato medico?</summary><p>Sì, quello sportivo non agonistico. Abbiamo convenzioni con alcuni centri medici della zona: te le indichiamo noi.</p></details>
+      <details><summary>Cosa devo portare?</summary><p>Scarpe da ginnastica pulite, abbigliamento comodo e una borraccia.</p></details>
+      <details><summary>E dopo l'OnRamp?</summary><p>Scegli l'abbonamento che fa per te e prenoti le classi dall'app GrossBox.</p></details>
+      <details><summary>Dove siete?</summary><p>Via Pitagora 16H, Rubano (PD).</p></details>
+    </div>
+  </div>
+</section>
+
+<section id="modulo">
+  <div class="wrap">
+    <h2>Inizia <em>a gennaio.</em></h2>
+    <p style="color:var(--muted);margin:-6px 0 22px;max-width:620px">Lasciaci i tuoi dati: ti ricontattiamo noi per fissare le tue 3 lezioni.</p>
+    <form id="form" novalidate>
+      <div class="riga">
+        <label>Nome<input name="nome" autocomplete="given-name" required></label>
+        <label>Cognome<input name="cognome" autocomplete="family-name"></label>
+      </div>
+      <label>Cellulare <small>(ti chiamiamo o scriviamo qui)</small><input name="telefono" type="tel" inputmode="tel" autocomplete="tel" required></label>
+      <label>Email <small>(facoltativa)</small><input name="email" type="email" inputmode="email" autocomplete="email"></label>
+      <label>Cosa vuoi ottenere?
+        <select name="obiettivo" required>
+          <option value="">Scegli…</option>
+          <option>Rimettermi in forma</option>
+          <option>Perdere peso</option>
+          <option>Diventare più forte</option>
+          <option>Imparare il crosstraining</option>
+          <option>Altro</option>
+        </select>
+      </label>
+      <div class="riga">
+        <label>Quando vuoi iniziare?
+          <select name="quando" required>
+            <option value="">Scegli…</option>
+            <option>Subito, a gennaio</option>
+            <option>Entro febbraio</option>
+            <option>Sto ancora valutando</option>
+          </select>
+        </label>
+        <label>Ti sei già allenato?
+          <select name="esperienza" required>
+            <option value="">Scegli…</option>
+            <option>Mai, parto da zero</option>
+            <option>Un po' di palestra</option>
+            <option>Sì, anche crosstraining</option>
+          </select>
+        </label>
+      </div>
+      <div class="hp" aria-hidden="true"><label>Sito<input name="sito" tabindex="-1" autocomplete="off"></label></div>
+      <label class="consenso"><input type="checkbox" name="privacy" required><span>Acconsento a essere ricontattato da ASD Grossfit per questa richiesta. <a href="/privacy.html" target="_blank" rel="noopener">Informativa privacy</a></span></label>
+      <p class="err" role="alert" id="err"></p>
+      <button class="btn pri" type="submit" id="invia">Voglio iniziare</button>
+    </form>
+    <div class="ok" id="ok" role="status" tabindex="-1">
+      <h3>Fatto, <span id="okNome"></span>!</h3>
+      <p>Abbiamo ricevuto la tua richiesta: ti ricontattiamo noi per fissare le tue 3 lezioni di OnRamp.</p>
+      <p style="color:var(--muted)">Hai fretta? Scrivici subito su WhatsApp.</p>
+      <a class="btn pri wa" style="margin-top:8px" href="https://wa.me/393899275172?text=Ciao%20GrossBox!%20Ho%20appena%20compilato%20il%20modulo%20per%20l%27OnRamp%20di%20gennaio." target="_blank" rel="noopener">WhatsApp 389 9275172</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><b style="color:var(--txt)">GrossBox</b> · ASD Grossfit · Via Pitagora 16H, 35030 Rubano (PD)<br>WhatsApp <a href="https://wa.me/393899275172">389 9275172</a> · <a href="https://www.asdgrossbox.com">asdgrossbox.com</a> · <a href="/privacy.html">Privacy</a> · <a href="#" id="apriCookie">Preferenze cookie</a></p>
+  </div>
+</footer>
+
+<div class="cookie" id="cookie" role="dialog" aria-live="polite" aria-label="Preferenze cookie">
+  <p><b>Cookie per la pubblicità.</b> Con il tuo consenso usiamo il pixel di Meta (Facebook e Instagram) per misurare quante persone arrivano dalle nostre inserzioni. Senza consenso la pagina funziona lo stesso. <a href="/privacy.html#cookie" target="_blank" rel="noopener">Privacy e cookie</a></p>
+  <div class="bt"><button class="btn ghost" type="button" id="cookieNo">Rifiuta</button><button class="btn pri" type="button" id="cookieSi">Accetta</button></div>
+</div>
+<div class="barra" id="barra"><a class="btn pri" href="#modulo" data-traccia="barra">Voglio iniziare · 100 €</a></div>
+
+<script>
+(function () {
+  // Pixel di Meta (dataset GrossBox 1505663168443155): parte solo dopo il consenso, la scelta resta salvata nel browser
+  var PIXEL = "1505663168443155", CHIAVE = "gb-cookie-ads";
+  var box = document.getElementById("cookie");
+  function leggi() { try { return localStorage.getItem(CHIAVE); } catch (e) { return null; } }
+  function salva(v) { try { localStorage.setItem(CHIAVE, v); } catch (e) { /* resta per questa visita */ } }
+  function caricaPixel() {
+    if (window.fbq) return;
+    !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = "2.0"; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+    window.fbq("init", PIXEL);
+    window.fbq("track", "PageView");
+  }
+  var scelta = leggi();
+  if (scelta === "si") caricaPixel(); else if (scelta !== "no") box.classList.add("on");
+  document.getElementById("cookieSi").addEventListener("click", function () { salva("si"); box.classList.remove("on"); caricaPixel(); });
+  document.getElementById("cookieNo").addEventListener("click", function () { salva("no"); box.classList.remove("on"); });
+  document.getElementById("apriCookie").addEventListener("click", function (e) { e.preventDefault(); box.classList.add("on"); });
+})();
+(function () {
+  var API = "https://www.asdgrossbox.com/_functions/gbapp";
+  var q = new URLSearchParams(location.search);
+  var fonte = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid"].filter(function (k) { return q.get(k); }).map(function (k) { return k + "=" + q.get(k).slice(0, 80); }).join("&") || (document.referrer ? "ref=" + document.referrer.slice(0, 120) : "diretto");
+  var form = document.getElementById("form"), err = document.getElementById("err"), btn = document.getElementById("invia");
+  var barra = document.getElementById("barra"), modulo = document.getElementById("modulo");
+  var vis = {};
+  if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (e) { vis[e.target.id] = e.isIntersecting; }); barra.classList.toggle("via", !!(vis.modulo || vis.ctaHero)); }, { threshold: 0.05 }); io.observe(modulo); io.observe(document.getElementById("ctaHero")); }
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    err.textContent = "";
+    var f = form.elements;
+    var tel = f.telefono.value.replace(/[\s.\-()/]/g, "");
+    if (!f.nome.value.trim()) return mostra("Scrivi il tuo nome.", f.nome);
+    if (!/^\+?\d{8,15}$/.test(tel)) return mostra("Controlla il numero di cellulare.", f.telefono);
+    if (f.email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return mostra("Controlla l'email.", f.email);
+    if (!f.obiettivo.value) return mostra("Scegli cosa vuoi ottenere.", f.obiettivo);
+    if (!f.quando.value) return mostra("Dicci quando vuoi iniziare.", f.quando);
+    if (!f.esperienza.value) return mostra("Dicci se ti sei già allenato.", f.esperienza);
+    if (!f.privacy.checked) return mostra("Serve il consenso per ricontattarti.", f.privacy);
+    btn.disabled = true; btn.textContent = "Invio…";
+    var dati = { azione: "richiestaInfo", nome: f.nome.value.trim(), cognome: f.cognome.value.trim(), telefono: tel, email: f.email.value.trim(),
+      obiettivo: f.obiettivo.value, quando: f.quando.value, esperienza: f.esperienza.value, privacy: true, sito: f.sito.value,
+      offerta: "OnRamp gennaio", fonte: fonte, pagina: location.pathname };
+    fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(dati) })
+      .then(function (r) { return r.json().catch(function () { return { errore: "Risposta non valida" }; }); })
+      .then(function (r) {
+        if (r && (r.ok === true || (r.risultato && r.risultato.ok))) {
+          form.style.display = "none";
+          document.getElementById("okNome").textContent = dati.nome;
+          var ok = document.getElementById("ok"); ok.style.display = "block"; ok.focus();
+          if (window.fbq) window.fbq("track", "Lead");
+        } else throw new Error((r && (r.errore || r.error || r.messaggio)) || "Invio non riuscito");
+      })
+      .catch(function (e) { btn.disabled = false; btn.textContent = "Voglio iniziare"; err.textContent = (e && e.message ? String(e.message).replace(/\.$/, "") + ". " : "") + "Riprova o scrivici su WhatsApp al 389 9275172."; });
+  });
+  function mostra(t, el) { err.textContent = t; if (el && el.focus) el.focus(); }
+})();
+</script>
+</body>
+</html>

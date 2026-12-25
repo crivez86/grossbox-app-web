@@ -1,0 +1,1210 @@
+#!/usr/bin/env python3
+"""GrossBox – collegamento tra GrossBox App e la porta HIKVISION DS-K1T502DBWX.
+
+Gira sul Raspberry Pi della palestra. Ogni 2 minuti scarica dall'app chi può entrare
+(codice di accesso, numero del QR e scadenza dell'abbonamento) e lo carica sulla porta tramite ISAPI,
+sulla rete locale. Ogni 2 secondi chiede all'app se qualcuno ha toccato "Apri la porta" (il controllo
+della posizione lo fa il server) e in quel caso apre la porta. Nessun dispositivo della palestra
+viene esposto a internet: è sempre il Raspberry a chiamare l'app.
+Ogni 5 minuti (ogni minuto dalle 4 alle 7) legge dalla porta gli ingressi (codice o QR) e li manda all'app,
+che li usa per i badge annuali e per accendere i condizionatori dell'OpenGym.
+Dalla versione 14, se al Raspberry è collegata una cassa (USB o, dalla 15, sul jack audio), a ogni ingresso riuscito
+saluta l'utente per nome ("Buongiorno Giulia, buon allenamento!"): la voce italiana (Piper) si scarica da sola la prima
+volta che trova un'uscita audio. Accensione, volume e uscita (automatica, USB o jack) si scelgono dall'app.
+Quando su grossbox.app c'è una versione nuova di questo programma, si aggiorna da solo;
+tiene aggiornato anche il robot di App Palestre (~/grossbox-ap), se c'è.
+
+Installazione in un colpo solo (sul Raspberry):
+  curl -fsSL https://www.grossbox.app/porta/installa.txt | bash
+
+Comandi:
+  python3 porta.py configura      indirizzo, utente e password della porta + abbinamento con l'app
+  python3 porta.py verifica       prova la porta e l'app senza cambiare nulla
+  python3 porta.py sincronizza    una sincronizzazione (con --prova mostra cosa farebbe)
+  python3 porta.py apri           apre la porta (prova del comando a distanza)
+  python3 porta.py avvia          sincronizza di continuo (lo usa il servizio)
+  python3 porta.py installa       avvio automatico all'accensione del Raspberry
+
+Solo Python 3 standard: non serve installare altro.
+"""
+import base64
+import getpass
+import http.client
+import hashlib
+import json
+import os
+import platform
+import queue
+import re
+import secrets
+import socket
+import subprocess
+import shutil
+import sys
+import tarfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+CARTELLA = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(CARTELLA, "config.json")
+STATO = os.path.join(CARTELLA, "stato.json")
+STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
+API = "https://www.asdgrossbox.com/_functions/gbapp"
+PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
+OGNI_SECONDI = 120
+VERSIONE = 16       # deve corrispondere a VERSIONE_PORTA nel server
+OGNI_SECONDI_COMANDI = 2
+PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
+OGNI_SECONDI_INGRESSI = 300
+# la mattina presto gli ingressi vanno all'app ogni minuto: accendono i condizionatori delle classi del mattino
+MATTINA_DALLE, MATTINA_ALLE, OGNI_SECONDI_MATTINA = 4 * 60, 7 * 60, 60
+ROBOT = os.path.expanduser("~/grossbox-ap/apppalestre.py")
+ROBOT_URL = "https://www.grossbox.app/ap/robot.txt"
+
+
+def attesa_ingressi():
+    t = time.localtime()
+    minuto = t.tm_hour * 60 + t.tm_min
+    return OGNI_SECONDI_MATTINA if MATTINA_DALLE <= minuto < MATTINA_ALLE else OGNI_SECONDI_INGRESSI
+
+
+def log(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+def leggi_testo(percorso):
+    try:
+        with open(percorso) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def scrivi_testo(percorso, testo):
+    try:
+        with open(percorso, "w") as f:
+            f.write(str(testo))
+    except OSError as e:
+        log("Non riesco a scrivere %s: %s" % (percorso, e))
+
+
+def leggi(percorso, predefinito):
+    try:
+        with open(percorso, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return predefinito
+
+
+def scrivi(percorso, dati):
+    tmp = percorso + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dati, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())   # se manca la corrente subito dopo, il file resta intero (vecchio o nuovo)
+    os.chmod(tmp, 0o600)   # dentro ci sono password e chiave: solo l'utente del Raspberry può leggerlo
+    os.replace(tmp, percorso)
+
+
+def scrivi_programma(percorso, testo):
+    """Sostituisce un programma in modo sicuro: tiene la copia di prima (.prec) e scrive il nuovo su disco prima di usarlo."""
+    if os.path.exists(percorso):
+        with open(percorso, encoding="utf-8") as f:
+            vecchio = f.read()
+        with open(percorso + ".prec", "w", encoding="utf-8") as f:
+            f.write(vecchio)
+    with open(percorso + ".nuovo", "w", encoding="utf-8") as f:
+        f.write(testo)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(percorso + ".nuovo", percorso)
+
+
+# ── porta Hikvision (ISAPI con autenticazione digest) ──
+class Porta:
+    def __init__(self, cfg):
+        self.base = "http://%s" % cfg["ip"]
+        mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        mgr.add_password(None, self.base, cfg["utente"], cfg["password"])
+        self.opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(mgr))
+
+    def chiama(self, metodo, percorso, corpo=None, xml=None, attesa=20):
+        if xml is not None:
+            dati, tipo = xml.encode("utf-8"), "application/xml"
+        else:
+            dati, tipo = (json.dumps(corpo).encode("utf-8") if corpo is not None else None), "application/json"
+        req = urllib.request.Request(self.base + percorso, data=dati, method=metodo,
+                                     headers={"Content-Type": tipo})
+        try:
+            with self.opener.open(req, timeout=attesa) as r:
+                testo = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            testo = e.read().decode("utf-8", "replace")
+            raise RuntimeError("%s %s: HTTP %s %s" % (metodo, percorso.split("?")[0], e.code, testo[:300]))
+        except urllib.error.URLError as e:
+            raise RuntimeError("porta non raggiungibile (%s): controlla indirizzo e rete" % e.reason)
+        except (OSError, http.client.HTTPException) as e:   # tempo scaduto, connessione chiusa dalla porta…
+            raise RuntimeError("%s %s: %s" % (metodo, percorso.split("?")[0], e.__class__.__name__ + (" " + str(e) if str(e) else "")))
+        try:
+            return json.loads(testo)
+        except ValueError:
+            return {"testo": testo}
+
+    def scarica(self, url, attesa=20):
+        """Scarica un file della porta (le foto degli accessi): byte grezzi, con la stessa autenticazione."""
+        if not url.startswith("http"):
+            url = self.base + ("" if url.startswith("/") else "/") + url
+        try:
+            with self.opener.open(urllib.request.Request(url, method="GET"), timeout=attesa) as r:
+                return r.read(3000000)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError("foto: HTTP %s" % e.code)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            raise RuntimeError("foto: %s" % e.__class__.__name__)
+
+    def apri(self, numero=1):
+        """Apre la porta (come il pulsante "apri" del pannello Hikvision)."""
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+               '<RemoteControlDoor version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+               '<cmd>open</cmd></RemoteControlDoor>')
+        try:
+            self.chiama("PUT", "/ISAPI/AccessControl/RemoteControl/door/%d" % numero, xml=xml, attesa=8)
+        except RuntimeError as e:
+            if "non raggiungibile" in str(e):
+                raise
+            # alcuni firmware vogliono il comando in JSON
+            try:
+                self.chiama("PUT", "/ISAPI/AccessControl/RemoteControl/door/%d?format=json" % numero,
+                            {"RemoteControlDoor": {"cmd": "open"}}, attesa=8)
+            except RuntimeError:
+                raise e
+
+    def utenti(self):
+        """Utenti presenti sulla porta, per employeeNo."""
+        trovati, posizione = {}, 0
+        while True:
+            r = self.chiama("POST", "/ISAPI/AccessControl/UserInfo/Search?format=json", {
+                "UserInfoSearchCond": {"searchID": "grossbox", "searchResultPosition": posizione, "maxResults": 30}})
+            ricerca = r.get("UserInfoSearch", {})
+            lista = ricerca.get("UserInfo") or []
+            for u in lista:
+                trovati[str(u.get("employeeNo"))] = u
+            posizione += len(lista)
+            if ricerca.get("responseStatusStrg") != "MORE" or not lista:
+                return trovati
+
+    def salva(self, u, esiste):
+        corpo = {"UserInfo": {
+            "employeeNo": u["employeeNo"],
+            "name": u["nome"][:32],
+            "userType": "normal",
+            "Valid": {"enable": True, "beginTime": u["inizio"] + "T00:00:00",
+                      "endTime": u["fine"] + "T23:59:59", "timeType": "local"},
+            "doorRight": "1",
+            "RightPlan": [{"doorNo": 1, "planTemplateNo": "1"}],
+            "password": u["pin"],   # il codice a 6 cifre; sul tastierino si conferma con #
+        }}
+        if esiste:
+            self.chiama("PUT", "/ISAPI/AccessControl/UserInfo/Modify?format=json", corpo)
+        else:
+            self.chiama("POST", "/ISAPI/AccessControl/UserInfo/Record?format=json", corpo)
+        if "carta" in u:
+            self.imposta_carta(u["employeeNo"], u.get("carta") or "")
+
+    def carte(self, employee_no):
+        """Numeri di carta associati all'utente sulla porta."""
+        r = self.chiama("POST", "/ISAPI/AccessControl/CardInfo/Search?format=json", {
+            "CardInfoSearchCond": {"searchID": "grossbox-carte", "searchResultPosition": 0, "maxResults": 30,
+                                   "EmployeeNoList": [{"employeeNo": employee_no}]}})
+        return [str(c.get("cardNo")) for c in (r.get("CardInfoSearch", {}).get("CardInfo") or []) if c.get("cardNo")]
+
+    def imposta_carta(self, employee_no, carta):
+        """Lascia all'utente solo la carta del suo QR (toglie quelle vecchie, aggiunge quella nuova)."""
+        try:
+            attuali = self.carte(employee_no)
+        except RuntimeError:
+            attuali = []
+        for c in attuali:
+            if c != carta:
+                self.chiama("PUT", "/ISAPI/AccessControl/CardInfo/Delete?format=json", {
+                    "CardInfoDelCond": {"CardNoList": [{"cardNo": c}]}})
+        if carta and carta not in attuali:
+            self.chiama("POST", "/ISAPI/AccessControl/CardInfo/Record?format=json", {
+                "CardInfo": {"employeeNo": employee_no, "cardNo": carta, "cardType": "normalCard"}})
+
+    def elimina(self, employee_no):
+        self.chiama("PUT", "/ISAPI/AccessControl/UserInfo/Delete?format=json", {
+            "UserInfoDelCond": {"EmployeeNoList": [{"employeeNo": employee_no}]}})
+
+
+# ── GrossBox App ──
+# ── ingressi dalla porta (per i badge annuali dell'app) ──
+def fuso_orario(t=None):
+    z = time.strftime("%z", time.localtime(t))          # es. +0100 (d'inverno), +0200 (con l'ora legale)
+    return z[:3] + ":" + z[3:] if len(z) == 5 else "+01:00"
+
+
+def iso_locale(t):
+    """Istante t (secondi) come lo vuole la porta, con il fuso giusto di quel momento (ora legale compresa)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)) + fuso_orario(t)
+
+
+SOVRAPPOSIZIONE = 120   # ogni lettura riparte 2 minuti prima della fine della precedente (orologi di porta e Raspberry
+                        # non sono mai identici); i doppioni li scarta il server
+
+
+ACS_LOCK = threading.Lock()   # una ricerca di eventi per volta sulla porta (accessi e voce)
+
+
+def eventi_porta(porta, dal, al, cerca="grossbox-ingressi", massimo=200):
+    """Eventi di accesso della porta tra due istanti (ISO): tutti, anche dei codici non creati dall'app
+    (per il registro degli accessi); il server usa quelli degli utenti dell'app anche per i badge."""
+    trovati, posizione = [], 0
+    for _ in range(massimo):                 # al massimo 6000 eventi per volta
+        with ACS_LOCK:
+            r = porta.chiama("POST", "/ISAPI/AccessControl/AcsEvent?format=json", {"AcsEventCond": {
+                "searchID": cerca, "searchResultPosition": posizione, "maxResults": 30,
+                "major": 5, "minor": 0, "startTime": dal, "endTime": al}}, attesa=20)
+        ev = r.get("AcsEvent", {})
+        lista = ev.get("InfoList") or []
+        for x in lista:
+            e = str(x.get("employeeNoString") or x.get("employeeNo") or "")
+            trovati.append({"e": e[:32], "n": str(x.get("name") or "")[:40], "t": str(x.get("time", ""))[:25],
+                            "m": x.get("minor"), "v": str(x.get("currentVerifyMode") or "")[:30],
+                            "c": 1 if x.get("cardNo") else 0})   # c: letto un QR/tessera (il numero resta qui)
+        posizione += len(lista)
+        if ev.get("responseStatusStrg") != "MORE" or not lista:
+            break
+    return trovati
+
+
+def giro_ingressi(cfg):
+    porta = Porta(cfg)
+    while True:
+        try:
+            st = leggi(STATO_INGRESSI, {})
+            ora = time.time()
+            adesso = iso_locale(ora)
+            if st.get("ingressiFinoT"):
+                dal = iso_locale(float(st["ingressiFinoT"]) - SOVRAPPOSIZIONE)
+            else:
+                dal = st.get("ingressiFino") or (time.strftime("%Y-%m-%dT00:00:00") + fuso_orario())
+            if not st.get("registroDal"):
+                # prima volta con il registro completo: anche gli accessi degli ultimi 30 giorni
+                dal = time.strftime("%Y-%m-%dT00:00:00", time.localtime(ora - 30 * 86400)) + fuso_orario(ora - 30 * 86400)
+            eventi = eventi_porta(porta, dal, adesso)
+            for i in range(0, len(eventi), 500):
+                r = chiama_app({"azione": "portaIngressi", "chiave": cfg.get("chiave", ""), "eventi": eventi[i:i + 500], "tutti": True}, attesa=60)
+                log("Accessi inviati all'app: %d (utenti dell'app %s)" % (len(eventi[i:i + 500]), r.get("registrati")))
+            st = leggi(STATO_INGRESSI, {})
+            st["ingressiFino"] = adesso
+            st["ingressiFinoT"] = ora
+            st["registroDal"] = st.get("registroDal") or dal
+            scrivi(STATO_INGRESSI, st)
+        except Exception as e:
+            log("Ingressi non letti o non inviati: %s" % e)
+        try:
+            aggiorna_robot()
+        except Exception as e:
+            log("Aggiornamento del robot App Palestre non riuscito: %s" % e)
+        AGGIORNA_INGRESSI.wait(attesa_ingressi())
+        AGGIORNA_INGRESSI.clear()
+
+
+ULTIMO_CONTROLLO_ROBOT = [0]
+# "Aggiorna dalla porta" nell'app (Porta d'ingresso → Accessi): invia subito gli accessi e ricarica gli utenti
+AGGIORNA_INGRESSI = threading.Event()
+AGGIORNA_UTENTI = threading.Event()
+
+
+def aggiorna_robot():
+    """Se sul Raspberry c'è il robot di App Palestre e su grossbox.app ce n'è una versione diversa, lo aggiorna (una volta all'ora)."""
+    if not os.path.exists(ROBOT) or time.time() - ULTIMO_CONTROLLO_ROBOT[0] < 3600:
+        return
+    ULTIMO_CONTROLLO_ROBOT[0] = time.time()
+    with urllib.request.urlopen(ROBOT_URL, timeout=30) as r:
+        nuovo = r.read().decode("utf-8")
+    with open(ROBOT, encoding="utf-8") as f:
+        attuale = f.read()
+    if nuovo.strip() == attuale.strip():
+        return
+    compile(nuovo, "apppalestre.py", "exec")   # se non è Python valido non si tocca nulla
+    scrivi_programma(ROBOT, nuovo)
+    if "RIPARTE_DA_SOLO = True" in attuale:
+        # il robot vede da solo che il suo file è cambiato e riparte tra un giro e l'altro (mai a metà di una scrittura)
+        log("Robot App Palestre aggiornato: riparte da solo alla fine del giro in corso.")
+        return
+    subprocess.run(["sudo", "systemctl", "restart", "grossbox-ap"], check=False, timeout=60)
+    log("Robot App Palestre aggiornato e riavviato.")
+
+
+def chiama_app(dati, attesa=30):
+    corpo = json.dumps(dati).encode("utf-8")
+    req = urllib.request.Request(API, data=corpo, method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=attesa) as r:
+            d = json.loads(r.read().decode("utf-8"))
+    except urllib.error.URLError as e:
+        raise RuntimeError("app non raggiungibile (%s): controlla la connessione a internet" % getattr(e, "reason", e))
+    except (OSError, ValueError, http.client.HTTPException) as e:   # tempo scaduto, risposta non valida…
+        raise RuntimeError("app: %s" % (e.__class__.__name__ + (" " + str(e) if str(e) else "")))
+    if not d.get("ok"):
+        raise RuntimeError("l'app risponde: %s" % d.get("errore", "errore sconosciuto"))
+    return d
+
+
+def elenco_app(cfg, esito="", vecchi=None):
+    """Elenco degli utenti dell'app; con vecchi (codici caricati prima dell'app) l'app risponde anche fino a quando valgono."""
+    dati = {"azione": "portaElenco", "chiave": cfg.get("chiave", ""), "esito": esito}
+    if vecchi is not None:
+        dati["vecchi"] = vecchi
+        d = chiama_app(dati)
+        aggiorna_saluti(d)
+        return d["elenco"], (d.get("vecchi") or {})
+    d = chiama_app(dati)
+    aggiorna_saluti(d)
+    return d["elenco"]
+
+
+def abbina(cfg):
+    """Il Raspberry mostra un codice; l'admin lo scrive nell'app (Altro → Porta d'ingresso)."""
+    lettere = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    codice = "".join(secrets.choice(lettere) for _ in range(6))
+    while True:
+        try:
+            chiama_app({"azione": "portaAbbina", "codice": codice, "nome": socket.gethostname()})
+            break
+        except RuntimeError as e:
+            if "30 secondi" not in str(e):
+                raise
+            print("Attendo 30 secondi…")
+            time.sleep(30)
+    print("\n" + "=" * 52)
+    print("  Apri GrossBox App con l'account admin:")
+    print("  Altro → Porta d'ingresso, e scrivi questo codice:")
+    print("\n              %s %s\n" % (codice[:3], codice[3:]))
+    print("  (vale 15 minuti)")
+    print("=" * 52 + "\n")
+    print("In attesa della conferma dall'app…", flush=True)
+    fine = time.time() + 15 * 60
+    while time.time() < fine:
+        time.sleep(4)
+        try:
+            r = chiama_app({"azione": "portaAbbina", "codice": codice})
+        except RuntimeError as e:
+            if "scaduto" in str(e):
+                break
+            continue   # un problema di rete momentaneo: si riprova
+        if r.get("stato") == "confermato" and r.get("chiave"):
+            cfg["chiave"] = r["chiave"]
+            scrivi(CONFIG, cfg)
+            print("✔ Raspberry abbinato all'app.")
+            return True
+    print("✘ Tempo scaduto: riesegui  python3 porta.py configura")
+    return False
+
+
+def impronta(u):
+    return hashlib.sha256(json.dumps([u["nome"], u["pin"], u.get("carta", ""), u["inizio"], u["fine"]]).encode("utf-8")).hexdigest()
+
+
+ULTIMO_ESITO = ""
+
+
+def sincronizza(cfg, prova=False):
+    global ULTIMO_ESITO
+    porta = Porta(cfg)
+    tutti_sulla_porta = porta.utenti()
+    # codici vecchi (caricati sulla porta prima dell'app): l'app dice fino a quando valgono, in base all'abbonamento del socio
+    vecchi_porta = [{"e": k, "n": str(v.get("name") or "")} for k, v in tutti_sulla_porta.items() if not k.startswith(PREFISSO)]
+    elenco, scadenze_vecchi = elenco_app(cfg, ULTIMO_ESITO, vecchi_porta)
+    sulla_porta = {k: v for k, v in tutti_sulla_porta.items() if k.startswith(PREFISSO)}
+    voluti = {u["employeeNo"]: u for u in elenco}
+    stato = leggi(STATO, {})
+    nuovi = aggiornati = tolti = errori = 0
+
+    for eno, u in voluti.items():
+        esiste = eno in sulla_porta
+        imp = impronta(u)
+        if esiste and stato.get(eno) == imp:
+            continue   # già uguale sulla porta
+        if prova:
+            log("[prova] %s %s (fino al %s)" % ("aggiornerei" if esiste else "aggiungerei", u["nome"], u["fine"]))
+        else:
+            try:
+                porta.salva(u, esiste)
+                stato[eno] = imp
+            except RuntimeError as e:
+                errori += 1
+                log("Errore con %s: %s" % (u["nome"], e))
+                continue
+        if esiste:
+            aggiornati += 1
+        else:
+            nuovi += 1
+
+    # chi non è più nell'elenco (account disattivato o eliminato, nessun abbonamento) viene tolto dalla porta.
+    # Dalla versione 13 chi ha l'abbonamento scaduto resta nell'elenco con la validità finita ieri: la porta lo rifiuta
+    # ma lo riconosce, così nel registro si vede chi ha provato a entrare.
+    # Sicurezza: se l'app manda un elenco vuoto non si cancella nessuno.
+    if voluti:
+        for eno, u in sulla_porta.items():
+            if eno in voluti:
+                continue
+            if prova:
+                log("[prova] toglierei %s" % u.get("name", eno))
+            else:
+                try:
+                    porta.elimina(eno)
+                    stato.pop(eno, None)
+                except RuntimeError as e:
+                    errori += 1
+                    log("Errore togliendo %s: %s" % (u.get("name", eno), e))
+                    continue
+            tolti += 1
+    elif sulla_porta:
+        log("L'app ha mandato un elenco vuoto: per sicurezza non tolgo nessuno dalla porta.")
+
+    # codici vecchi: la scadenza sulla porta segue l'abbonamento nell'app (scaduto = il codice non apre più).
+    # Si cambia solo la validità: nome, codice e tessera restano come sono. I codici che l'app non conosce non si toccano.
+    vecchi_cambiati = 0
+    for eno, fine in (scadenze_vecchi or {}).items():
+        u = tutti_sulla_porta.get(eno)
+        if not u or eno.startswith(PREFISSO) or not re.match(r"^\d{4}-\d{2}-\d{2}$", str(fine)):
+            continue
+        valid = u.get("Valid") or {}
+        fine_ora = str(valid.get("endTime") or "")[:10]
+        if fine_ora == fine and valid.get("enable", True):
+            continue
+        inizio = str(valid.get("beginTime") or "2020-01-01T00:00:00")
+        if inizio[:10] > fine:
+            inizio = fine + "T00:00:00"
+        nome = str(u.get("name") or eno)
+        if prova:
+            log("[prova] codice vecchio %s: validità dal %s al %s (ora al %s)" % (nome, inizio[:10], fine, fine_ora or "?"))
+        else:
+            try:
+                porta.chiama("PUT", "/ISAPI/AccessControl/UserInfo/Modify?format=json", {"UserInfo": {
+                    "employeeNo": eno, "name": nome[:32], "userType": u.get("userType") or "normal",
+                    "Valid": {"enable": True, "beginTime": inizio[:10] + "T00:00:00",
+                              "endTime": fine + "T23:59:59", "timeType": "local"}}})
+                log("Codice vecchio %s: valido fino al %s (prima al %s)" % (nome, fine, fine_ora or "?"))
+            except RuntimeError as e:
+                errori += 1
+                log("Errore sul codice vecchio %s: %s" % (nome, e))
+                continue
+        vecchi_cambiati += 1
+
+    if not prova:
+        scrivi(STATO, stato)
+    oggi = time.strftime("%Y-%m-%d")
+    validi = len([1 for u in voluti.values() if str(u.get("fine", "")) >= oggi])
+    ULTIMO_ESITO = "%d autorizzati, %d scaduti (riconosciuti ma non entrano), %d nuovi, %d aggiornati, %d tolti, %d codici vecchi aggiornati, %d errori · voce: %s" % (
+        validi, len(voluti) - validi, nuovi, aggiornati, tolti, vecchi_cambiati, errori, VOCE["stato"])
+    if nuovi or aggiornati or tolti or vecchi_cambiati or errori or prova:
+        log(("[prova] " if prova else "") + ULTIMO_ESITO)
+
+
+# ── comandi ──
+def chiedi(testo, predefinito=""):
+    r = input("%s%s: " % (testo, " [%s]" % predefinito if predefinito else "")).strip()
+    return r or predefinito
+
+
+def configura():
+    cfg = leggi(CONFIG, {})
+    print("Configurazione del collegamento GrossBox App → porta Hikvision\n")
+    cfg["ip"] = chiedi("Indirizzo IP della porta", cfg.get("ip", "192.168.1.217"))
+    cfg["utente"] = chiedi("Utente amministratore della porta", cfg.get("utente", "admin"))
+    pw = getpass.getpass("Password della porta%s: " % (" (Invio per lasciare quella salvata)" if cfg.get("password") else ""))
+    if pw:
+        cfg["password"] = pw
+    scrivi(CONFIG, cfg)
+    print("\nSalvato in %s (leggibile solo da questo utente)." % CONFIG)
+    if cfg.get("chiave") and "--nuova" not in sys.argv:
+        print("Il Raspberry è già abbinato all'app (per rifare l'abbinamento: python3 porta.py configura --nuova).")
+        return True
+    return abbina(cfg)
+
+
+def verifica():
+    cfg = leggi(CONFIG, None)
+    if not cfg:
+        sys.exit("Prima esegui: python3 porta.py configura")
+    porta = Porta(cfg)
+    try:
+        info = porta.chiama("GET", "/ISAPI/System/deviceInfo")
+        testo = info.get("testo", json.dumps(info))
+        modello = testo.split("<model>")[1].split("</model>")[0] if "<model>" in testo else "?"
+        print("✔ Porta raggiungibile, modello:", modello)
+        conto = porta.chiama("GET", "/ISAPI/AccessControl/UserInfo/Count?format=json")
+        print("✔ Utenti sulla porta:", conto.get("UserInfoCount", {}).get("userNumber", "?"))
+        cap = porta.chiama("GET", "/ISAPI/AccessControl/UserInfo/capabilities?format=json")
+        print("✔ Codice (PIN) per utente supportato" if "password" in json.dumps(cap)
+              else "⚠ La porta non dichiara il codice (PIN) per utente: aggiorna il firmware")
+    except RuntimeError as e:
+        print("✘ Porta:", e)
+    try:
+        elenco = elenco_app(cfg, "verifica")
+        print("✔ App raggiungibile: %d persone autorizzate a entrare" % len(elenco))
+    except RuntimeError as e:
+        print("✘ App:", e)
+        if "Chiave non valida" in str(e):
+            print("  Rifai l'abbinamento:  python3 porta.py configura --nuova")
+
+
+# ── "Apri la porta" dall'app ──
+def aggiorna_programma(versione):
+    """Scarica la nuova versione di porta.py da grossbox.app, la controlla e riparte."""
+    try:
+        with urllib.request.urlopen(PROGRAMMA, timeout=30) as r:
+            testo = r.read().decode("utf-8")
+        compile(testo, "porta.py", "exec")   # se non è Python valido non si tocca nulla
+        if ("VERSIONE = %d " % versione) not in testo:
+            raise RuntimeError("il file scaricato non è la versione %d" % versione)
+    except Exception as e:
+        log("Aggiornamento alla versione %d non riuscito: %s" % (versione, e))
+        return False
+    try:
+        scrivi_programma(os.path.abspath(__file__), testo)   # la versione di prima resta in porta.py.prec
+    except OSError as e:
+        log("Aggiornamento alla versione %d non scritto: %s" % (versione, e))
+        return False
+    log("Programma aggiornato alla versione %d: riparto." % versione)
+    os._exit(0)   # il servizio (Restart=always) lo fa ripartire con il programma nuovo
+
+
+# ── diagnostica a distanza ──
+# L'admin dall'app chiede una delle voci qui sotto (solo queste: niente comandi liberi); la richiesta arriva con i comandi
+# della porta e la risposta parte con la chiamata dopo. Gira a parte: le aperture della porta non aspettano mai.
+DIAG_FATTO = os.path.join(CARTELLA, "diag.txt")
+DIAG = {"risposta": None, "in_corso": False}
+# l'ultima volta che il giro dei comandi ("Apri la porta" dall'app) ha fatto un passo: lo controlla il giro principale
+GIRO_COMANDI_VIVO = [time.time()]
+COMANDI_FERMI_SEC = 10 * 60
+
+
+def _cmd(args, timeout=20):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout or "").strip() or (r.stderr or "").strip()
+    except Exception as e:
+        return "(%s non disponibile: %s)" % (args[0], e)
+
+
+def diagnostica(tipo):
+    if tipo == "stato":
+        temp = "?"
+        try:
+            with open("/sys/class/thermal/thermal_zone0/temp") as f:
+                temp = "%.1f °C" % (int(f.read().strip()) / 1000)
+        except Exception:
+            pass
+        robot = "installato" if os.path.exists(ROBOT) else "non installato"
+        return "\n".join([
+            "Porta versione %d su %s" % (VERSIONE, socket.gethostname()),
+            "acceso da: " + _cmd(["uptime", "-p"]), "temperatura: " + temp,
+            "servizi: grossbox-porta " + _cmd(["systemctl", "is-active", "grossbox-porta"])
+            + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
+            "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
+            "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
+            "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
+            + " · " + platform.machine() + " · Python " + platform.python_version(),
+            "", "memoria:", _cmd(["free", "-m"]), "", "disco:", _cmd(["df", "-h", "/"])])
+    if tipo == "log":
+        return _cmd(["journalctl", "-u", "grossbox-porta", "-n", "150", "--no-pager", "-o", "cat"])
+    if tipo == "logRobot":
+        return _cmd(["journalctl", "-u", "grossbox-ap", "-n", "150", "--no-pager", "-o", "cat"])
+    if tipo == "riavviaRobot":
+        r = subprocess.run(["sudo", "systemctl", "restart", "grossbox-ap"], capture_output=True, text=True, timeout=90)
+        return "robot App Palestre riavviato" if r.returncode == 0 else "riavvio non riuscito: " + (r.stderr or "").strip()[:300]
+    if tipo == "riavvia":
+        return "il programma della porta riparte adesso"
+    if tipo == "voce:PROVA":
+        return prova_voce()
+    if tipo in ("foto:INFO", "foto:ATTIVA"):
+        return foto_impostazioni(tipo == "foto:ATTIVA")
+    if re.match(r"^foto:Q\d{12}$", tipo):
+        return foto_attorno(tipo[6:])
+    if tipo.startswith("foto:"):
+        numeri = [n for n in tipo[5:].split(",") if re.match(r"^[0-9A-Za-z]{1,32}$", n)][:4]
+        return foto_accessi(numeri)
+    raise ValueError("voce di diagnostica sconosciuta: %s" % tipo)
+
+
+def foto_impostazioni(attiva):
+    """Impostazioni della porta per le foto degli accessi: "foto:INFO" le legge (non cambia nulla),
+    "foto:ATTIVA" accende il salvataggio della foto scattata a ogni accesso (saveCapPic nella configurazione
+    del controllo accessi; il resto della configurazione resta com'è)."""
+    porta = Porta(leggi(CONFIG, {}))
+    out = {}
+
+    def prova(nome, metodo, percorso, corpo=None):
+        try:
+            r = porta.chiama(metodo, percorso, corpo, attesa=15)
+        except RuntimeError as e:
+            r = {"errore": str(e)[:300]}
+        out[nome] = r
+        return r
+
+    prova("deviceInfo", "GET", "/ISAPI/System/deviceInfo")
+    acs = prova("AcsCfg", "GET", "/ISAPI/AccessControl/AcsCfg?format=json").get("AcsCfg")
+    if not attiva:
+        prova("AcsCfgCap", "GET", "/ISAPI/AccessControl/AcsCfg/capabilities?format=json")
+        prova("SnapConfig", "GET", "/ISAPI/AccessControl/SnapConfig?format=json")
+        prova("LinkageCap", "GET", "/ISAPI/AccessControl/EventCardLinkageCfg/capabilities?format=json")
+        prova("Linkage1", "GET", "/ISAPI/AccessControl/EventCardLinkageCfg/1?format=json")
+    elif not isinstance(acs, dict):
+        out["esito"] = "configurazione del controllo accessi non leggibile: non cambio nulla"
+    elif "saveCapPic" not in acs:
+        out["esito"] = "questa porta non ha l'opzione saveCapPic: non cambio nulla"
+    elif acs.get("saveCapPic") is True:
+        out["esito"] = "il salvataggio delle foto era gia' acceso"
+    else:
+        nuovo = dict(acs)
+        nuovo["saveCapPic"] = True
+        prova("PUT", "PUT", "/ISAPI/AccessControl/AcsCfg?format=json", {"AcsCfg": nuovo})
+        dopo = prova("AcsCfgDopo", "GET", "/ISAPI/AccessControl/AcsCfg?format=json").get("AcsCfg") or {}
+        out["esito"] = "salvataggio delle foto acceso" if dopo.get("saveCapPic") is True else "la porta non ha accettato la modifica"
+        log("Foto degli accessi: %s" % out["esito"])
+    parti = []
+    for k, v in out.items():
+        t = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
+        parti.append("== %s ==\n%s" % (k, t[:5000]))
+    return "\n".join(parti)[-29000:]
+
+
+def foto_attorno(quando):
+    """Foto scattate dalla porta attorno a un orario (AAAAMMGGhhmm, ora locale): da 1 minuto prima a 3 minuti dopo,
+    di qualsiasi evento (la porta scatta la foto all'apertura, che non porta il numero del codice).
+    Le foto vanno all'app col numero "Q<orario>"; la risposta elenca tutti gli eventi trovati."""
+    cfg = leggi(CONFIG, {})
+    porta = Porta(cfg)
+    t = time.mktime(time.strptime(quando, "%Y%m%d%H%M"))
+    dal, al = iso_locale(t - 60), iso_locale(t + 180)
+    eventi, posizione = [], 0
+    for _ in range(20):
+        r = porta.chiama("POST", "/ISAPI/AccessControl/AcsEvent?format=json", {"AcsEventCond": {
+            "searchID": "grossbox-foto-ora", "searchResultPosition": posizione, "maxResults": 30,
+            "major": 0, "minor": 0, "startTime": dal, "endTime": al, "picEnable": True}}, attesa=20)
+        ev = r.get("AcsEvent", {})
+        lista = ev.get("InfoList") or []
+        eventi += lista
+        posizione += len(lista)
+        if ev.get("responseStatusStrg") != "MORE" or not lista:
+            break
+    righe = ["%d eventi tra %s e %s" % (len(eventi), dal, al)]
+    for x in eventi:
+        foto = x.get("pictureURL")
+        righe.append("  %s major %s minor %s codice %s nome %s %s" % (str(x.get("time", ""))[:25], x.get("major"), x.get("minor"),
+                     x.get("employeeNoString") or x.get("employeeNo") or "-", str(x.get("name") or "-")[:20], "FOTO" if foto else ""))
+        if not foto:
+            continue
+        try:
+            dati = porta.scarica(str(foto))
+            if dati[:3] != b"\xff\xd8\xff":
+                raise RuntimeError("non e' una foto JPEG")
+            chiama_app({"azione": "portaFoto", "chiave": cfg.get("chiave", ""), "numero": "Q" + quando, "ora": str(x.get("time", ""))[:25],
+                        "nome": str(x.get("name") or "")[:40], "foto": base64.b64encode(dati).decode("ascii")}, attesa=90)
+            righe.append("    foto mandata all'app (%d KB)" % (len(dati) // 1024))
+        except Exception as e:
+            righe.append("    foto non mandata (%s)" % e)
+    return "\n".join(righe)
+
+
+def foto_accessi(numeri, giorni=60, per_codice=4):
+    """Foto scattate dalla porta agli accessi di alcuni codici (ultimi 60 giorni, le 4 più recenti per codice):
+    vanno all'app, che le tiene private (le vede solo l'admin)."""
+    cfg = leggi(CONFIG, {})
+    porta = Porta(cfg)
+    ora = time.time()
+    dal = time.strftime("%Y-%m-%dT00:00:00", time.localtime(ora - giorni * 86400)) + fuso_orario(ora - giorni * 86400)
+    al = iso_locale(ora)
+    righe = []
+    for num in numeri:
+        eventi, posizione = [], 0
+        for _ in range(250):
+            r = porta.chiama("POST", "/ISAPI/AccessControl/AcsEvent?format=json", {"AcsEventCond": {
+                "searchID": "grossbox-foto", "searchResultPosition": posizione, "maxResults": 30,
+                "major": 5, "minor": 0, "startTime": dal, "endTime": al, "employeeNoString": num, "picEnable": True}}, attesa=20)
+            ev = r.get("AcsEvent", {})
+            lista = ev.get("InfoList") or []
+            eventi += [x for x in lista if str(x.get("employeeNoString") or x.get("employeeNo") or "") == num]
+            posizione += len(lista)
+            if ev.get("responseStatusStrg") != "MORE" or not lista:
+                break
+        con_foto = sorted([x for x in eventi if x.get("pictureURL")], key=lambda x: str(x.get("time", "")), reverse=True)
+        righe.append("%s: %d accessi negli ultimi %d giorni, %d con foto" % (num, len(eventi), giorni, len(con_foto)))
+        for x in con_foto[:per_codice]:
+            quando = str(x.get("time", ""))[:25]
+            try:
+                dati = porta.scarica(str(x["pictureURL"]))
+                if dati[:3] != b"\xff\xd8\xff":
+                    raise RuntimeError("non e' una foto JPEG")
+                chiama_app({"azione": "portaFoto", "chiave": cfg.get("chiave", ""), "numero": num, "ora": quando,
+                            "nome": str(x.get("name") or "")[:40], "foto": base64.b64encode(dati).decode("ascii")}, attesa=90)
+                righe.append("  %s: foto mandata all'app (%d KB)" % (quando, len(dati) // 1024))
+            except Exception as e:
+                righe.append("  %s: foto non mandata (%s)" % (quando, e))
+    return "\n".join(righe) or "nessun codice valido"
+
+
+def esegui_diag(d):
+    tipo = str(d.get("tipo") or "")
+    try:
+        testo, ok = diagnostica(tipo), True
+    except Exception as e:
+        testo, ok = "errore: %r" % e, False
+    log("Diagnostica dall'app: %s %s" % (tipo, "fatta" if ok else "non riuscita"))
+    DIAG["risposta"] = {"id": d.get("id"), "tipo": tipo, "ok": ok, "testo": str(testo)[-30000:]}
+    DIAG["in_corso"] = False
+
+
+def giro_comandi(cfg):
+    porta = Porta(cfg)
+    ultimo_battito = ultimo_aggiornamento = 0
+    ultimo_errore = ""
+    while True:
+        GIRO_COMANDI_VIVO[0] = time.time()
+        pausa = OGNI_SECONDI_COMANDI
+        try:
+            battito = time.time() - ultimo_battito > 30
+            dati = {"azione": "portaComandi", "chiave": cfg.get("chiave", ""), "battito": battito, "versione": VERSIONE}
+            if DIAG["risposta"]:
+                dati["diag"] = DIAG["risposta"]
+            r = chiama_app(dati, attesa=10)
+            if "diag" in dati:
+                DIAG["risposta"] = None
+                if dati["diag"].get("tipo") == "riavvia" and dati["diag"].get("ok"):
+                    log("Riavvio chiesto dalla diagnostica dell'app.")
+                    os._exit(0)   # il servizio (Restart=always) lo fa ripartire
+            dg = r.get("diag")
+            if isinstance(dg, dict) and dg.get("id") and not DIAG["in_corso"] and dg["id"] != leggi_testo(DIAG_FATTO):
+                scrivi_testo(DIAG_FATTO, dg["id"])
+                DIAG["in_corso"] = True
+                threading.Thread(target=esegui_diag, args=(dg,), daemon=True).start()
+            if battito:
+                ultimo_battito = time.time()
+            if ultimo_errore:
+                log("Comandi dall'app di nuovo raggiungibili.")
+                ultimo_errore = ""
+            imposta_voce(r.get("voce"))
+            if r.get("aggiorna"):
+                log("Aggiornamento chiesto dall'app: invio gli accessi e ricarico gli utenti.")
+                AGGIORNA_INGRESSI.set()
+                AGGIORNA_UTENTI.set()
+            for c in r.get("comandi") or []:
+                try:
+                    porta.apri()
+                    esito = {"ok": True}
+                    log("Porta aperta dall'app per %s" % c.get("nome", "?"))
+                except RuntimeError as e:
+                    esito = {"ok": False, "errore": str(e)[:200]}
+                    log("Apertura dall'app non riuscita (%s): %s" % (c.get("nome", "?"), e))
+                try:
+                    chiama_app(dict({"azione": "portaEsito", "chiave": cfg.get("chiave", ""), "id": c.get("id")}, **esito), attesa=10)
+                except RuntimeError as e:
+                    log("Esito non inviato all'app: %s" % e)
+            nuova = int(r.get("versione") or 0)
+            if nuova > VERSIONE and time.time() - ultimo_aggiornamento > 3600:
+                ultimo_aggiornamento = time.time()
+                aggiorna_programma(nuova)
+        except Exception as e:   # problema di rete: si riprova poco dopo, senza riempire il registro
+            if str(e) != ultimo_errore:
+                log("Comandi dall'app non disponibili: %s" % e)
+                ultimo_errore = str(e)
+            pausa = 10
+        time.sleep(pausa)
+
+
+# ── voce all'ingresso (dalla versione 14) ──
+# A ogni accesso riuscito (codice, QR o tessera) il Raspberry saluta l'utente per nome dalla cassa USB.
+# La porta Hikvision sa dire solo i suoi messaggi fissi: la voce la fa il Raspberry, con Piper (sintesi vocale
+# che gira sul Raspberry, senza internet) e la voce italiana "paola". Si installano da sole (Piper in un ambiente
+# Python a parte, ~/grossbox-voce/venv, più la voce ~65 MB) solo quando c'è un'uscita audio; senza, resta tutto fermo.
+# Dalla versione 16 Piper è quello Python (piper-tts): il programma Piper del 2023 non legge la voce "paola".
+VOCE_DIR = os.path.expanduser("~/grossbox-voce")
+PIPER_PACCHETTO = "piper-tts==1.9.2"
+VOCE_VENV = os.path.join(VOCE_DIR, "venv")
+VOCE_MODELLO = "https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/paola/medium/it_IT-paola-medium.onnx"
+VOCE_OGNI_SECONDI = 1            # ogni quanto si guardano gli ingressi appena fatti
+VOCE_RIPETI_DOPO = 30            # la porta registra a volte due eventi per lo stesso ingresso: un saluto ogni 30 secondi
+VOCE_MAX_RITARDO = 45            # un ingresso più vecchio di così non si saluta più (es. dopo un'interruzione di rete)
+MINOR_OK = (1, 2, 38, 75, 181)   # accessi riusciti (come nel server)
+SALUTI = {}                      # employeeNo della porta -> nome da dire; arriva con l'elenco degli utenti
+VOCE = {"attiva": True, "volume": 90, "uscita": "auto", "stato": "in attesa", "pronta": False, "ultimo_download": 0}
+VOCE_CODA = queue.Queue(maxsize=10)
+
+
+def aggiorna_saluti(d):
+    """Dall'elenco dell'app: chi salutare e come (nome), e se la voce è accesa (Altro → Porta d'ingresso)."""
+    nuovi = {}
+    for u in d.get("elenco") or []:
+        n = str(u.get("saluto") or "").strip()
+        if n and u.get("employeeNo"):
+            nuovi[str(u["employeeNo"])] = n[:30]
+    for e, n in (d.get("salutiVecchi") or {}).items():
+        n = str(n or "").strip()
+        if n:
+            nuovi[str(e)[:32]] = n[:30]
+    if nuovi or not (d.get("elenco") or []):
+        SALUTI.clear()
+        SALUTI.update(nuovi)
+    if "voce" in d:
+        VOCE["attiva"] = d.get("voce") is not False
+    imposta_voce(d.get("voceCfg"))
+
+
+def imposta_voce(c):
+    """Impostazioni della voce dall'app (Altro → Porta d'ingresso): accesa, volume, uscita audio."""
+    if not isinstance(c, dict):
+        return
+    if "attiva" in c:
+        VOCE["attiva"] = c.get("attiva") is not False
+    try:
+        VOCE["volume"] = max(0, min(100, int(c.get("volume", VOCE["volume"]))))
+    except (TypeError, ValueError):
+        pass
+    if c.get("uscita") in ("auto", "usb", "jack"):
+        VOCE["uscita"] = c["uscita"]
+
+
+def schede_audio():
+    """Schede audio del Raspberry: [(numero, descrizione)] da /proc/asound/cards."""
+    trovate = []
+    try:
+        with open("/proc/asound/cards", encoding="utf-8", errors="replace") as f:
+            for riga in f:
+                m = re.match(r"^\s*(\d+)\s+\[([^\]]*)\]:\s*(.*)$", riga)
+                if m:
+                    trovate.append((int(m.group(1)), (m.group(2).strip() + " " + m.group(3)).strip()))
+    except OSError:
+        pass
+    return trovate
+
+
+def _e_jack(descr):
+    d = descr.lower()
+    return "headphones" in d or ("bcm2835" in d and "hdmi" not in d)
+
+
+def uscita_audio():
+    """Dove suonare secondo l'uscita scelta nell'app: (numero della scheda, "cassa USB"/"jack"), oppure (None, motivo)."""
+    schede = schede_audio()
+    usb = next((n for n, d in schede if "usb" in d.lower()), None)
+    jack = next((n for n, d in schede if _e_jack(d)), None)
+    scelta = VOCE["uscita"]
+    if scelta in ("auto", "usb") and usb is not None:
+        return usb, "cassa USB"
+    if scelta in ("auto", "jack") and jack is not None:
+        return jack, "jack"
+    if scelta == "jack":
+        return None, "questo Raspberry non ha l'uscita jack" + (" (%s)" % modello_pi() if modello_pi() else "")
+    if scelta == "usb":
+        return None, "nessuna cassa USB collegata"
+    return None, "nessuna cassa collegata (USB o jack)"
+
+
+def scheda_usb():   # nome di prima: la scheda dell'uscita scelta
+    return uscita_audio()[0]
+
+
+def modello_pi():
+    try:
+        with open("/proc/device-tree/model", encoding="utf-8", errors="replace") as f:
+            return f.read().strip("\x00 \n")[:60]
+    except OSError:
+        return ""
+
+
+def _scarica_file(url, dest, minimo):
+    tmp = dest + ".part"
+    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+        shutil.copyfileobj(r, f, 1024 * 1024)
+    if os.path.getsize(tmp) < minimo:
+        os.remove(tmp)
+        raise RuntimeError("file incompleto: %s" % url.rsplit("/", 1)[-1])
+    os.replace(tmp, dest)
+
+
+def piper_bin():
+    return os.path.join(VOCE_VENV, "bin", "piper")
+
+
+def modello_voce():
+    return os.path.join(VOCE_DIR, "it_IT-paola-medium.onnx")
+
+
+def prepara_voce():
+    """Scarica Piper e la voce italiana se mancano (riprova al massimo una volta all'ora). True se tutto è pronto."""
+    if VOCE["pronta"]:
+        return True
+    if os.path.exists(piper_bin()) and os.path.exists(modello_voce()) and os.path.exists(modello_voce() + ".json"):
+        VOCE["pronta"] = True
+        return True
+    if time.time() - VOCE["ultimo_download"] < 3600:
+        return False
+    VOCE["ultimo_download"] = time.time()
+    VOCE["stato"] = "installo la voce italiana…"
+    log("Voce all'ingresso: installo la sintesi vocale (una volta sola, qualche minuto).")
+    try:
+        os.makedirs(VOCE_DIR, exist_ok=True)
+        if not os.path.exists(piper_bin()):
+            if not os.path.exists(os.path.join(VOCE_VENV, "bin", "pip")):
+                r = subprocess.run([sys.executable, "-m", "venv", VOCE_VENV], capture_output=True, text=True, timeout=300)
+                if r.returncode != 0:
+                    raise RuntimeError("ambiente Python non creato: %s" % (r.stderr or r.stdout).strip()[-150:])
+            r = subprocess.run([os.path.join(VOCE_VENV, "bin", "pip"), "install", "--disable-pip-version-check", "-q", PIPER_PACCHETTO],
+                               capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0 or not os.path.exists(piper_bin()):
+                raise RuntimeError("Piper non installato (%s): %s" % (platform.machine(), (r.stderr or r.stdout).strip()[-150:]))
+            shutil.rmtree(os.path.join(VOCE_DIR, "piper"), ignore_errors=True)   # il Piper del 2023 non serve più
+            shutil.rmtree(os.path.join(VOCE_DIR, "frasi"), ignore_errors=True)
+        if not os.path.exists(modello_voce() + ".json"):
+            _scarica_file(VOCE_MODELLO + ".json", modello_voce() + ".json", 1000)
+        if not os.path.exists(modello_voce()):
+            _scarica_file(VOCE_MODELLO, modello_voce(), 30000000)
+    except Exception as e:
+        VOCE["stato"] = "voce non installata (%s): riprovo tra un'ora" % str(e)[:160]
+        log("Voce all'ingresso: installazione non riuscita: %s" % e)
+        return False
+    VOCE["pronta"] = True
+    log("Voce all'ingresso pronta.")
+    return True
+
+
+def saluto(nome, t=None):
+    ora = time.localtime(t).tm_hour
+    inizio = "Buongiorno" if 4 <= ora < 13 else ("Buon pomeriggio" if ora < 18 else "Buonasera")
+    if nome.isupper() or nome.islower():
+        nome = " ".join(p[:1].upper() + p[1:].lower() for p in nome.split())
+    return "%s %s, buon allenamento!" % (inizio, nome)
+
+
+WAV_LOCK = threading.Lock()
+
+
+def wav_di(testo, piano=False):
+    """File audio della frase (fatti una volta e tenuti: lo stesso saluto riparte subito)."""
+    cartella = os.path.join(VOCE_DIR, "frasi")
+    os.makedirs(cartella, exist_ok=True)
+    f = os.path.join(cartella, hashlib.sha256(testo.encode("utf-8")).hexdigest()[:24] + ".wav")
+    if os.path.exists(f):
+        return f
+    with WAV_LOCK:
+        if os.path.exists(f):
+            return f
+        r = subprocess.run((["nice", "-n", "19"] if piano else []) + [piper_bin(), "-m", modello_voce(), "-f", f + ".tmp.wav"],
+                           input=testo + "\n", text=True, capture_output=True, timeout=120, cwd=VOCE_DIR)
+        if r.returncode != 0 or not os.path.exists(f + ".tmp.wav"):
+            raise RuntimeError("sintesi non riuscita: %s" % (r.stderr or r.stdout or "").strip()[-200:])
+        os.replace(f + ".tmp.wav", f)
+    return f
+
+
+def giro_prepara():
+    """Con calma (priorità bassa) prepara i saluti di tutti, così all'ingresso la voce parte subito."""
+    while True:
+        time.sleep(120)
+        try:
+            if not (VOCE["attiva"] and VOCE["pronta"] and scheda_usb() is not None):
+                continue
+            for nome in sorted(set(SALUTI.values())):
+                for ora in (8, 15, 20):   # buongiorno, buon pomeriggio, buonasera
+                    t = time.mktime(time.localtime()[:3] + (ora, 0, 0, 0, 0, -1))
+                    wav_di(saluto(nome, t), piano=True)
+        except Exception as e:
+            log("Voce all'ingresso: preparazione dei saluti interrotta: %s" % e)
+
+
+def suona(f, scheda):
+    if VOCE.get("volume_su") != (scheda, VOCE["volume"]):      # volume dell'uscita: quando cambia scheda o volume
+        for ctl in ("PCM", "Speaker", "Master", "Headphone"):
+            subprocess.run(["amixer", "-q", "-c", str(scheda), "sset", ctl, "%d%%" % VOCE["volume"], "unmute"],
+                           capture_output=True, timeout=10)
+        VOCE["volume_su"] = (scheda, VOCE["volume"])
+    if VOCE["volume"] <= 0:
+        return
+    r = subprocess.run(["aplay", "-q", "-D", "plughw:%d,0" % scheda, f], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise RuntimeError("riproduzione non riuscita: %s" % (r.stderr or "").strip()[-200:])
+
+
+def giro_parla():
+    """Dice le frasi in coda, una alla volta (gli ingressi non aspettano mai la voce)."""
+    while True:
+        testo, quando = VOCE_CODA.get()
+        try:
+            if time.time() - quando > VOCE_MAX_RITARDO + 15:
+                continue
+            scheda = scheda_usb()
+            if not VOCE["attiva"] or scheda is None or not prepara_voce():
+                continue
+            suona(wav_di(testo), scheda)
+        except Exception as e:
+            VOCE["stato"] = "errore: %s" % str(e)[:150]
+            log("Voce all'ingresso: %s" % e)
+
+
+def parla(testo):
+    try:
+        VOCE_CODA.put_nowait((testo, time.time()))
+    except queue.Full:
+        pass
+
+
+def prova_voce():
+    scheda, dove = uscita_audio()
+    if scheda is None:
+        return dove
+    if not prepara_voce():
+        return "voce non ancora pronta: " + VOCE["stato"]
+    try:
+        suona(wav_di("Prova della voce di GrossBox. Buon allenamento!"), scheda)
+    except Exception as e:
+        return "prova non riuscita: %s" % e
+    return "prova riuscita: %s, volume %d%% (%d persone da salutare)" % (dove, VOCE["volume"], len(SALUTI))
+
+
+def giro_voce(cfg):
+    """Ogni secondo guarda gli ultimi accessi sulla porta e saluta chi è appena entrato."""
+    porta = Porta(cfg)
+    visti = {}           # (employeeNo, ora dell'evento) -> quando l'abbiamo visto
+    salutato = {}        # employeeNo -> ultimo saluto
+    primo_giro = True
+    ultimo_errore = ""
+    while True:
+        try:
+            scheda, dove = uscita_audio()
+            if not VOCE["attiva"]:
+                VOCE["stato"] = "spenta dall'app"
+                primo_giro = True
+                time.sleep(5)
+                continue
+            if scheda is None:
+                VOCE["stato"] = dove
+                primo_giro = True
+                time.sleep(10)
+                continue
+            if not prepara_voce():
+                time.sleep(60)
+                continue
+            stato = "attiva su %s, volume %d%%" % (dove, VOCE["volume"])
+            if VOCE["stato"] != stato and not (ultimo_errore and VOCE["stato"].startswith("errore")):
+                if not VOCE["stato"].startswith("attiva su %s" % dove):
+                    log("Voce all'ingresso %s." % stato)
+                VOCE["stato"] = stato
+            ora = time.time()
+            # finestra di 3 minuti: gli orologi di porta e Raspberry non sono mai identici; i doppioni si scartano
+            eventi = eventi_porta(porta, iso_locale(ora - 180), iso_locale(ora + 120), cerca="grossbox-voce", massimo=10)
+            for x in eventi:
+                k = (x["e"], x["t"])
+                if k in visti:
+                    continue
+                visti[k] = ora
+                if primo_giro or x.get("m") not in MINOR_OK:
+                    continue                         # al primo giro si prende nota di quello che c'era già
+                nome = SALUTI.get(x["e"])
+                if not nome or ora - salutato.get(x["e"], 0) < VOCE_RIPETI_DOPO:
+                    continue
+                salutato[x["e"]] = ora
+                parla(saluto(nome, ora))
+            primo_giro = False
+            for k in [k for k, v in visti.items() if ora - v > 600]:
+                del visti[k]
+            if ultimo_errore:
+                ultimo_errore = ""
+                VOCE["stato"] = stato
+        except Exception as e:
+            if str(e) != ultimo_errore:
+                log("Voce all'ingresso: ingressi non letti: %s" % e)
+                ultimo_errore = str(e)
+                VOCE["stato"] = "errore: %s" % str(e)[:150]
+            time.sleep(10)
+        time.sleep(VOCE_OGNI_SECONDI)
+
+
+def apri_ora():
+    cfg = leggi(CONFIG, None)
+    if not cfg:
+        sys.exit("Prima esegui: python3 porta.py configura")
+    try:
+        Porta(cfg).apri()
+        print("✔ Comando di apertura inviato alla porta.")
+    except RuntimeError as e:
+        sys.exit("✘ Porta: %s" % e)
+
+
+def avvia():
+    cfg = leggi(CONFIG, None)
+    if not cfg:
+        sys.exit("Prima esegui: python3 porta.py configura")
+    log("Collegamento porta avviato, versione %d (utenti ogni %d secondi, comandi ogni %d secondi)"
+        % (VERSIONE, OGNI_SECONDI, OGNI_SECONDI_COMANDI))
+    threading.Thread(target=giro_comandi, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_ingressi, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_voce, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_parla, daemon=True).start()
+    threading.Thread(target=giro_prepara, daemon=True).start()
+    while True:
+        try:
+            sincronizza(cfg)
+        except Exception as e:   # un errore non deve fermare il servizio: si riprova al giro dopo
+            global ULTIMO_ESITO
+            ULTIMO_ESITO = ("errore: %s" % e)[:250]   # arriva all'app, che lo mostra in Porta d'ingresso
+            log("Sincronizzazione non riuscita: %s" % e)
+        AGGIORNA_UTENTI.wait(OGNI_SECONDI)
+        AGGIORNA_UTENTI.clear()
+        # sicurezza: se il giro dei comandi è bloccato da più di 10 minuti, "Apri la porta" dall'app non funziona più;
+        # si riparte da capo (il servizio, con Restart=always, lo fa ripartire in 30 secondi)
+        fermo = time.time() - GIRO_COMANDI_VIVO[0]
+        if fermo > COMANDI_FERMI_SEC:
+            log("Il giro dei comandi è fermo da %d minuti: riparto." % (fermo // 60))
+            os._exit(1)
+
+
+def installa():
+    utente = getpass.getuser()
+    servizio = """[Unit]
+Description=GrossBox - collegamento app e porta Hikvision
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%s
+WorkingDirectory=%s
+ExecStart=/usr/bin/python3 %s avvia
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+""" % (utente, CARTELLA, os.path.join(CARTELLA, "porta.py"))
+    subprocess.run(["sudo", "tee", "/etc/systemd/system/grossbox-porta.service"], input=servizio.encode(),
+                   stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(["sudo", "systemctl", "daemon-reload"], check=True)
+    subprocess.run(["sudo", "systemctl", "enable", "grossbox-porta"], check=True)
+    subprocess.run(["sudo", "systemctl", "restart", "grossbox-porta"], check=True)
+    print("✔ Servizio installato e avviato: parte da solo a ogni accensione.")
+    print("  Per vedere cosa fa:  journalctl -u grossbox-porta -f")
+
+
+if __name__ == "__main__":
+    comando = sys.argv[1] if len(sys.argv) > 1 else ""
+    if comando == "configura":
+        sys.exit(0 if configura() else 1)
+    elif comando == "verifica":
+        verifica()
+    elif comando == "sincronizza":
+        c = leggi(CONFIG, None) or sys.exit("Prima esegui: python3 porta.py configura")
+        sincronizza(c, prova="--prova" in sys.argv)
+    elif comando == "apri":
+        apri_ora()
+    elif comando == "avvia":
+        avvia()
+    elif comando == "installa":
+        installa()
+    else:
+        print(__doc__)

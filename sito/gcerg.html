@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GrossCompetition · Classifica</title>
+<link rel="icon" type="image/png" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=favicon">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@500;600;700;800;900&display=swap">
+<style>
+/* Classifica di GrossCompetition in stile GrossErg, per le WOD TV (orizzontale e verticale).
+   Le misure sono in --h (1% dell'altezza dello schermo) e --w (1% della larghezza): sulla TV girata
+   (?r=90 su uno schermo orizzontale) la pagina si ruota da sola come la WOD TV 90. */
+:root{--accent:#ff6a00;--bg:#0a0b0d;--panel:#14161a;--panel2:#1b1e24;--line:#2a2e36;--text:#f5f6f8;--dim:#8b93a1;--good:#35d07f;--h:10px;--w:10px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);overflow:hidden;font-family:"Barlow Condensed","Arial Narrow",Arial,sans-serif;font-variant-numeric:tabular-nums}
+#stage{position:absolute;left:50%;top:50%;display:grid;grid-template-rows:calc(var(--h)*13) calc(var(--h)*5) 1fr calc(var(--h)*4);background:var(--bg);transform-origin:50% 50%}
+header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:calc(var(--w)*2);padding:0 calc(var(--w)*2.2);border-bottom:calc(var(--h)*.5) solid var(--accent);background:linear-gradient(180deg,#16181d,#0d0e11)}
+header img{height:calc(var(--h)*10.5);width:auto;max-width:calc(var(--w)*18);object-fit:contain}
+.tit{min-width:0}
+.tit h1{font-weight:900;font-style:italic;font-size:calc(var(--h)*5.4);line-height:1;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+.tit .cat{font-weight:800;font-size:calc(var(--h)*3.2);color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin-top:calc(var(--h)*.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dx{display:flex;flex-direction:column;align-items:flex-end;gap:calc(var(--h)*1)}
+.pill{display:inline-flex;align-items:center;gap:calc(var(--h)*.8);padding:calc(var(--h)*.5) calc(var(--h)*1.8);border-radius:99px;background:var(--panel2);border:calc(var(--h)*.25) solid var(--line);font-size:calc(var(--h)*2.2);font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.pill i{width:calc(var(--h)*1.4);height:calc(var(--h)*1.4);border-radius:50%;background:var(--good);box-shadow:0 0 calc(var(--h)*1.2) var(--good);animation:pl 1.6s infinite}
+@keyframes pl{50%{opacity:.35}}
+.tmr{display:none;font-weight:900;font-style:italic;font-size:calc(var(--h)*7);line-height:1;color:var(--accent);white-space:nowrap}
+.dx.timer .tmr{display:block}.dx.timer .pill{display:none}
+.tmr.stop{color:var(--text)}
+.dots{display:flex;gap:calc(var(--h)*.7)}.dots b{width:calc(var(--h)*1.3);height:calc(var(--h)*1.3);border-radius:50%;background:#333}.dots b.on{background:var(--accent)}
+.cols,.row{display:grid;align-items:center;padding:0 calc(var(--w)*2.2);gap:calc(var(--w)*.8)}
+.cols{font-size:calc(var(--h)*2);color:var(--dim);letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.cols .n,.row .n{text-align:right}
+#board{position:relative;overflow:hidden}
+.row{height:var(--rh);border-bottom:1px solid var(--line);font-weight:700;animation:in .5s both}
+@keyframes in{from{opacity:0;transform:translateX(calc(var(--w)*-2))}}
+.row .pos{font-size:calc(var(--rh)*.62);font-weight:900;font-style:italic;color:var(--dim)}
+.row.p1 .pos{color:#ffd700}.row.p2 .pos{color:#d5dbe3}.row.p3 .pos{color:#d98b4a}
+.row.p1{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 18%,transparent),transparent 60%)}
+.chi{display:flex;align-items:center;gap:calc(var(--rh)*.18);min-width:0}
+.av{flex:none;width:calc(var(--rh)*.74);height:calc(var(--rh)*.74);border-radius:50%;object-fit:cover;background:var(--panel2);border:calc(var(--h)*.3) solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:calc(var(--rh)*.28);color:var(--accent)}
+.row.p1 .av{border-color:var(--accent)}
+.nm{min-width:0}
+.nm b{display:block;font-size:min(calc(var(--rh)*.44),calc(var(--w)*2.8));text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm small{display:block;font-size:calc(var(--rh)*.2);color:var(--dim);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm .ws{display:flex;gap:calc(var(--w)*2.4);font-size:calc(var(--rh)*.2);color:var(--dim);font-weight:600;white-space:nowrap;overflow:hidden}
+.nm .ws b{display:inline;font-size:inherit;color:var(--text);text-transform:none}
+.w{text-align:right;font-size:calc(var(--rh)*.36);font-weight:800;white-space:nowrap;overflow:hidden}
+.w small{display:block;font-size:.55em;color:var(--dim);font-weight:700}
+.pt{text-align:right;font-size:calc(var(--rh)*.6);font-weight:900;color:var(--accent);line-height:1}
+.pt small{display:block;font-size:.3em;color:var(--dim);letter-spacing:.12em;text-transform:uppercase}
+/* verticale (WOD TV 90): nome grande, i workout vanno a capo sotto */
+.vert .nm b{font-size:calc(var(--rh)*.2)}
+.vert .nm small{font-size:calc(var(--rh)*.12)}
+.vert .nm .ws{flex-wrap:wrap;gap:0 calc(var(--w)*3);font-size:calc(var(--rh)*.12);white-space:normal;margin-top:calc(var(--rh)*.03)}
+.vert .nm .ws span{white-space:nowrap}
+.vert .av{width:calc(var(--rh)*.5);height:calc(var(--rh)*.5);font-size:calc(var(--rh)*.2)}
+.vert .row .pos{font-size:calc(var(--rh)*.4)}
+.vert .pt{font-size:calc(var(--rh)*.36)}
+.vert footer span:first-child{display:none}
+#vuoto{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:calc(var(--h)*4);color:var(--dim);font-weight:800;font-style:italic;padding:0 calc(var(--w)*4)}
+footer{display:flex;justify-content:space-between;align-items:center;padding:0 calc(var(--w)*2.2);font-size:calc(var(--h)*1.8);color:var(--dim);letter-spacing:.1em;text-transform:uppercase;border-top:1px solid var(--line)}
+/* conto alla rovescia della partenza (dall'app: gara → Info → Avvia la competizione) */
+#call{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.9);z-index:20;text-align:center}
+#call.show{display:flex}
+#call .lbl{font-size:calc(var(--h)*5);font-weight:800;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+#call .num{font-size:calc(var(--h)*40);font-weight:900;font-style:italic;line-height:.95}
+#call .num.mm{font-size:calc(var(--h)*28)}
+#call .num.ult{color:var(--accent);animation:pop 1s infinite}
+#call .nm2{font-size:calc(var(--h)*4.4);font-weight:800;color:var(--accent);text-transform:uppercase;margin-top:calc(var(--h)*2)}
+#call.go{background:var(--accent)}
+#call.go .num{color:#000;font-size:calc(var(--h)*34);animation:pop .6s infinite}
+#call.go .nm2,#call.go .lbl{color:#000}
+@keyframes pop{50%{transform:scale(1.06)}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <header><img src="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logo" alt="GrossBox"><div class="tit"><h1 id="nome">GrossCompetition</h1><div class="cat" id="cat"></div></div><div class="dx" id="dx"><div class="tmr" id="tmr"></div><span class="pill"><i></i>Live</span><div class="dots" id="dots"></div></div></header>
+  <div class="cols" id="cols"></div>
+  <div id="board"><div id="vuoto">Caricamento della classifica…</div></div>
+  <footer><span>🏆 GrossCompetition · GrossBox</span><span id="agg"></span></footer>
+  <div id="call"><div class="lbl" id="cLbl">Si parte tra</div><div class="num" id="cNum"></div><div class="nm2" id="cNome"></div></div>
+</div>
+<script>
+(() => {
+  const API = "https://www.asdgrossbox.com/_functions/gbapp";
+  const qs = new URLSearchParams(location.search);
+  const slug = (qs.get("g") || "").trim();
+  const r90 = qs.get("r") === "90";                 // TV verticale (WOD TV 90)
+  const flip = qs.get("f") === "1";
+  const GIRO_MS = Number(qs.get("s")) * 1000 || 12000;
+  const $ = (id) => document.getElementById(id);
+  const h = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const stage = $("stage");
+  let SW = 0, SH = 0;                               // misure della pagina (già ruotata)
+  function misura() {
+    const W = innerWidth, H = innerHeight;
+    const ruota = r90 && W > H;                    // schermo orizzontale ma TV girata: la pagina si gira da sola
+    SW = ruota ? H : W; SH = ruota ? W : H;
+    stage.style.width = SW + "px"; stage.style.height = SH + "px";
+    stage.style.transform = `translate(-50%,-50%) rotate(${(ruota ? -90 : 0) + (flip ? 180 : 0)}deg)`;
+    // in verticale le misure seguono la larghezza (altrimenti testata e testi verrebbero enormi)
+    stage.classList.toggle("vert", SH > SW);
+    document.documentElement.style.setProperty("--h", (SH > SW ? SW * 0.95 : SH) / 100 + "px");
+    document.documentElement.style.setProperty("--w", SW / 100 + "px");
+  }
+  const verticale = () => SH > SW;
+  let dati = null, pagine = [], idx = 0, timer = null;
+  const iniziali = (n) => (String(n || "").match(/[A-Za-zÀ-ú0-9]+/g) || ["?"]).map((x) => x[0]).join("").slice(0, 2).toUpperCase();
+  const foto = (r) => r.foto ? `<img class="av" src="${h(r.foto)}/v1/fill/w_200,h_200,al_c,q_80/sq.jpg" alt="">` : `<span class="av">${h(iniziali(r.nome))}</span>`;
+  async function carica() {
+    if (!slug) { $("vuoto").textContent = "Manca il codice della gara nel link (…/gcerg.html?g=codice)."; return; }
+    try {
+      const r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione: "garaTv", g: slug }) })).json();
+      if (!r.ok) throw new Error(r.errore || "Errore");
+      const prima = !dati;
+      dati = r;
+      if ("avvio" in r) impostaAvvio(r.avvio, r.ora);
+      $("nome").textContent = r.gara.nome;
+      document.title = `${r.gara.nome} · Classifica`;
+      $("agg").textContent = `Aggiornata alle ${new Date(r.aggiornatoIl).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+      prepara();
+      if (prima) giro();
+    } catch (e) {
+      if (!dati) { const v = $("vuoto"); if (v) v.textContent = e.message; }
+    }
+  }
+  function righePerPagina() {
+    const alt = SH * 0.78;
+    return verticale() ? 8 : Math.max(4, Math.min(8, Math.floor(alt / (SH * 0.1))));
+  }
+  function prepara() {
+    const per = righePerPagina(), nuove = [];
+    dati.classifiche.forEach((c) => {
+      if (!c.righe.length) { nuove.push({ cat: c, righe: [], n: 0, tot: 1 }); return; }
+      const tot = Math.ceil(c.righe.length / per);
+      for (let i = 0; i < tot; i++) nuove.push({ cat: c, righe: c.righe.slice(i * per, (i + 1) * per), n: i, tot });
+    });
+    const att = pagine[idx];
+    pagine = nuove;
+    if (att) { const j = pagine.findIndex((p) => p.cat.id === att.cat.id && p.n === att.n); idx = j >= 0 ? j : 0; } else idx = 0;
+    disegna(!!att);
+  }
+  function giro() {
+    clearInterval(timer);
+    timer = setInterval(() => { if (pagine.length > 1) { idx = (idx + 1) % pagine.length; disegna(); } }, GIRO_MS);
+  }
+  function disegna(fermo) {
+    const p = pagine[idx];
+    const board = $("board");
+    if (!p) { board.innerHTML = '<div id="vuoto">Nessuna categoria.</div>'; $("cat").textContent = ""; $("cols").innerHTML = ""; return; }
+    $("cat").textContent = p.cat.nome + (p.tot > 1 ? ` · ${p.n + 1}/${p.tot}` : "");
+    $("dots").innerHTML = pagine.length > 1 ? pagine.map((_, i) => `<b class="${i === idx ? "on" : ""}"></b>`).join("") : "";
+    const ws = dati.workouts, v = verticale();
+    const per = righePerPagina();
+    const rh = Math.floor((board.clientHeight || SH * 0.78) / Math.max(per, p.righe.length || 1));
+    board.style.setProperty("--rh", Math.min(rh, v ? SW * 0.2 : SH * 0.12) + "px");
+    // colonne: in orizzontale un risultato per workout, in verticale i workout sotto al nome
+    const tpl = v ? `calc(var(--w)*9) minmax(0,1fr) calc(var(--w)*13)`
+      : `calc(var(--w)*6) minmax(0,1fr) ${ws.map(() => `calc(var(--w)*${ws.length > 3 ? 10 : 12})`).join(" ")} calc(var(--w)*9)`;
+    const cols = $("cols");
+    cols.style.gridTemplateColumns = tpl;
+    cols.innerHTML = `<div>Pos</div><div>${p.cat.squadra > 1 ? "Squadra" : "Atleta"}</div>${v ? "" : ws.map((w) => `<div class="n">${h(w.nome)}</div>`).join("")}<div class="n">Punti</div>`;
+    if (!p.righe.length) { board.innerHTML = '<div id="vuoto">Ancora nessun atleta in questa categoria.</div>'; return; }
+    board.innerHTML = p.righe.map((r, i) => {
+      const cl = r.posizione <= 3 ? ` p${r.posizione}` : "";
+      const membri = r.membri && r.membri.length > 1 ? `<small>${r.membri.map(h).join(" · ")}</small>` : "";
+      const wsV = v ? `<div class="ws">${ws.map((w) => { const x = r.w[w.id]; return `<span>${h(w.nome)} <b>${x ? h(x.testo) : "–"}</b>${x ? ` (${x.pos}°)` : ""}</span>`; }).join("")}</div>` : "";
+      const wsH = v ? "" : ws.map((w) => { const x = r.w[w.id]; return `<div class="w">${x ? `${h(x.testo)}<small>${x.pos}°</small>` : "–"}</div>`; }).join("");
+      return `<div class="row${cl}" style="grid-template-columns:${tpl};${fermo ? "animation:none;" : `animation-delay:${i * 60}ms;`}"><div class="pos">${r.posizione}</div><div class="chi">${foto(r)}<div class="nm"><b>${h(r.nome)}</b>${membri}${wsV}</div></div>${wsH}<div class="pt">${r.punti}<small>punti</small></div></div>`;
+    }).join("");
+  }
+  // ── conto alla rovescia della partenza ──
+  let avvioGo = 0, avvioStop = 0, scarto = 0, ultimoBip = -1, audio = null;
+  function impostaAvvio(a, ora) {
+    if (ora) scarto = new Date(ora).getTime() - Date.now();
+    avvioGo = a && a.go ? new Date(a.go).getTime() : 0;
+    avvioStop = a && a.stop ? new Date(a.stop).getTime() : 0;
+  }
+  // timer della gara nella testata: dal GO fino a quando lo staff lo ferma (poi resta il tempo finale)
+  const fmtT = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return (hh ? hh + ":" + String(mm).padStart(2, "0") : String(mm).padStart(2, "0")) + ":" + String(ss).padStart(2, "0"); };
+  function aggTimer() {
+    const el = $("tmr"), dx = $("dx"), ora = Date.now() + scarto;
+    if (!avvioGo || ora < avvioGo || ora - avvioGo > 12 * 3600e3) { dx.classList.remove("timer"); return; }
+    el.textContent = fmtT((avvioStop || ora) - avvioGo);
+    el.className = "tmr" + (avvioStop ? " stop" : "");
+    dx.classList.add("timer");
+  }
+  function bip(alto) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = alto ? 1320 : 880; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (alto ? 0.9 : 0.25));
+      o.start(); o.stop(audio.currentTime + (alto ? 0.9 : 0.25));
+    } catch (e) { /* niente audio */ }
+  }
+  function tick() {
+    aggTimer();
+    const c = $("call");
+    if (!avvioGo) { c.className = ""; return; }
+    const ms = avvioGo - (Date.now() + scarto);
+    if (ms < -6000) { c.className = ""; return; }
+    $("cNome").textContent = dati ? dati.gara.nome : "";
+    const n = $("cNum");
+    if (ms <= 0) {
+      c.className = "show go"; $("cLbl").textContent = ""; n.textContent = "GO!"; n.className = "num";
+      if (ultimoBip !== 0) { ultimoBip = 0; bip(true); }
+      return;
+    }
+    const s = Math.ceil(ms / 1000);
+    c.className = "show"; $("cLbl").textContent = "Si parte tra";
+    n.textContent = s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s);
+    n.className = "num" + (s >= 60 ? " mm" : "") + (s <= 3 ? " ult" : "");
+    if (s <= 3 && ultimoBip !== s) { ultimoBip = s; bip(false); }
+  }
+  async function controllaAvvio() {
+    if (!slug) return;
+    try {
+      const r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione: "garaAvvioTv", g: slug }) })).json();
+      if (r.ok) impostaAvvio(r.avvio, r.ora);
+    } catch (e) { /* riprova */ }
+  }
+  addEventListener("resize", () => { misura(); if (dati) prepara(); });
+  misura();
+  carica();
+  setInterval(carica, 10000);
+  setInterval(controllaAvvio, 3000);
+  setInterval(tick, 200);
+  try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
+})();
+</script>
+</body>
+</html>

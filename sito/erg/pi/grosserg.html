@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GrossErg</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@500;600;700;800;900&display=swap">
+<style>
+:root{--accent:#ff6a00;--bg:#0a0b0d;--panel:#14161a;--panel2:#1b1e24;--line:#2a2e36;--text:#f5f6f8;--dim:#8b93a1;--good:#35d07f;--bad:#ff4747;--rh:10vh}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);overflow:hidden;
+  font-family:"Barlow Condensed","Arial Narrow","Helvetica Neue Condensed","Roboto Condensed",Arial,sans-serif;font-variant-numeric:tabular-nums}
+body{display:grid;grid-template-rows:13vh 5vh 1fr 4vh}
+button,input,textarea{font:inherit;color:inherit}
+
+/* header */
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 2.2vw;border-bottom:.5vh solid var(--accent);background:linear-gradient(180deg,#16181d,#0d0e11)}
+.brand{display:flex;align-items:center;gap:1.4vw;min-width:0}
+.brand img{height:11.5vh;width:auto;max-width:20vw;object-fit:contain}
+.wordmark{font-weight:900;font-size:5vh;letter-spacing:.06em;font-style:italic}
+.title{font-weight:800;font-size:6vh;white-space:nowrap;letter-spacing:.03em;line-height:1}
+.title b{color:var(--accent)}
+.center{text-align:center}
+.pill{display:inline-block;padding:.6vh 1.6vw;border-radius:99px;background:var(--panel2);border:.25vh solid var(--line);font-size:2.6vh;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.pill.live{background:var(--accent);color:#000;border-color:var(--accent)}
+.pill.warn{background:var(--bad);color:#fff;border-color:var(--bad)}
+.pill.done{background:var(--good);color:#000;border-color:var(--good)}
+.racename{font-size:2.2vh;color:var(--dim);margin-top:.5vh;letter-spacing:.08em;text-transform:uppercase;min-height:2.6vh}
+.right{display:flex;justify-content:flex-end;align-items:center;gap:1.6vw}
+.timer{font-size:8vh;font-weight:900;line-height:1}
+.conn{width:1.6vh;height:1.6vh;border-radius:50%;background:var(--bad);box-shadow:0 0 1.2vh var(--bad)}
+.conn.on{background:var(--good);box-shadow:0 0 1.2vh var(--good)}
+.conn.demo{background:var(--accent);box-shadow:0 0 1.2vh var(--accent)}
+
+/* table */
+.cols,.row{display:grid;grid-template-columns:6vw 6vw minmax(0,1fr) 13vw 12vw 7vw 8vw 10vw;align-items:center;padding:0 2.2vw;gap:.6vw}
+.cols{font-size:2vh;color:var(--dim);letter-spacing:.16em;text-transform:uppercase;font-weight:700;background:var(--bg)}
+.cols div:nth-child(n+4),.row .n{text-align:right}
+#board{position:relative;overflow:hidden}
+.row{position:absolute;left:0;right:0;top:0;height:var(--rh);transition:transform .6s cubic-bezier(.2,.8,.2,1),background .3s;border-bottom:1px solid var(--line);font-size:calc(var(--rh)*.5);font-weight:700;background:var(--bg)}
+.row .bar{position:absolute;left:0;bottom:0;height:.7vh;background:var(--accent);opacity:.9;transition:width .5s linear}
+.row .pos{font-size:calc(var(--rh)*.62);font-weight:900;font-style:italic;color:var(--dim)}
+.row.p1 .pos{color:var(--accent)}
+.row.p1{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 18%,transparent),transparent 60%)}
+.row .lane{display:inline-flex;align-items:center;justify-content:center;width:calc(var(--rh)*.62);height:calc(var(--rh)*.62);border-radius:.8vh;background:var(--panel2);border:.25vh solid var(--line);font-size:calc(var(--rh)*.36)}
+.row .nmw{display:flex;align-items:center;gap:.8vw;min-width:0}
+.row .nmw .name{min-width:0}
+.row .tf{flex:none;width:calc(var(--rh)*.72);height:calc(var(--rh)*.72);border-radius:50%;object-fit:cover;display:none;border:2px solid var(--line);background:#1b1e24}
+.row.p1 .tf{border-color:var(--accent)}
+.row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;letter-spacing:.02em}
+.row .main{font-size:calc(var(--rh)*.6);font-weight:900}
+.row .main small,.row .n small{font-size:.5em;color:var(--dim);font-weight:700;margin-left:.2em}
+.row .gap{color:var(--dim);font-size:calc(var(--rh)*.4)}
+.row.fin .main{color:var(--accent)}
+.row.fin .bar{background:var(--good)}
+.row.flag{background:color-mix(in srgb,var(--bad) 30%,var(--bg))}
+.row.flag .lane{background:var(--bad);border-color:var(--bad)}
+.final .row.p1 .pos{color:#ffd700}.final .row.p2 .pos{color:#d5dbe3}.final .row.p3 .pos{color:#d98b4a}
+
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh}
+#empty h2{font-size:7vh;font-weight:900;font-style:italic;letter-spacing:.04em}
+#empty p{font-size:2.6vh;color:var(--dim)}
+#empty code{color:var(--accent);font-family:ui-monospace,Consolas,monospace}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+
+footer{display:flex;justify-content:space-between;align-items:center;padding:0 2.2vw;font-size:1.8vh;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;border-top:1px solid var(--line)}
+footer kbd{border:1px solid var(--line);border-radius:.4vh;padding:0 .5vw;margin:0 .2vw;color:var(--text)}
+
+/* start overlay */
+#call{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:20;text-align:center}
+#call.show{display:flex}
+#call div{font-size:26vh;font-weight:900;font-style:italic;letter-spacing:.02em;line-height:.95;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#call.go div{color:#000}
+#call.go{background:var(--accent)}
+#call.bad{background:var(--bad)}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+
+/* panels */
+.panel{position:fixed;z-index:30;top:6vh;left:50%;transform:translateX(-50%);width:min(760px,92vw);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;padding:22px 26px;display:none;font-family:system-ui,Arial,sans-serif;font-size:15px}
+.panel.show{display:block}
+.panel h3{font-size:20px;margin-bottom:14px}
+.panel label{display:block;margin:12px 0 4px;color:var(--dim);font-size:13px}
+.panel input[type=text],.panel textarea{width:100%;background:#0d0e11;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.panel textarea{height:110px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.panel .grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+.panel .btns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.panel button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px 16px;cursor:pointer}
+.panel button.pri{background:var(--accent);color:#000;border-color:var(--accent);font-weight:700}
+.panel .hint{color:var(--dim);font-size:12.5px;margin-top:6px;line-height:1.4}
+#log{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;background:#0d0e11;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:56vh;overflow:auto}
+#log i{color:var(--accent);font-style:normal}
+.row .name{font-size:min(calc(var(--rh)*.5),2.7vw)}
+.row .gap{font-size:min(calc(var(--rh)*.4),2vw)}
+#gara{position:fixed;inset:0;z-index:15;border:0;width:100%;height:100%;background:var(--bg);display:none}
+#gara.show{display:block}
+#abbina{display:none;font-size:3vh;color:var(--dim);text-align:center;line-height:1.5}
+#abbina b{display:block;font-size:14vh;font-weight:900;letter-spacing:.12em;color:var(--accent);line-height:1.1;margin:1vh 0}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <img id="logo" alt="GrossBox">
+    <span class="wordmark" id="wordmark" hidden>GROSSBOX</span>
+    <span class="title">GROSS<b>ERG</b></span>
+  </div>
+  <div class="center">
+    <span class="pill" id="pill">Non connesso</span>
+    <div class="racename" id="racename"></div>
+  </div>
+  <div class="right">
+    <span class="timer" id="timer">0:00.0</span>
+    <span class="conn" id="conn" title="Connessione ErgRace"></span>
+  </div>
+</header>
+
+<div class="cols">
+  <div>Pos</div><div>Erg</div><div>Atleta</div><div id="hMain">Metri</div><div>Passo /500</div><div>SPM</div><div>Watt</div><div>Distacco</div>
+</div>
+
+<main id="board">
+  <div id="empty">
+    <h2 class="pulse" id="emptyTitle">IN ATTESA DI ERGRACE</h2>
+    <p>Socket: <code id="wsUrl"></code></p>
+    <p>Premi <b>S</b> per le impostazioni · <b>D</b> per i messaggi ricevuti · <b>F</b> schermo intero</p>
+    <div id="abbina">Collega GrossErg all'app: GrossCompetition → apri la gara → <b id="abbinaCod"></b>scheda «Rower» → scrivi questo codice</div>
+  </div>
+</main>
+
+<footer>
+  <span>GrossBox · Rubano (PD)</span>
+  <span><kbd>S</kbd>impostazioni <kbd>D</kbd>debug <kbd>F</kbd>schermo intero</span>
+  <span id="clock"></span>
+</footer>
+
+<div id="call"><div id="callTxt"></div></div>
+<iframe id="gara" title="Classifica della gara" allow="autoplay"></iframe>
+
+<section class="panel" id="settings">
+  <h3>Impostazioni GrossErg</h3>
+  <div class="grid">
+    <div><label>IP del PC con ErgRace</label><input type="text" id="fHost" placeholder="es. 192.168.1.50 oppure localhost"></div>
+    <div><label>Porta</label><input type="text" id="fPort" placeholder="443"></div>
+    <div><label>Colore principale</label><input type="color" id="fAccent" style="width:100%;height:37px;background:none;border:0"></div>
+  </div>
+  <label>URL del logo (vuoto = logo GrossBox incorporato)</label><input type="text" id="fLogo">
+  <div class="grid">
+    <div><label>Nome gara / WOD (riga sotto lo stato)</label><input type="text" id="fRace" placeholder="es. GrossXmas – 500 m"></div>
+    <div><label>Traguardo metri</label><input type="text" id="fTarget" placeholder="es. 500"></div>
+    <div></div>
+  </div>
+  <label>Nomi per erg (uno per riga: numero=nome). Hanno la precedenza su quelli inviati da ErgRace.</label>
+  <textarea id="fNames" placeholder="1=Michael&#10;2=Ioanna&#10;3=Fabrizio"></textarea>
+  <div class="hint">Le impostazioni restano salvate in questo browser. Si possono passare anche nell'indirizzo: <code>grosserg.html?host=192.168.1.50&amp;port=443</code></div>
+  <div class="btns">
+    <button class="pri" id="bSave">Salva e connetti</button>
+    <button id="bDemo">Avvia demo</button>
+    <button id="bClose">Chiudi</button>
+  </div>
+</section>
+
+<section class="panel" id="debug">
+  <h3>Messaggi ricevuti da ErgRace</h3>
+  <div class="hint" style="margin-bottom:10px">Ultimi 60 messaggi grezzi. Copiali e incollali a Claude per tarare i campi sui dati reali.</div>
+  <div id="log">(nessun messaggio)</div>
+  <div class="btns"><button class="pri" id="bCopy">Copia tutto</button><button id="bClear">Svuota</button><button id="bDClose">Chiudi</button></div>
+</section>
+
+<script>
+(function(){
+'use strict';
+var LOGO_EMBED=window.GROSSERG_WS?'/logo.png':'https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logo';
+var $=function(s){return document.querySelector(s)};
+
+/* ---------- configurazione ---------- */
+var cfg={host:'localhost',port:'443',accent:'#ff6a00',logo:'',race:'',target:'',names:'',demo:false};
+try{var sv=JSON.parse(localStorage.getItem('grosserg')||'{}');for(var k in sv)if(k in cfg)cfg[k]=sv[k]}catch(e){}
+try{new URLSearchParams(location.search).forEach(function(v,k){if(k in cfg)cfg[k]=(k==='demo')?(v!=='0'&&v!=='false'):v})}catch(e){}
+function saveCfg(){try{localStorage.setItem('grosserg',JSON.stringify(cfg))}catch(e){}}
+function nameMap(){var m={};String(cfg.names||'').split(/\n/).forEach(function(l){var i=l.indexOf('=');if(i>0){var n=parseInt(l.slice(0,i),10);var v=l.slice(i+1).trim();if(n>0&&v)m[n]=v}});return m}
+var names=nameMap();
+
+function applyCfg(){
+  document.documentElement.style.setProperty('--accent',cfg.accent||'#ff6a00');
+  var img=$('#logo'),wm=$('#wordmark'),tries=cfg.logo?[cfg.logo,LOGO_EMBED]:[LOGO_EMBED],i=0;
+  img.hidden=false;wm.hidden=true;
+  img.onerror=function(){i++;if(i<tries.length)img.src=tries[i];else{img.hidden=true}};
+  img.src=tries[0];
+  $('#racename').textContent=cfg.race||'';
+  $('#wsUrl').textContent=cfg.demo?'modalità demo':wsUrl();
+  names=nameMap();
+}
+var API='https://www.asdgrossbox.com/_functions/gbapp';
+var POLL=!window.GROSSERG_WS&&(/(^|\.)grossbox\.app$/i.test(location.hostname)||/[?&]cloud=1/.test(location.search));
+var FISSO=/[?&]fisso=1/.test(location.search),garaSlug='';
+function vistaGara(slug){       // classifica della competizione a tutto schermo (la stessa TV di gc.html)
+  var f=$('#gara');
+  if(!slug){if(f.classList.contains('show')){f.classList.remove('show')}return}
+  if(slug!==garaSlug){garaSlug=slug;f.src='https://www.grossbox.app/gc.html?g='+encodeURIComponent(slug)+'&o=h'}
+  f.classList.add('show');
+}
+function wsUrl(){if(POLL)return 'app GrossBox (cloud)';if(window.GROSSERG_WS)return window.GROSSERG_WS;var h=String(cfg.host||'localhost').replace(/^\w+:\/\//,'').replace(/[\/:].*$/,'').trim()||'localhost';return 'ws://'+h+':'+(parseInt(cfg.port,10)||443)}
+
+/* ---------- stato gara ---------- */
+var STATES={1:['Riscaldamento',''],2:['Stop – fermare i volani','warn'],3:['Pronti',''],4:['Sit ready','live'],5:['Attention','live'],6:['Row!','live'],
+  7:['Falsa partenza','warn'],8:['Technical hold','warn'],9:['Gara in corso','live'],10:['Gara annullata','warn'],11:['Gara conclusa','done'],12:['Risultati finali','done'],13:['In attesa',''],14:['Cambio!','live']};
+var lanes={};            // numero erg -> dati
+var rState=0,t0=null,tEnd=null,target=0,callTimer=null,connected=false,mode='meters',goal=0;
+function now(){return performance.now()/1000}
+function elapsed(){return t0==null?0:((tEnd!=null?tEnd:now())-t0)}
+function lane(n){return lanes[n]||(lanes[n]={lane:n})}
+function resetRace(){for(var n in lanes){var L=lanes[n];lanes[n]={lane:L.lane,name:L.name,foto:L.foto}}t0=null;tEnd=null}
+
+/* ---------- lettura messaggi (adattiva) ---------- */
+var ALIAS={
+  lane:/^(lane|lane_?(no|num|number|id)|erg|erg_?(no|num|number|id))$/i,
+  name:/^(name|athlete|athlete_?name|participant|lane_?name|display_?name|team|team_?name|boat_?name)$/i,
+  meters:/^(meters|metres|distance|dist|total_?(distance|meters)|meters_?rowed)$/i,
+  time:/^(time|elapsed|elapsed_?time|total_?time|finish_?time|work_?time)$/i,
+  pace:/^(pace|split|avg_?pace|average_?pace|current_?pace)$/i,
+  spm:/^(spm|stroke_?rate|strokerate|cadence|rate|rpm)$/i,
+  watts:/^(watts|watt|power|avg_?watts)$/i,
+  cal:/^(calories|cals?|kcal|total_?calories)$/i,
+  hr:/^(hr|heart_?rate|heartrate|bpm)$/i,
+  place:/^(place|position|pos|rank|standing)$/i,
+  finished:/^(finished|is_?finished|done|complete|completed)$/i
+};
+function num(v){
+  if(typeof v==='number')return isFinite(v)?v:undefined;
+  if(typeof v!=='string'||!v.trim())return undefined;
+  if(v.indexOf(':')>=0){var s=0;v.split(':').forEach(function(p){s=s*60+(parseFloat(p)||0)});return s}
+  var f=parseFloat(v);return isNaN(f)?undefined:f;
+}
+function isObj(o){return o&&typeof o==='object'&&!Array.isArray(o)}
+function pick(o){            // estrae i campi noti da un oggetto corsia (anche annidati di un livello)
+  var out={},flat={},k;
+  for(k in o){if(isObj(o[k])){for(var j in o[k])if(!(j in flat))flat[j]=o[k][j]}}
+  for(k in o){if(!isObj(o[k]))flat[k]=o[k]}
+  for(k in flat){for(var a in ALIAS){if(!(a in out)&&ALIAS[a].test(k)){out[a]=flat[k];break}}}
+  return out;
+}
+function hasLaneKey(o){if(!isObj(o))return false;for(var k in o)if(ALIAS.lane.test(k))return true;return false}
+function autoscale(v,ref,lo,hi){     // sceglie l'unità (s, decimi, centesimi, ms) più plausibile
+  if(!(v>0))return undefined;var best=v,be=1e9;
+  [1,10,100,1000].forEach(function(d){var x=v/d,e=ref>0?Math.abs(Math.log(x/ref)):((x>=lo&&x<=hi)?0:1+Math.abs(Math.log(x/((lo+hi)/2))));if(e<be){be=e;best=x}});
+  return best;
+}
+function ingestLane(o){
+  var p=pick(o),n=parseInt(p.lane,10);if(!(n>0))return;
+  var L=lane(n),v;
+  if(typeof p.name==='string'&&p.name.trim())L.name=p.name.trim();
+  if(typeof o.foto==='string')L.foto=o.foto;
+  L.fx=num(p.fx)>1?num(p.fx):1;   // Bike ×2 (dall'app): la bike conta la metà dei metri
+  if((v=num(p.meters))!==undefined){if(target>0&&v>target*L.fx*5)v/=10;L.meters=v}
+  if((v=num(p.cal))!==undefined)L.cal=v;
+  if((v=num(p.spm))!==undefined)L.spm=v;
+  if((v=num(p.watts))!==undefined)L.watts=v;
+  if((v=num(p.hr))!==undefined)L.hr=v;
+  if((v=num(p.place))!==undefined)L.place=v;
+  if((v=num(p.pace))!==undefined)L.rawPace=v;
+  if((v=num(p.time))!==undefined)L.rawTime=v;
+  if(p.finished===true||p.finished===1||p.finished==='true')markFinished(L);
+  if(target>0&&L.meters>=target*(L.fx||1))markFinished(L);
+}
+function markFinished(L){
+  if(L.fin||t0==null)return;L.fin=true;
+  var own=elapsed(),t=autoscale(L.rawTime,own,1,36000);
+  L.finT=(t&&Math.abs(t-own)<own*.5)?t:own;
+  if(target>0)L.meters=target*(L.fx||1);
+}
+function walk(o,d){
+  if(d>7||o==null)return;
+  if(Array.isArray(o)){
+    if(o.length&&o.some(hasLaneKey)){o.forEach(function(x){if(isObj(x))ingestLane(x)});return}
+    o.forEach(function(x){walk(x,d+1)});return;
+  }
+  if(!isObj(o))return;
+  if(hasLaneKey(o)&&d>0){ingestLane(o);return}
+  for(var k in o){
+    var v=o[k];
+    if(!cfg.target&&/^(race_?)?(distance|meters|total_?distance|goal_?distance)$/i.test(k)){var t=num(v);if(t===0||(t>=100&&t<=100000))target=t}
+    if(/^(race_?name|event_?name)$/i.test(k)&&typeof v==='string'&&!cfg.race)$('#racename').textContent=v;
+    walk(v,d+1);
+  }
+}
+function findStatus(o,d){
+  if(!isObj(o)||d>4)return null;
+  if(isObj(o.race_status)&&o.race_status.state!=null)return o.race_status;
+  if(o.state!=null&&('state_desc' in o))return o;
+  for(var k in o){var r=findStatus(o[k],d+1);if(r)return r}
+  return null;
+}
+function applyStatus(s){
+  var st=parseInt(s.state,10);if(!(st>0))return;
+  var prev=rState;rState=st;
+  for(var n in lanes)lanes[n].flag=false;
+  if((st===2||st===7)&&Array.isArray(s.data))s.data.forEach(function(x){var n=parseInt(isObj(x)?pick(x).lane:x,10);if(n>0)lane(n).flag=true});
+  if((st===1||st===3||st===13)&&(prev>=10&&prev<=13||prev===0||(st===1&&prev!==1&&t0!=null)))resetRace();
+  if(st===4&&t0!=null)resetRace();
+  if((st===6||st===9)&&t0==null){t0=now();tEnd=null}
+  if(st>=10&&st<=12&&t0!=null&&tEnd==null)tEnd=now();
+  var S=STATES[st]||[s.state_desc||('Stato '+st),''];
+  var pill=$('#pill');pill.textContent=S[0];pill.className='pill '+S[1];
+  $('#board').classList.toggle('final',st===12);
+  if(st===4)call('SIT<br>READY','');
+  else if(st===5)call('ATTENTION','');
+  else if(st===6)call('ROW!','go',1400);
+  else if(st===7)call('FALSA<br>PARTENZA','bad',4000);
+  else if(st===14)call('CAMBIO!','go',1500);
+  else call(null);
+}
+function call(txt,cls,ms){
+  var c=$('#call');clearTimeout(callTimer);
+  if(!txt){c.className='';return}
+  $('#callTxt').innerHTML=txt;c.className='show '+(cls||'');
+  var el=$('#callTxt');el.style.animation='none';void el.offsetWidth;el.style.animation='';
+  if(ms)callTimer=setTimeout(function(){c.className=''},ms);
+}
+function handle(raw){
+  logMsg(raw);
+  var o;try{o=JSON.parse(raw)}catch(e){return}
+  var s=findStatus(o,0);if(s)applyStatus(s);
+  if(!cfg.target)target=target||0;else target=parseFloat(cfg.target)||0;
+  var D=isObj(o.display)?o.display:null;
+  if(D&&o.race_data&&Array.isArray(o.race_data.data)){   // dati dal Raspberry: tieni solo gli erg presenti
+    var keep={};o.race_data.data.forEach(function(x){if(isObj(x))keep[parseInt(x.lane,10)]=1});
+    for(var ln in lanes)if(!keep[ln])delete lanes[ln];
+  }
+  walk({race_status:o.race_status,race_definition:o.race_definition,race_data:o.race_data,_rest:D?null:o},0);
+  if(D){
+    if(/^#[0-9a-f]{6}$/i.test(D.accent||''))document.documentElement.style.setProperty('--accent',D.accent);
+    $('#racename').textContent=D.race||cfg.race||'';
+    var I=isObj(o.race_info)?o.race_info:{};
+    mode=I.mode||'meters';goal=I.goal||0;target=mode==='meters'?goal:0;
+    if(rState===9&&I.elapsed>0){t0=now()-I.elapsed;tEnd=null}            // cronometro del Raspberry (anche aprendo la TV a gara iniziata)
+    else if(rState===12&&I.elapsed>0&&t0!=null){tEnd=now();t0=tEnd-I.elapsed}
+    if(D.view==='barche'&&(window.GROSSERG_WS||POLL)&&!FISSO){location.replace(window.GROSSERG_WS?'/barche':'grosserg_barche.html'+location.search);return}
+    vistaGara(D.view==='gara'&&!FISSO?D.slug:'');
+    var ab=$('#abbina');if(D.abbina){$('#abbinaCod').textContent=D.abbina.slice(0,3)+' '+D.abbina.slice(3);ab.style.display='block';$('#emptyTitle').textContent='ABBINA GROSSERG'}else ab.style.display='none';
+  }
+  render();
+}
+
+/* ---------- disegno ---------- */
+var rows={};
+function fmtT(s,dec){if(!(s>=0))return '–';var m=Math.floor(s/60),r=s-m*60;var t=(dec===0?Math.floor(r).toString():r.toFixed(1));if(r<10)t='0'+t;return m+':'+t}
+function mk(cls,par){var e=document.createElement('div');e.className=cls;par.appendChild(e);return e}
+function setFoto(im,u){if(!im)return;if(!u){im.style.display='none';return}var s=u+'/v1/fill/w_120,h_120,al_c,q_80/t.jpg';if(im.getAttribute('src')!==s){im.onerror=function(){im.style.display='none'};im.setAttribute('src',s)}im.style.display='block'}
+function rowFor(n){
+  if(rows[n])return rows[n];
+  var r=mk('row',$('#board')),o={el:r};
+  o.pos=mk('pos',r);var lw=mk('',r);o.lane=mk('lane',lw);var nw=mk('nmw',r);o.foto=document.createElement('img');o.foto.className='tf';o.foto.alt='';nw.appendChild(o.foto);o.name=mk('name',nw);o.main=mk('main n',r);
+  o.pace=mk('n',r);o.spm=mk('n',r);o.watts=mk('n',r);o.gap=mk('gap n',r);o.bar=mk('bar',r);
+  return rows[n]=o;
+}
+function val(el,v,unit){el.textContent=v;if(unit){var s=document.createElement('small');s.textContent=unit;el.appendChild(s)}}
+function render(){
+  var list=Object.keys(lanes).map(function(n){return lanes[n]});
+  $('#empty').style.display=list.length?'none':'flex';
+  if(!list.length){for(var x in rows){rows[x].el.remove();delete rows[x]}return}
+  var useCal=mode==='calories'||(!list.some(function(L){return L.meters>0})&&list.some(function(L){return L.cal>0}));
+  $('#hMain').textContent=useCal?'Calorie':(list.some(function(L){return L.fx>1})?'Metri · Bike ×2':'Metri');
+  var prog=function(L){return useCal?(L.cal||0):(L.meters||0)/(L.fx||1)};
+  var allPlace=list.every(function(L){return L.place>0});
+  list.sort(function(a,b){
+    if(a.fin&&b.fin)return mode==='time'?(prog(b)-prog(a)):(a.finT-b.finT);
+    if(a.fin!==b.fin)return a.fin?-1:1;
+    if(allPlace&&a.place!==b.place)return a.place-b.place;
+    return (prog(b)-prog(a))||(a.lane-b.lane);
+  });
+  var lead=list[0],leadP=prog(lead),scale=Math.max(mode==='calories'?goal:(target>0&&!useCal?target:0),leadP,1);
+  var board=$('#board'),H=board.clientHeight,rh=Math.min(H/Math.max(list.length,5),H*.2);
+  document.documentElement.style.setProperty('--rh',rh+'px');
+  var el=elapsed(),racing=t0!=null;
+  list.forEach(function(L,i){
+    var r=rowFor(L.lane),p=prog(L);
+    r.el.style.transform='translateY('+(i*rh)+'px)';
+    r.el.className='row p'+(racing&&(p>0||L.fin)?(i+1):0)+(L.fin?' fin':'')+(L.flag?' flag':'');
+    r.pos.textContent=racing&&(p>0||L.fin)?(i+1):'–';
+    r.lane.textContent=L.lane;
+    r.name.textContent=names[L.lane]||L.name||('Erg '+L.lane);
+    setFoto(r.foto,L.foto);
+    if(L.fin&&mode!=='time')val(r.main,fmtT(L.finT));
+    else if(useCal)val(r.main,Math.round(p),'cal');
+    else val(r.main,p>0?Math.round(p*(L.fx||1)):'–',p>0?'m':'');
+    var ref=(L.meters>20&&el>3)?((L.fin?L.finT:el)/L.meters*500):0;
+    var pace=autoscale(L.rawPace,ref,70,600)||(ref||0);
+    r.pace.textContent=pace>0&&pace<1800?fmtT(pace):'–';
+    r.spm.textContent=L.spm>0?Math.round(L.spm):'–';
+    r.watts.textContent=L.watts>0?Math.round(L.watts):'–';
+    var g='';
+    if(i>0&&racing){
+      if(L.fin&&lead.fin&&mode!=='time')g='+'+(L.finT-lead.finT).toFixed(1)+' s';
+      else if((!L.fin||mode==='time')&&leadP-p>=1&&p>0)g='−'+Math.round((leadP-p)*(useCal?1:(L.fx||1)))+(useCal?' cal':' m');
+    }else if(i===0&&racing&&p>0)g=L.fin?'🏁':'LEADER';
+    r.gap.textContent=g;
+    r.bar.style.width=Math.min(100,p/scale*100)+'%';
+  });
+  for(var n in rows)if(!lanes[n]){rows[n].el.remove();delete rows[n]}
+}
+setInterval(function(){
+  $('#timer').textContent=fmtT(mode==='time'&&goal>0&&t0!=null?Math.max(0,goal-elapsed()):elapsed());
+  var d=new Date();$('#clock').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+},100);
+setInterval(render,1000);
+window.addEventListener('resize',render);
+
+/* ---------- connessione ---------- */
+var ws=null,gen=0,retry=null,demoT=[];
+function setConn(on,demo){connected=on;var c=$('#conn');c.className='conn'+(demo?' demo':on?' on':'');
+  if(!rState||!on){var p=$('#pill');if(!on){p.textContent='Non connesso';p.className='pill'}else if(!rState){p.textContent=demo?'Demo':'Connesso';p.className='pill'}}
+  $('#emptyTitle').textContent=on?'IN ATTESA DELLA GARA':(POLL?'IN ATTESA DI GROSSERG':'IN ATTESA DI ERGRACE');}
+function poll(my){      // modalità cloud: un aggiornamento al secondo dall'app
+  fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({azione:'ergTv'}),cache:'no-store'})
+    .then(function(r){return r.json()})
+    .then(function(o){if(my!==gen)return;
+      if(!o.ok)throw new Error(o.errore||'errore');
+      setConn(!!o.online);delete o.ok;
+      if(!o.online){lanes={};vistaGara('');render();$('#emptyTitle').textContent='GROSSERG NON COLLEGATO';$('#pill').textContent='Raspberry offline';$('#pill').className='pill warn';return}
+      handle(JSON.stringify(o));
+    })
+    .catch(function(){if(my===gen)setConn(false)})
+    .then(function(){if(my===gen)retry=setTimeout(function(){poll(my)},1000)});
+}
+function connect(){
+  if(POLL){gen++;clearTimeout(retry);stopDemo();lanes={};rState=0;t0=null;tEnd=null;render();setConn(false);poll(gen);return}
+  gen++;var my=gen;clearTimeout(retry);stopDemo();
+  if(ws){try{ws.onclose=null;ws.close()}catch(e){}ws=null}
+  lanes={};rState=0;t0=null;tEnd=null;target=parseFloat(cfg.target)||0;call(null);render();
+  if(cfg.demo){setConn(true,true);startDemo();return}
+  setConn(false);
+  try{ws=new WebSocket(wsUrl())}catch(e){retry=setTimeout(function(){if(my===gen)connect()},3000);return}
+  ws.onopen=function(){if(my===gen)setConn(true)};
+  ws.onmessage=function(ev){if(my!==gen)return;
+    if(typeof ev.data==='string')handle(ev.data);
+    else if(ev.data&&ev.data.text)ev.data.text().then(function(t){if(my===gen)handle(t)})};
+  ws.onclose=function(){if(my!==gen)return;setConn(false);retry=setTimeout(function(){if(my===gen)connect()},3000)};
+  ws.onerror=function(){};
+}
+
+/* ---------- demo ---------- */
+function stopDemo(){demoT.forEach(function(t){clearTimeout(t);clearInterval(t)});demoT=[]}
+function startDemo(){
+  var N=['Michael','Ioanna','Fabrizio','Federico','Thomas','Roberto','Sara','Luca'],dist=parseFloat(cfg.target)||500;
+  var A=N.map(function(nm,i){return {lane:i+1,name:nm,v:4.3+Math.random()*.9,m:0,done:false}});
+  var send=function(o){handle(JSON.stringify(o))},st=function(s,d){send({race_status:{state:s,state_desc:d,data:[]}})};
+  send({race_definition:{race_name:'Demo '+dist+' m',distance:dist,lanes:A.map(function(a){return {lane:a.lane,name:a.name}})}});
+  st(1,'warmup');
+  demoT.push(setTimeout(function(){st(3,'ready')},2500));
+  demoT.push(setTimeout(function(){st(4,'sit ready')},4000));
+  demoT.push(setTimeout(function(){st(5,'attention')},5500));
+  demoT.push(setTimeout(function(){
+    st(6,'row');var last=now(),started=last;
+    var iv=setInterval(function(){
+      var t=now(),dt=t-last;last=t;
+      if(rState===6&&t-started>1.5)st(9,'race running');
+      A.forEach(function(a){if(a.done)return;a.v+=(Math.random()-.5)*.08;a.v=Math.max(3.8,Math.min(5.6,a.v));a.m+=a.v*dt;if(a.m>=dist){a.m=dist;a.done=true}});
+      send({race_data:{data:A.map(function(a){return {lane:a.lane,meters:Math.round(a.m*10)/10,pace:Math.round(5000/a.v)/10,spm:Math.round(24+a.v*2+Math.random()*2),watts:Math.round(2.8*Math.pow(a.v,3)),finished:a.done}})}});
+      if(A.every(function(a){return a.done})){clearInterval(iv);st(11,'race complete');
+        demoT.push(setTimeout(function(){st(12,'final results')},2000));
+        demoT.push(setTimeout(function(){if(cfg.demo)connect()},14000));}
+    },400);demoT.push(iv);
+  },7000));
+}
+
+/* ---------- debug ---------- */
+var logBuf=[];
+function logMsg(raw){
+  var d=new Date(),ts=d.toTimeString().slice(0,8)+'.'+('00'+d.getMilliseconds()).slice(-3);
+  logBuf.push('['+ts+'] '+String(raw));if(logBuf.length>60)logBuf.shift();
+  if($('#debug').classList.contains('show'))drawLog();
+}
+function drawLog(){var el=$('#log');el.textContent=logBuf.length?logBuf.join('\n\n'):'(nessun messaggio)';el.scrollTop=el.scrollHeight}
+$('#bCopy').onclick=function(){var t=logBuf.join('\n\n');
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).catch(fallback);else fallback();
+  function fallback(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove()}
+  this.textContent='Copiato ✓';var b=this;setTimeout(function(){b.textContent='Copia tutto'},1500)};
+$('#bClear').onclick=function(){logBuf=[];drawLog()};
+$('#bDClose').onclick=function(){$('#debug').classList.remove('show')};
+
+/* ---------- impostazioni ---------- */
+function openSettings(){
+  $('#fHost').value=cfg.host;$('#fPort').value=cfg.port;$('#fAccent').value=/^#[0-9a-f]{6}$/i.test(cfg.accent)?cfg.accent:'#ff6a00';
+  $('#fLogo').value=cfg.logo;$('#fRace').value=cfg.race;$('#fTarget').value=cfg.target;$('#fNames').value=cfg.names;
+  $('#bDemo').textContent=cfg.demo?'Ferma demo':'Avvia demo';
+  $('#debug').classList.remove('show');$('#settings').classList.add('show');
+}
+function readForm(){cfg.host=$('#fHost').value.trim()||'localhost';cfg.port=$('#fPort').value.trim()||'443';cfg.accent=$('#fAccent').value;
+  cfg.logo=$('#fLogo').value.trim();cfg.race=$('#fRace').value.trim();cfg.target=$('#fTarget').value.trim();cfg.names=$('#fNames').value}
+$('#bSave').onclick=function(){readForm();cfg.demo=false;saveCfg();applyCfg();$('#settings').classList.remove('show');connect()};
+$('#bDemo').onclick=function(){readForm();cfg.demo=!cfg.demo;saveCfg();applyCfg();$('#settings').classList.remove('show');connect()};
+$('#bClose').onclick=function(){$('#settings').classList.remove('show')};
+document.addEventListener('keydown',function(e){
+  if(/INPUT|TEXTAREA/.test(e.target.tagName)){if(e.key==='Escape')e.target.blur();return}
+  var k=e.key.toLowerCase();
+  if(k==='s')$('#settings').classList.contains('show')?$('#settings').classList.remove('show'):openSettings();
+  else if(k==='d'){$('#settings').classList.remove('show');$('#debug').classList.toggle('show');drawLog()}
+  else if(k==='f'){if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(function(){})}
+  else if(k==='escape'){$('#settings').classList.remove('show');$('#debug').classList.remove('show')}
+});
+$('#logo').addEventListener('click',openSettings);
+
+if(window.GROSSERG_WS){var ft=document.querySelector('footer span:nth-child(2)');if(ft)ft.textContent='Impostazioni: http://'+location.host+'/impostazioni';}
+applyCfg();connect();
+})();
+</script>
+</body>
+</html>

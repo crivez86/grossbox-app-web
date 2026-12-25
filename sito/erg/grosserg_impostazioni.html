@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GrossErg – Impostazioni</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@500;600;700;800;900&display=swap">
+<style>
+:root{--accent:#ff6a00;--bg:#0a0b0d;--panel:#14161a;--panel2:#1b1e24;--line:#2a2e36;--text:#f5f6f8;--dim:#8b93a1;--good:#35d07f;--bad:#ff4747}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px;line-height:1.4;padding-bottom:110px}
+header{padding:18px 18px 14px;border-bottom:3px solid var(--accent);background:linear-gradient(180deg,#16181d,#0d0e11);position:sticky;top:0;z-index:5}
+header h1{font-family:'Barlow Condensed',Barlow,sans-serif;font-size:28px;font-weight:800;letter-spacing:.03em;text-transform:uppercase}
+header h1 b{color:var(--accent)}
+header p{color:var(--dim);font-size:13px;margin-top:2px}
+main{max-width:720px;margin:0 auto;padding:16px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--dim);margin:12px 0 5px}
+label:first-of-type{margin-top:0}
+input[type=text],input[type=number]{width:100%;background:#0d0e11;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:11px 12px;font:inherit}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.hint{color:var(--dim);font-size:12.5px;margin-top:6px}
+.hint a{color:var(--accent)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;padding:11px 8px;font-weight:600;white-space:nowrap}
+.seg button.sel{background:var(--accent);border-color:var(--accent);color:#000}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.erg{display:grid;grid-template-columns:14px 64px 1fr;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.erg:first-of-type{border-top:0}
+.erg .dot{width:12px;height:12px;border-radius:50%;background:#444}
+.erg .dot.on{background:var(--good);box-shadow:0 0 8px var(--good)}
+.erg .id{grid-column:2/4;color:var(--dim);font-size:12px;margin-top:-4px}
+.erg input[type=number]{text-align:center;font-weight:700;font-size:18px;padding:9px 4px}
+.colors{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.sw{width:40px;height:40px;border-radius:10px;border:2px solid transparent;cursor:pointer}
+.sw.sel{border-color:#fff}
+input[type=color]{width:48px;height:40px;background:none;border:0;padding:0}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(10,11,13,.96);border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:10px;justify-content:center}
+button{font:inherit;font-weight:700;border-radius:10px;padding:13px 18px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer}
+button.pri{background:var(--accent);border-color:var(--accent);color:#000;flex:1;max-width:340px}
+button:disabled{opacity:.5}
+#msg{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--good);color:#000;font-weight:700;padding:10px 18px;border-radius:99px;display:none;z-index:9;max-width:92vw;text-align:center}
+#msg.err{background:var(--bad);color:#fff}
+.empty{color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>GROSS<b>ERG</b> · Impostazioni</h1>
+  <p id="sub">Le modifiche arrivano alla TV appena salvi.</p>
+</header>
+<main>
+  <section id="cloud">
+    <h2>App GrossBox</h2>
+    <div id="cstato" class="hint" style="margin-top:0">…</div>
+    <div id="ccod" style="display:none;font-size:44px;font-weight:900;letter-spacing:.12em;color:var(--accent);margin:6px 0"></div>
+    <div id="cbatt" class="hint"></div>
+  </section>
+  <section>
+    <h2>Gara</h2>
+    <label for="race">Titolo sulla TV</label>
+    <input type="text" id="race" maxlength="60" placeholder="es. GrossXmas – 500 m">
+    <label>Target della gara</label>
+    <div class="seg" id="ttype">
+      <button data-v="auto">Dai monitor</button><button data-v="meters">Metri</button><button data-v="calories">Calorie</button><button data-v="time">Tempo</button>
+    </div>
+    <div id="tbox">
+      <label for="target" id="tlabel">Metri</label>
+      <input type="text" id="target" inputmode="numeric" placeholder="">
+    </div>
+    <div class="hint" id="thint"></div>
+  </section>
+
+  <section>
+    <h2>Vista sulla TV</h2>
+    <div class="seg" id="view"><button data-v="classifica">Classifica</button><button data-v="barche">Erg</button></div>
+    <div class="hint">La TV cambia vista da sola quando salvi. Anteprima dal telefono: <a href="/?fisso=1">classifica</a> · <a href="/erg?fisso=1">erg</a></div>
+  </section>
+
+  <section>
+    <h2>Erg e atleti</h2>
+    <div id="ergs"><div class="empty">Nessun erg ancora visto. Accendi i PM5: compaiono qui da soli.</div></div>
+    <div class="hint">Numero = posizione dell'erg in sala. Il nome è quello mostrato in classifica; vuoto = "Erg N". Pallino verde = collegato.</div>
+  </section>
+
+  <section>
+    <h2>Colore principale</h2>
+    <div class="colors" id="colors"></div>
+  </section>
+
+  <section>
+    <h2>Classifica</h2>
+    <button id="reset">Azzera classifica sulla TV</button>
+    <div class="hint">Cancella i risultati dell'ultima gara. Si azzera comunque da sola quando qualcuno riparte.</div>
+  </section>
+</main>
+<div id="msg"></div>
+<div class="bar"><button id="reload">Ricarica</button><button class="pri" id="save">Salva</button></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(s){return document.querySelector(s)};
+var PRESET=['#ff6a00','#ffd400','#35d07f','#22b8f0','#ff4747','#ffffff'];
+var accent='#ff6a00',ergKeys=[],ttype='auto',view='classifica';
+var TT={auto:['','','Gli atleti impostano il lavoro sul PM5: la TV legge la distanza da lì e chiude il risultato quando il monitor finisce.'],
+  meters:['Metri da percorrere','es. 500','Vince chi arriva per primo ai metri indicati, qualunque lavoro sia impostato sul monitor (va bene anche Just Row).'],
+  calories:['Calorie da raggiungere','es. 30','Vince chi arriva per primo alle calorie indicate.'],
+  time:['Durata (minuti:secondi)','es. 4:00','Vince chi fa più metri nel tempo indicato. Il tempo parte per ciascuno dalla sua prima tirata.']};
+function seg(id,v){[].forEach.call(document.querySelectorAll('#'+id+' button'),function(b){b.className=b.dataset.v===v?'sel':''})}
+function setType(v){ttype=TT[v]?v:'auto';seg('ttype',ttype);$('#tbox').style.display=ttype==='auto'?'none':'block';
+  $('#tlabel').textContent=TT[ttype][0];$('#target').placeholder=TT[ttype][1];$('#thint').textContent=TT[ttype][2]}
+function setView(v){view=v==='barche'?'barche':'classifica';seg('view',view)}
+function fmtTarget(n){if(!(n>0))return '';if(ttype!=='time')return String(n);var m=Math.floor(n/60),s=n%60;return m+':'+(s<10?'0':'')+s}
+function readTarget(){var v=$('#target').value.trim();if(ttype==='auto'||!v)return 0;
+  if(ttype==='time'){var p=v.replace(',','.').split(':');return Math.round(p.length>1?(parseFloat(p[0])||0)*60+(parseFloat(p[1])||0):(parseFloat(p[0])||0)*60)}
+  return parseInt(v,10)||0}
+[].forEach.call(document.querySelectorAll('#ttype button'),function(b){b.onclick=function(){setType(b.dataset.v);$('#target').value=''}});
+[].forEach.call(document.querySelectorAll('#view button'),function(b){b.onclick=function(){setView(b.dataset.v)}});
+function msg(t,err){var m=$('#msg');m.textContent=t;m.className=err?'err':'';m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(function(){m.style.display='none'},err?5000:1800)}
+function setAccent(c){accent=c;document.documentElement.style.setProperty('--accent',c);drawColors()}
+function drawColors(){
+  var box=$('#colors');box.textContent='';
+  PRESET.forEach(function(c){var d=document.createElement('div');d.className='sw'+(c.toLowerCase()===accent.toLowerCase()?' sel':'');d.style.background=c;d.onclick=function(){setAccent(c)};box.appendChild(d)});
+  var i=document.createElement('input');i.type='color';i.value=accent;i.oninput=function(){setAccent(i.value)};box.appendChild(i);
+}
+function drawErgs(list){
+  var box=$('#ergs');
+  if(!list.length){return}
+  box.textContent='';ergKeys=[];
+  list.forEach(function(e,ix){
+    ergKeys.push(e.key);
+    var r=document.createElement('div');r.className='erg';
+    var dot=document.createElement('span');dot.className='dot'+(e.connected?' on':'');dot.id='dot'+ix;
+    var ln=document.createElement('input');ln.type='number';ln.min=1;ln.max=99;ln.value=e.lane;ln.id='lane'+ix;ln.setAttribute('inputmode','numeric');
+    var nm=document.createElement('input');nm.type='text';nm.maxLength=24;nm.value=e.name||'';nm.placeholder='Nome atleta';nm.id='name'+ix;
+    var id=document.createElement('div');id.className='id';id.textContent=e.key;
+    r.appendChild(dot);r.appendChild(ln);r.appendChild(nm);r.appendChild(id);box.appendChild(r);
+  });
+}
+function cloud(c){
+  var C=c.cloud||{},H=c.heat;
+  var t={collegato:'🟢 Collegato all\'app GrossBox: le batterie delle gare arrivano da GrossCompetition → gara → Rower.',
+    'da abbinare':'🔗 Da abbinare: nell\'app apri GrossCompetition → la gara → scheda «Rower» e scrivi il codice qui sotto (vale 15 minuti).',
+    offline:'🔴 App non raggiungibile'+(C.errore?' ('+C.errore+')':'')+': la TV in sala continua a funzionare.',spento:'Collegamento all\'app disattivato (--senza-cloud).'};
+  $('#cstato').textContent=t[C.stato]||C.stato||'';
+  var k=$('#ccod');if(C.codice){k.textContent=C.codice.slice(0,3)+' '+C.codice.slice(3);k.style.display='block'}else k.style.display='none';
+  $('#cbatt').textContent=H?('Batteria dall\'app: '+H.gara+' · '+H.titolo+' – titolo, traguardo e nomi arrivano dall\'app e hanno la precedenza su quelli qui sotto.'):'';
+}
+function load(){
+  return fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){
+    $('#race').value=c.display.race||'';
+    setType(c.display.targetType||'auto');$('#target').value=fmtTarget(c.display.target||0);setView(c.display.view);
+    setAccent(/^#[0-9a-f]{6}$/i.test(c.display.accent||'')?c.display.accent:'#ff6a00');
+    drawErgs(c.ergs||[]);cloud(c);
+  }).catch(function(){msg('GrossErg non raggiungibile',true)});
+}
+function status(){       // aggiorna solo i pallini, senza toccare quello che stai scrivendo
+  fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){
+    cloud(c);var list=c.ergs||[];
+    if(list.length!==ergKeys.length&&!document.activeElement.matches('input')){drawErgs(list);return}
+    list.forEach(function(e){var ix=ergKeys.indexOf(e.key);var d=ix>=0&&$('#dot'+ix);if(d)d.className='dot'+(e.connected?' on':'')});
+  }).catch(function(){});
+}
+$('#save').onclick=function(){
+  var b=this;b.disabled=true;
+  var body={display:{race:$('#race').value.trim(),targetType:ttype,target:readTarget(),accent:accent,view:view},
+    ergs:ergKeys.map(function(k,ix){return {key:k,lane:parseInt($('#lane'+ix).value,10)||0,name:$('#name'+ix).value.trim()}})};
+  fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})})
+    .then(function(x){if(x.ok){msg('Salvato ✓');return load()}msg(x.j.error||'Errore',true)})
+    .catch(function(){msg('GrossErg non raggiungibile',true)})
+    .then(function(){b.disabled=false});
+};
+$('#reset').onclick=function(){
+  if(!confirm('Azzerare la classifica sulla TV?'))return;
+  fetch('/api/reset',{method:'POST'}).then(function(r){msg(r.ok?'Classifica azzerata ✓':'Errore',!r.ok)}).catch(function(){msg('GrossErg non raggiungibile',true)});
+};
+$('#reload').onclick=function(){load().then(function(){msg('Aggiornato')})};
+drawColors();load();setInterval(status,3000);
+})();
+</script>
+</body>
+</html>

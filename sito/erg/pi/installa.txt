@@ -1,0 +1,20 @@
+#!/bin/bash
+# GrossErg - installazione con un solo comando sul Raspberry DEDICATO agli erg (non su quello della porta):
+#   curl -fsSL https://www.grossbox.app/erg/pi/installa.txt | bash
+#   curl -fsSL https://www.grossbox.app/erg/pi/installa.txt | bash -s -- --kiosk     (Raspberry collegato alla TV in HDMI)
+set -e
+U="https://www.grossbox.app/erg/pi"
+D="$HOME/grosserg"
+mkdir -p "$D"
+cd "$D"
+echo "== Scarico GrossErg da grossbox.app"
+curl -fsSL "$U/grosserg_ble.txt?n=$RANDOM" -o grosserg_ble.py
+curl -fsSL "$U/grosserg.html?n=$RANDOM" -o grosserg.html
+curl -fsSL "$U/grosserg_barche.html?n=$RANDOM" -o grosserg_barche.html
+curl -fsSL "$U/grosserg_impostazioni.html?n=$RANDOM" -o grosserg_impostazioni.html
+curl -fsSL "$U/install.txt?n=$RANDOM" -o install.sh
+curl -fsSL -L "https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logo" -o logo.png \
+  || curl -fsSL -L "https://static.wixstatic.com/media/0313be_3bb97fa966334e46b0d06ce1a28ca69c~mv2.png" -o logo.png
+grep -q "^VERSIONE = " grosserg_ble.py || { echo "Download non riuscito (grosserg_ble.py)"; exit 1; }
+python3 -m py_compile grosserg_ble.py
+bash install.sh "$@" < /dev/tty

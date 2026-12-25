@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guida per i coach – App GrossBox</title>
+<meta name="description" content="Guida per i coach e lo staff di GrossBox: palinsesto, appello, utenti, cassa, PT, WOD e TV, box e domande frequenti.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0c0c0c">
+<link rel="icon" type="image/png" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=favicon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c0c0c;--panel:#161616;--raised:#1f1f1f;--line:#2c2c2c;--ink:#f2f2f2;--muted:#a8a8a8;--acc:#fd7205;--acc-soft:#3a1d06;--ok:#3ccf74;--display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;-webkit-text-size-adjust:100%}
+a{color:var(--acc)}a:hover{color:#ff9a4a}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);font-weight:800;line-height:1.05;margin:0;letter-spacing:.01em}
+p{margin:0 0 12px}
+.barra{position:sticky;top:0;z-index:5;background:rgba(12,12,12,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.barra .in{max-width:880px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px}
+.barra img{height:40px;width:auto;display:block}
+.barra b{font-family:var(--display);font-size:20px;text-transform:uppercase;letter-spacing:.04em;flex:1}
+.barra a.app{background:var(--acc);color:#111;text-decoration:none;font-weight:700;border-radius:999px;padding:8px 16px;font-size:15px;white-space:nowrap}
+.pagina{max-width:880px;margin:0 auto;padding:0 20px 60px}
+.hero{padding:36px 0 22px;display:flex;flex-direction:column;gap:12px}
+.hero h1{font-size:clamp(44px,9vw,76px);text-transform:uppercase}
+.hero h1 span{color:var(--acc)}
+.hero p{color:#d6d6d6;font-size:19px;max-width:640px;margin:0}
+.indice{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px;padding:0;list-style:none}
+.indice a{display:inline-block;text-decoration:none;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:600;font-size:15px}
+.indice a:hover{border-color:var(--acc);color:var(--ink)}
+section.sez{margin-top:34px;padding-top:10px}
+.sez>h2{font-size:clamp(32px,6vw,44px);text-transform:uppercase;display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.num{flex:none;width:48px;height:48px;border-radius:50%;background:var(--acc);color:#111;display:inline-flex;align-items:center;justify-content:center;font-size:28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin-bottom:14px}
+.card h3{font-size:25px;text-transform:uppercase;margin-bottom:10px;color:#fff}
+.card ol,.card ul{margin:0 0 4px;padding-left:22px}
+.card li{margin-bottom:7px}
+.card li::marker{color:var(--acc);font-weight:700}
+.nota{background:var(--acc-soft);border:1px solid #6b3610;color:#ffd9bd;border-radius:14px;padding:12px 16px;margin:10px 0 0;font-size:16px}
+.nota b{color:#fff}
+.griglia{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.griglia .card{margin:0}
+.tasto{display:inline-block;background:var(--raised);border:1px solid #3a3a3a;border-radius:8px;padding:0 8px;font-weight:700;color:#fff;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-weight:700;font-size:15px;background:var(--raised);border:1px solid var(--line)}
+.livelli{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:6px 0 12px}
+.livelli div{background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.livelli b{display:block;font-family:var(--display);font-size:24px;text-transform:uppercase}
+.livelli span{color:var(--acc);font-weight:700}
+details{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+summary{cursor:pointer;list-style:none;padding:16px 50px 16px 18px;font-weight:700;font-size:18px;position:relative}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";position:absolute;right:18px;top:50%;transform:translateY(-50%);font-family:var(--display);font-size:30px;color:var(--acc)}
+details[open] summary::after{content:"–"}
+details>div{padding:0 18px 16px;color:#dcdcdc}
+details>div p:last-child{margin-bottom:0}
+.contatti{margin-top:36px;background:var(--panel);border:1px solid var(--acc);border-radius:20px;padding:22px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.contatti h2{font-size:34px;text-transform:uppercase}
+.contatti p{margin:4px 0 0;color:#d6d6d6}
+.btn{display:inline-block;background:var(--acc);color:#111;font-weight:700;text-decoration:none;border-radius:12px;padding:12px 18px}
+.btn.alt{background:var(--raised);color:var(--ink);border:1px solid var(--line)}
+footer{max-width:880px;margin:0 auto;padding:20px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+@media (max-width:560px){body{font-size:16px}.card{padding:16px 16px}.barra b{font-size:17px}.barra img{height:34px}}
+</style>
+</head>
+<body>
+<header class="barra"><div class="in">
+  <img src="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logoPiccolo" alt="GrossBox">
+  <b>Guida per i coach</b>
+  <a class="app" href="/index.html">Apri l'app</a>
+</div></header>
+
+<main class="pagina">
+<div class="hero">
+  <h1>Guida per <span>i coach</span></h1>
+  <p>Come usare l'area staff dell'app GrossBox: classi e appello, utenti, cassa, personal training, WOD e TV, box e porta. Alcune voci compaiono solo se l'admin te le ha abilitate.</p>
+  <ul class="indice" aria-label="Indice">
+    <li><a href="#accesso">Accesso staff</a></li>
+    <li><a href="#menu">Il menu</a></li>
+    <li><a href="#classi">Classi e appello</a></li>
+    <li><a href="#palinsesto">Settimana tipo</a></li>
+    <li><a href="#utenti">Utenti</a></li>
+    <li><a href="#cassa">Cassa</a></li>
+    <li><a href="#pt">Personal training</a></li>
+    <li><a href="#wod">WOD e TV</a></li>
+    <li><a href="#altro">Altro</a></li>
+    <li><a href="#box">Domotica Box e porta</a></li>
+    <li><a href="#gare">GrossCompetition</a></li>
+    <li><a href="#distributore">Distributore</a></li>
+    <li><a href="#faq">Domande frequenti</a></li>
+  </ul>
+</div>
+
+<section class="sez" id="accesso">
+  <h2><span class="num">1</span>Accesso staff</h2>
+  <div class="card">
+    <ol>
+      <li>Scarica <b>GrossBox</b> dall'App Store (su Android usa <a href="/index.html">grossbox.app</a> dal browser).</li>
+      <li>In fondo alla schermata iniziale tocca <b>«Accesso staff»</b>.</li>
+      <li>Prima volta? Tocca <b>«Primo accesso o password dimenticata?»</b>: ti arriva via email una password temporanea (30 minuti, guarda anche nello spam).</li>
+      <li>Entra e scegli la tua password. Dopo puoi attivare <b>Face ID o impronta</b> da <b>Altro</b>.</li>
+    </ol>
+    <p class="nota">Vuoi prenotarti a una classe come utente? <b>Tieni premuta</b> l'ultima voce in basso a destra, quella arancione con le due frecce («Utente» in area staff, «Staff» in area utente): si apre la finestra <b>«Passa all'area»</b> dove scegli <b>Area staff</b> o <b>Area utente</b>. Un tocco breve non cambia area, così non succede per sbaglio.</p>
+  </div>
+</section>
+
+<section class="sez" id="menu">
+  <h2><span class="num">2</span>Il menu</h2>
+  <div class="griglia">
+    <div class="card"><h3>Palinsesto</h3><p>Le classi del giorno con prenotati, posti e lista d'attesa, con la stessa grafica del palinsesto degli utenti. Aprendolo, la classe in corso (o la prossima) è già in primo piano, evidenziata con «In corso». Ogni classe mostra il <b>coach con la sua foto</b> (o il suo alias). Tocca una classe per vedere gli iscritti.</p></div>
+    <div class="card"><h3>PT</h3><p>L'agenda dei personal training.</p></div>
+    <div class="card"><h3>Utenti</h3><p>Ricerca degli utenti e scheda di ognuno. La <b>X</b> nella barra di ricerca cancella il testo.</p></div>
+    <div class="card"><h3>Cassa</h3><p>Rinnovi registrati al box e ricevute.</p></div>
+    <div class="card"><h3>WOD</h3><p>Il WOD della settimana e il telecomando della TV.</p></div>
+    <div class="card"><h3>Cockpit</h3><p>Il box a colpo d'occhio: l'area staff si apre qui. In cima i <b>compleanni di oggi</b>: nome ed età di chi compie gli anni (tocca un nome per aprirne la scheda). Sotto, i riquadri che l'admin ti ha abilitato: abbonati attivi e presenze, da ricontattare, rate, incassi e salute del box. Tocca un riquadro per aprire la sezione, se hai l'accesso. Sotto le presenze del mese ci sono le barre delle <b>prenotazioni a settimana</b> (l'ultima, tratteggiata, è la settimana in corso). Le spiegazioni dei numeri sono chiuse: si aprono toccando la <b>(i)</b> accanto al titolo.</p></div>
+    <div class="card"><h3>Altro</h3><p>Approvazioni, certificati, news, box, porta, classifica e le tue impostazioni.</p></div>
+    <div class="card"><h3>Utente</h3><p>L'ultima voce, arancione con le due frecce: <b>tienila premuta</b> e scegli se andare nell'area utente o restare nell'area staff.</p></div>
+  </div>
+  <p class="nota">Ogni coach vede le voci che l'admin gli ha abilitato in <b>Accessi dello staff</b>. Se ti manca qualcosa, chiedi all'admin.</p>
+  <div class="card"><h3>Accessi dello staff</h3><p>Per l'admin (e per chi ha l'accesso «Accessi e ruoli dello staff»): una tabella con tutto lo staff, admin compresi, e tutte le voci dell'app, comprese quelle di amministrazione (rendiconti, prezzi, impostazioni, Wellhub, porta, distributore…). Spunta cosa può fare ogni persona. Tocca un nome per cambiarne il ruolo (Admin, Segreteria, Coach) o toglierlo dallo staff; con <b>«+ Aggiungi allo staff»</b> fai diventare coach un utente o crei un nuovo account. Chi diventa coach compare subito nella tabella. Toccando un nome puoi anche dargli un <b>alias</b>: è il nome che compare nelle sue classi, nel palinsesto e sulla WOD TV (vuoto = il suo nome). Gli admin hanno sempre tutto; solo un admin può dare o togliere il ruolo di admin, e nessuno cambia il proprio ruolo o i propri accessi.</p><p>Nel gruppo <b>«Cockpit: cosa vede»</b> scegli cosa vede ognuno nel Cockpit: compleanni di oggi, abbonati e presenze, da ricontattare, rate, incassi e gestionale, salute del box (la cassa disponibile la scrive solo l'admin). La riga <b>Cockpit</b> nel gruppo «Menu in basso» mette o toglie la scheda dal menu. Di base coach e segreteria vedono compleanni, abbonati e presenze; la segreteria anche da ricontattare e rate.</p><p>In fondo alla pagina, <b>Domotica Box per gli utenti</b>: cerca un utente e tocca <b>«+ Aggiungi»</b> per fargli usare la Domotica Box dalla sua app (Altro → Domotica Box). Riceve una notifica e la voce gli compare alla prossima apertura dell'app; <b>«Togli»</b> gli toglie l'accesso. Per lo staff vale la riga «Domotica Box» della tabella.</p></div>
+</section>
+
+<section class="sez" id="classi">
+  <h2><span class="num">3</span>Classi e appello</h2>
+  <div class="card">
+    <h3>La classe</h3>
+    <ol>
+      <li>Apri <b>Palinsesto</b> e scegli il giorno. Accanto a ogni classe vedi <span class="badge">prenotati/posti</span> e quanti sono in lista d'attesa.</li>
+      <li>Tocca la classe: si apre la finestra con gli <b>iscritti</b>, la <b>lista d'attesa</b> e chi arriva da App Palestre (sezione <b>«Da App Palestre»</b>). Da qui aggiungi o togli persone; chiudendola il palinsesto resta dov'eri.</li>
+      <li>Classi <b>Kids</b>: tocca <b>«Appello Kids»</b> sulla classe e spunta i ragazzi presenti.</li>
+      <li>Controlla i segnali accanto ai nomi: <b>Certificato</b>, <b>Tesseramento</b>, <b>Prova</b> (lezione di prova), <b>PT</b>, <b>Wellhub</b>.</li>
+    </ol>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Aggiungere qualcuno</h3><p>Chi si presenta senza prenotazione: tocca <b>«+ Aggiungi un utente alla classe»</b> e cercalo per nome.</p></div>
+    <div class="card"><h3>Togliere qualcuno</h3><p>Tocca il nome e toglilo dalla classe. Se usava un carnet, l'ingresso gli torna. Il posto passa al primo in lista d'attesa.</p></div>
+    <div class="card"><h3>Classi Kids</h3><p>Apri la classe e tocca <b>«Fai l'appello dei minorenni»</b>: cerca per nome, spunta i presenti e <b>«Salva appello»</b>. Chi non era prenotato viene aggiunto, chi manca risulta assente.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="palinsesto">
+  <h2><span class="num">4</span>Settimana tipo e sostituzioni</h2>
+  <div class="card">
+    <p>Dal Palinsesto tocca <b>«Settimana tipo»</b> (se abilitato) per gestire le classi fisse.</p>
+    <ul>
+      <li><b>Aggiungi classe</b>: giorno, ora di inizio, tipo, coach, posti e posti in lista d'attesa; puoi indicare da quando vale.</li>
+      <li><b>Coach per periodo</b>: su una singola classe metti un altro coach dal… al…, poi torna quello solito.</li>
+      <li><b>Sostituisci coach</b>: un coach assente? Scegli lui, chi fa le sue classi e il periodo: si aggiornano tutte insieme.</li>
+      <li><b>Tipi di classe</b>: nome, colore, durata e posti.</li>
+      <li><b>Festivi e chiusure</b>: il box chiuso in una data, con una nota per gli utenti.</li>
+    </ul>
+    <p class="nota">Togliere una classe non cancella lo storico: sparisce dal palinsesto da oggi in poi. Anche cambiando il coach fisso, le lezioni già fatte restano a chi le ha fatte (conta per i rendiconti). Una classe che non si è tenuta la segna l'admin in Rendiconti staff con «Non tenuta», così non viene pagata.</p>
+  </div>
+</section>
+
+<section class="sez" id="utenti">
+  <h2><span class="num">5</span>Utenti</h2>
+  <div class="card">
+    <h3>La scheda utente</h3>
+    <p>Da <b>Utenti</b> cerca per nome, cognome o email e apri la scheda. Sotto i filtri ci sono anche <b>Uomini</b>, <b>Donne</b> e <b>Sesso mancante</b>; accanto al nome compare <b>U</b> o <b>D</b>. Trovi:</p>
+    <ul>
+      <li><b>Dati</b> e contatti, con i pulsanti <b>Chiama</b> e <b>WhatsApp</b>; <b>Modifica dati</b> per correggerli (anche l'<b>alias</b>, il nome che compare nel palinsesto e sulla WOD TV).</li>
+      <li><b>Foto</b>: admin e segreteria la aggiungono, la cambiano o la tolgono con i pulsanti sotto il nome.</li>
+      <li><b>Credito distributore</b>: saldo e ultimi movimenti. L'admin può <b>«Modifica credito»</b> (aggiungere o togliere, es. ricarica in contanti, con una nota che vede anche l'utente) e, per lo staff, il <b>«Bonus giornaliero»</b> di quella persona.</li>
+      <li><b>Abbonamento</b>: piano, scadenza, ingressi; da qui <b>«Rinnova / vendi abbonamento»</b> e <b>«Sospendi»</b>.</li>
+      <li><b>Modifica date</b>: l'admin (e chi ha il permesso «Annullare o cambiare le date degli abbonamenti») cambia la <b>data di attivazione</b> e la <b>scadenza</b> di un abbonamento, anche di un rinnovo già pagato. L'utente riceve una notifica e le classi prenotate che restano fuori dalle nuove date vengono disdette.</li>
+      <li><b>Certificato medico</b> e <b>tesseramento</b>: verifica o carica il certificato per conto dell'utente.</li>
+      <li><b>Moduli firmati</b>, <b>pagamenti</b> e <b>prenotazioni</b> (anche tutto lo storico).</li>
+      <li><b>Password temporanea</b>: se l'utente non riesce a entrare, gliene mandi una nuova via email.</li>
+      <li>Il <b>sesso</b> lo scegli in <b>Modifica dati</b> (e nel form «Nuovo utente»; se lo lasci vuoto si ricava dal codice fiscale).</li>
+      <li>Sesso, data e luogo di nascita, codice fiscale e residenza l'utente può correggerli anche da solo, dal suo Profilo (<b>Dati personali → Modifica</b>); nome, cognome ed email li cambiate voi con <b>Modifica dati</b>.</li>
+      <li>Per chi si è appena registrato, il pulsante <b>«Approva iscrizione»</b>.</li>
+    </ul>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Nuovo utente</h3><p>Da <b>Utenti</b> tocca <b>«Nuovo utente»</b>: l'app gli manda un'email con la password temporanea.</p></div>
+    <div class="card"><h3>Sospendere</h3><p>Nella scheda: <b>«Sospendi»</b>, primo e ultimo giorno e motivo. La scadenza si allunga da sola.</p></div>
+    <div class="card"><h3>Utenti Wellhub</h3><p>Hanno un abbonamento <b>Wellhub</b> da 0 € (in Cassa, piano «Wellhub»): <b>entrano dalla porta</b> ma <b>non prenotano dall'app GrossBox</b>, perché si prenotano dall'app Wellhub. Se serve, puoi aggiungerli tu alla classe dal palinsesto.</p></div>
+    <div class="card"><h3>Master key</h3><p>Compare solo se l'utente non ha un abbonamento attivo: attivata, gli permette di <b>prenotare le classi ed entrare dalla porta (codice, QR e app) anche senza aver pagato</b>. Usala per i casi concordati e spegnila quando ha rinnovato.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="cassa">
+  <h2><span class="num">6</span>Cassa</h2>
+  <div class="card">
+    <ol>
+      <li>Tocca <b>«Registra un rinnovo»</b> (oppure «Rinnova / vendi abbonamento» dalla scheda utente).</li>
+      <li>Scegli l'utente, il piano, il metodo (<b>Contanti, POS, Bonifico, PayPal, Stripe</b>) e se aggiungere il tesseramento; con il tesseramento scegli anche la fascia FIPE (<b>Non agonista</b> o <b>Agonista</b>, stesso prezzo).</li>
+      <li>Conferma: l'abbonamento si attiva subito e la ricevuta parte all'utente.</li>
+    </ol>
+    <ul>
+      <li>Chi paga con <b>PayPal o Stripe</b> fuori dall'app va registrato qui a mano, con il metodo giusto.</li>
+      <li>Ogni ricevuta si apre, si scarica in PDF o si stampa. Un errore? <b>«Annulla ricevuta»</b> con il motivo.</li>
+      <li>Filtra per periodo e guarda i <b>totali per mese</b>.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sez" id="pt">
+  <h2><span class="num">7</span>Personal training</h2>
+  <div class="card">
+    <p>Dal menu <b>PT</b> vedi l'agenda. Tocca <b>«+ Nuovo PT»</b> e scegli cliente, coach, data, ora e durata (con una nota se serve); tocca un PT per modificarlo o <b>«Annulla PT»</b>.</p>
+    <p class="nota">I PT usano i crediti dei pacchetti Personal dell'utente, separati dall'abbonamento delle classi. I pacchetti si vendono dalla Cassa.</p>
+    <p><b>Self PT</b>: spunta «Self PT» quando aggiungi o modifichi un PT che vuoi solo segnare in agenda. Il PT occupa comunque il posto nella classe, ma non scala crediti al cliente e non entra nel compenso del coach nei rendiconti. Per il cliente non cambia nulla. In agenda lo riconosci dal segno <span class="badge">Self PT</span>.</p>
+  </div>
+</section>
+
+<section class="sez" id="wod">
+  <h2><span class="num">8</span>WOD e TV</h2>
+  <div class="card">
+    <h3>Scrivere il WOD</h3>
+    <ol>
+      <li>Dal menu <b>WOD</b> scegli la settimana.</li>
+      <li>Tocca <b>«+ Aggiungi workout»</b>: scegli la classe (<b>CrossTraining, Strength, Weightlifting, Skill Class</b>), uno o più giorni e la settimana.</li>
+      <li>Aggiungi i blocchi (es. Strength, WOD) con il testo e tocca <b>«Salva»</b>. Gli utenti lo vedono nell'app e sulla TV.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>WOD TV CONTROL</h3>
+    <ol>
+      <li>Da <b>WOD</b> apri <b>«WOD TV CONTROL»</b>.</li>
+      <li>Scegli il timer: <b>Countdown, For time, EMOM o Tabata</b>; imposta durata, round, recupero e i secondi di preparazione.</li>
+      <li>Tocca <b>«Avvia con queste impostazioni»</b>. In alto hai <b>Pausa</b>, <b>Riprendi</b> e <b>Reset</b>.</li>
+      <li>Scegli anche il <b>giorno del WOD</b> mostrato sulla TV, la <b>sezione in evidenza</b> e la <b>grandezza del testo</b> (A− / A+).</li>
+    </ol>
+    <p class="nota">Le classi sulla TV («Prossima classe») vengono dal <b>palinsesto dell'app</b>: se lo cambi, la TV si aggiorna da sola entro un minuto. Da 15 minuti prima di ogni classe la TV mostra il <b>coach</b> e gli iscritti con le foto (o l'alias, se l'hanno scelto). «Apri la TV» apre la pagina della TV già collegata.</p>
+  </div>
+</section>
+
+<section class="sez" id="altro">
+  <h2><span class="num">9</span>Altro</h2>
+  <p class="nota">Le voci di Altro sono in ordine alfabetico; in alto c'è la barra «Cerca in Altro» per trovarle subito (la <b>X</b> cancella il testo). In fondo, «Il tuo nome nelle classi»: scegli il tuo <b>alias</b>, il nome che compare con la tua foto nelle classi che tieni.</p>
+  <div class="griglia">
+    <div class="card"><h3>Nuovi iscritti</h3><p>Chi si registra dall'app va approvato prima di poter acquistare e prenotare. Ricevi una notifica; da <b>«Nuovi iscritti da approvare»</b> tocca <b>«Approva»</b>.</p></div>
+    <div class="card"><h3>Certificati</h3><p>In <b>«Certificati da verificare»</b> apri il file, correggi la scadenza se è diversa, controlla la casella <b>«agonistico»</b> (serve per il tesseramento FIPE da agonista) e tocca <b>«Accetta certificato»</b>, oppure <b>«Rifiuta»</b> con il motivo (lo vede l'utente).</p></div>
+    <div class="card"><h3>Tesseramento FIPE</h3><p>Admin (o con l'accesso «Tesseramento FIPE»). Una volta a settimana (giorno e ora si scelgono nella pagina) un robot entra nel portale FIPE e registra i tesseramenti pagati in app o in Cassa: <b>rinnovo</b> se la persona è già nell'anagrafica FIPE, altrimenti <b>nuovo tesserato</b>, con la fascia scelta dall'utente. Le tessere restano nel <b>Carrello del portale</b>: arriva una notifica con il totale e il pagamento a FIPE lo fa l'admin. Nella pagina vedi cosa è da pagare, cosa è da controllare (dati mancanti, vincoli, certificato agonistico in attesa) e puoi usare <b>Riprova</b>, <b>Escludi</b> ed <b>Esegui ora</b>. Dalla scheda utente, «Tesseramento sul portale FIPE» mette in coda anche un pagamento vecchio. Se il portale chiede di cambiare la password, il robot si ferma e avvisa: l'admin la cambia sul portale e scrive la nuova in <b>«Password del portale»</b>.</p></div>
+    <div class="card"><h3>Cambio fascia FIPE</h3><p>Chi è già tesserato come non agonista e vuole passare ad agonista paga in <b>Cassa → «Cambio fascia FIPE → agonista»</b> (serve il certificato agonistico accettato). La modifica si fa a mano sul portale FIPE, poi in Altro → Tesseramento FIPE tocca <b>«Fatto sul portale»</b>.</p></div>
+    <div class="card"><h3>Scadenze</h3><p>Abbonamenti in scadenza entro 7 giorni, certificati e tesseramenti entro 30 giorni.</p></div>
+    <div class="card"><h3>News</h3><p>Pubblica avvisi con titolo, testo, foto e link; puoi tenerli in homepage fino a una data.</p></div>
+    <div class="card"><h3>Notifiche staff</h3><p>Una tabella con tutte le notifiche per lo staff (iscritti, certificati, pagamenti, sospensioni, gasolio, porta…): spunta quelle che vuoi ricevere sul telefono. L'admin decide per tutti e può mandare qualsiasi notifica a chiunque dello staff: se la casella è più chiara, la persona non ha l'accesso collegato e riceve la notifica, ma toccandola non apre la sezione. Coach e segreteria decidono solo per sé e solo tra le notifiche con l'accesso (il trattino «–» indica che manca). Con <b>«Compleanni di oggi»</b> alle 8 di mattina arriva chi compie gli anni. L'ultima colonna, <b>Telegram</b> (la vede solo l'admin), sceglie quali notifiche arrivano anche nella chat Telegram del box.</p></div>
+    <div class="card"><h3>Notifiche utenti</h3><p>Invia un avviso a tutti gli utenti con l'app. Sotto, la tabella delle notifiche automatiche (rinnovo, classi, account, certificato, badge, gare, news) con i canali <b>App</b>, <b>Email</b> e <b>WhatsApp</b> da spuntare (li cambia l'admin), e i giorni del <b>promemoria di rinnovo</b>: parte alle 9 a chi non ha ancora rinnovato. WhatsApp solo per il rinnovo, l'unico con un modello approvato da Meta.</p></div>
+    <div class="card"><h3>Regole di prenotazione</h3><p>Admin (o con l'accesso «Regole di prenotazione»): quanti giorni prima aprono le prenotazioni e fino a quante ore prima si può disdire. Il promemoria di rinnovo si imposta in <b>Notifiche utenti</b>.</p></div>
+    <div class="card"><h3>Classifica e badge</h3><p>Presenze dell'anno, nuovi badge, chi è vicino al traguardo e i <b>premi da consegnare</b>.</p></div>
+    <div class="card"><h3>Chi usa l'app</h3><p>Solo admin (o con l'accesso Statistiche): chi ha fatto l'accesso, da iPhone, Android o browser, e quando ha usato l'app l'ultima volta.</p></div>
+    <div class="card"><h3>Rendiconti staff</h3><p>Admin (o con l'accesso «Rendiconti ed esportazioni»): ore di classi e personal di ogni membro dello staff nel periodo scelto (mese o dal… al…) e compenso con le tariffe orarie della sua scheda. Tocca una persona per il dettaglio e <b>«Scarica PDF»</b>, oppure <b>«PDF di tutti»</b> per il riepilogo con una pagina per ognuno. Contano le classi già iniziate, date al coach di quel giorno (sostituzioni comprese), e i personal non disdetti. Una classe che non si è tenuta: nel dettaglio tocca <b>«Non tenuta»</b> (si può ripristinare).</p></div>
+    <div class="card"><h3>Raccolta differenziata</h3><p>Il calendario ETRA del box (zona B, con i servizi aggiuntivi per le aziende): i prossimi giorni di raccolta con i rifiuti da esporre. La sera prima alle 18 arriva la notifica a chi l'ha attiva in <b>Notifiche staff → «Raccolta differenziata»</b>. <b>«Mandami una prova»</b> manda una notifica di prova al tuo telefono; l'admin può cambiare zona e servizi aggiuntivi.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="box">
+  <h2><span class="num">10</span>Domotica Box e porta</h2>
+  <div class="card">
+    <h3>Domotica Box</h3>
+    <p>In Altro → <b>Domotica Box</b>. Tocca il titolo di una scheda per chiuderla o riaprirla: le schede chiuse restano chiuse anche la volta dopo. Tira la pagina verso il basso dall'alto per aggiornare subito tutti i dati.</p>
+    <ul>
+      <li><b>Luci</b> e <b>finestre</b> del box, con i comandi apri/chiudi.</li>
+      <li><b>Riscaldamento Box</b>: accendilo, scegli la temperatura con − e +. Si accende quando la temperatura scende sotto la soglia (isteresi, dall'ingranaggio ⚙) e si spegne quando la raggiunge.</li>
+      <li><b>Accensione per un tempo</b> (10, 15 o 30 minuti, con il conto alla rovescia) e <b>accensioni programmate</b> per un giorno o ogni giorno.</li>
+      <li><b>Gasolio generatore</b>: in fondo alla scheda Riscaldamento Box la barra del gasolio stimato nel Master BV 290 (verde, gialla sotto il 40%, rossa sotto il 15% = riserva, con notifica allo staff). L'icona del grafico mostra le ore di accensione di oggi e degli ultimi 7 giorni con i litri consumati.</li>
+      <li><b>Rifornimento</b>: dopo aver messo gasolio tocca <b>«Rifornimento»</b> e scegli «Ho fatto il pieno», i litri aggiunti, oppure trascina la barra per correggere il livello se hai controllato il serbatoio.</li>
+      <li><b>Condizionatori</b>: per ogni condizionatore accendi o spegni con l'interruttore, cambia la modalità (Auto, Freddo, Caldo, Deumidifica, Ventola) <b>tenendo premuto</b> il pulsante Modalità, scegli la temperatura con − e +, <b>Swing</b> ed <b>Eco</b>. Le impostazioni valgono subito se è acceso e a ogni accensione.</li>
+      <li><b>Automatico</b> (in alto nella scheda Condizionatori): si accendono 15 minuti prima di ogni classe con almeno un prenotato, OpenGym e personal compresi, e si spengono a fine classe. Se la classe con prenotati dopo inizia entro un'ora restano accesi. Sotto l'interruttore vedi la prossima accensione. Togli la spunta «Si accende con l'automatico» per escludere un condizionatore. Se li spegni a mano durante le classi, l'automatico non li riaccende.</li>
+      <li><b>Spegnimento alle 21:00</b>: con l'interruttore acceso, ogni sera alle 21 si spengono tutti i condizionatori, anche quelli accesi a mano o dal telecomando, e dopo le 21 l'automatico non li riaccende. Se qualcuno li riaccende dopo le 21 restano accesi.</li>
+      <li><b>Notifiche</b>: quando un condizionatore si accende o si spegne arriva una notifica con il motivo (automatico, dall'app e da chi, telecomando, spegnimento delle 21). Di base arriva all'admin; chi altro la vuole la attiva in <b>Notifiche staff</b> → «Condizionatori».</li>
+      <li><b>Sensori</b>: temperatura, umidità, boiler e consumi, giorno per giorno.</li>
+      <li><b>Utenti abilitati</b>: anche alcuni utenti possono usare la Domotica Box dalla loro app (Altro → Domotica Box), se l'admin li aggiunge in <b>Accessi dello staff → Domotica Box per gli utenti</b>.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Porta d'ingresso</h3>
+    <p>In <b>Altro → Porta d'ingresso</b> vedi gli accessi del giorno (codice, QR, app) e, se serve, colleghi un vecchio codice della porta all'utente giusto.</p>
+    <p class="nota">La porta si apre solo a chi ha un abbonamento valido. Se un utente non entra, controlla prima l'abbonamento nella sua scheda.</p>
+  </div>
+</section>
+
+<section class="sez" id="gare">
+  <h2><span class="num">11</span>GrossCompetition</h2>
+  <div class="card">
+    <h3>Creare la gara</h3>
+    <ol>
+      <li><b>Altro → GrossCompetition → «+ Nuova competizione»</b>: nome, tipo (<b>WOD</b> o <b>Hybrid</b> stile Hyrox/ATHX), data, quota (0 = gratuita) e come si paga (online, al box o entrambi). Nasce in <b>Bozza</b>, visibile solo allo staff.</li>
+      <li>In <b>Gestione</b> aggiungi le <b>categorie</b> (RX/Scaled, Uomini/Donne, Masters…; per le squadre scegli quanti atleti). In <b>«Chi può iscriversi»</b> scegli <b>aperta</b>, <b>solo uomini</b>, <b>solo donne</b> o <b>squadra mista</b> con il numero di uomini (le donne sono il resto): l'app controlla iscrizioni, inviti e codici squadra. Poi aggiungi i <b>workout</b>: tipo di score (<b>For time</b> con time cap, <b>AMRAP</b> round + rep, <b>Max reps</b>, <b>Max carico</b>, <b>Max distanza</b>), il <b>tiebreak</b> e, per le Hybrid, le <b>stazioni</b> per gli split. Un workout si vede dagli atleti solo quando è <b>Pubblicato</b>.</li>
+      <li>Nei dati della gara imposta il <b>periodo di registrazione</b> (dal … al …): è il periodo entro cui devono arrivare le iscrizioni. Lasciato vuoto, non ci sono limiti.</li>
+      <li>Metti lo stato su <b>Iscrizioni aperte</b>: gli utenti si iscrivono dall'app, solo dentro il periodo di registrazione. Finché il periodo è aperto, nella prima pagina dell'app compare anche il pulsante <b>«Iscriviti all'evento …»</b> per chi non ha un account. Poi <b>Iscrizioni chiuse</b>, <b>In corso</b> il giorno della gara e <b>Conclusa</b> alla fine.</li>
+    </ol>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Iscritti</h3><p>Vedi chi ha pagato. Per chi paga al box tocca il nome → <b>«Segna pagato»</b> (crea la ricevuta) o <b>«Conferma gratis»</b>. Con <b>«+ Atleta»</b> iscrivi tu un atleta o una squadra; puoi spostare di categoria o annullare. Accanto a ogni atleta compare <b>U</b> o <b>D</b>, e anche voi non potete superare la composizione della categoria. Le squadre le gestisce il capitano: nome, foto e inviti ai compagni dall'app.</p></div>
+    <div class="card"><h3>Giudici</h3><p>Con <b>«+ Giudice»</b> scegli qualsiasi utente. I giudici aprono la gara dalla loro app e inseriscono gli score nella scheda <b>Score</b>: scelgono il workout, l'atleta e compilano la scorecard (tempo o CAP con le rep, round + rep, kg, tiebreak, split).</p></div>
+    <div class="card"><h3>Utenti Gare</h3><p>Chi si registra dalla prima pagina con <b>«Iscriviti all'evento»</b> finisce in <b>Altro → GrossCompetition → Utenti Gare</b>, non nella lista Utenti. Si iscrive alle gare e gli altri lo trovano per le squadre, ma non prenota le classi e non acquista abbonamenti. Con <b>«Sposta negli utenti»</b> (anche dalla sua scheda) diventa un utente normale; vendere un abbonamento in Cassa lo sposta in automatico.</p></div>
+    <div class="card"><h3>Classifica</h3><p>Somma dei piazzamenti per categoria (1° = 1 punto, vince chi ha meno punti). Chi non ha lo score di un workout prende i punti dell'ultimo posto. Puoi nasconderla agli utenti fino alla fine.</p></div>
+    <div class="card"><h3>Classifica in TV</h3><p>In <b>Gestione → Classifica in TV</b> copi il link (automatico, orizzontale o verticale) e lo apri sul browser della TV: niente chiavi, si aggiorna da solo ogni 15 secondi e scorre le categorie.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="distributore">
+  <h2><span class="num">12</span>Distributore</h2>
+  <div class="card">
+    <p>Gli utenti comprano dal distributore con l'app (Altro → Distributore): digitano il numero del prodotto sul tastierino, pagano con il <b>credito</b> o con la carta (Nexi) davanti alla macchina e la spirale fa scendere il prodotto. La gestione è in <b>Altro → Distributore</b>.</p>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Collegamento</h3><p>L'app usa la sessione del portale del distributore, tenuta viva dal Raspberry della porta. Se scade, gli acquisti dall'app si fermano e arriva un avviso: l'admin la rinnova con <b>«Rinnova sessione»</b> (utente, password e codice dell'immagine del portale). L'admin può anche <b>sospendere</b> gli acquisti.</p></div>
+    <div class="card"><h3>Spirali e giacenze</h3><p>Per ogni spirale (con il suo numero, lo stesso che gli utenti digitano nell'app) vedi prodotto, prezzo e giacenza. La giacenza è una sola, quella del portale del distributore: scende a ogni vendita, sia dall'app sia alla macchina. Dopo il rifornimento correggila con − e + e tocca <b>«Salva giacenze»</b> (si salva anche sul portale), oppure correggila direttamente sul portale. Prodotti e prezzi si cambiano sul portale e nell'app si aggiornano da soli entro un minuto.</p></div>
+    <div class="card"><h3>Da sistemare</h3><p>Se dopo un pagamento il prodotto non scende, l'ordine finisce qui: <b>«Eroga»</b> per riprovare (solo con il cliente davanti), oppure <b>«Rimborsato»</b> o <b>«Risolto»</b>. Con «Rimborsato» la parte pagata con il <b>credito torna da sola</b> all'utente; quella pagata con la carta si rimborsa a parte.</p></div>
+    <div class="card"><h3>Credito e promozione</h3><p>Gli utenti ricaricano il credito dall'app (5, 10, 20 o 50 €) con la promozione del <b>+10%</b>. In gestione vedi le ricariche del mese, il credito regalato con la promozione e quello ancora da spendere. In fondo, l'admin cambia la percentuale in <b>«Bonus e promozione»</b> (0 = promozione spenta).</p></div>
+    <div class="card"><h3>Bonus coach</h3><p>Ogni coach ha un <b>bonus giornaliero</b> da spendere al distributore (2 € di partenza): si usa da solo al primo acquisto, si azzera a mezzanotte e non si accumula. Se il prodotto costa di più, la differenza si paga con il credito o la carta. L'admin cambia il bonus di tutti i coach in «Bonus e promozione»; sotto, in <b>«Bonus per persona»</b>, imposta un importo diverso per ciascun membro dello staff (anche admin e segreteria, che altrimenti non hanno bonus). Lo stesso si può fare dalla scheda utente con «Bonus giornaliero».</p></div>
+    <div class="card"><h3>Prova delle spirali</h3><p>L'admin può far girare una spirale senza pagamento con <b>«Prova»</b>, per controllare la macchina: il prodotto scende davvero e la giacenza dell'app cala di uno.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="faq">
+  <h2><span class="num">?</span>Domande frequenti</h2>
+
+  <details><summary>Un utente non riesce a entrare nell'app</summary><div>
+    <p>Apri la sua scheda e controlla l'email. Se è giusta, tocca <b>«Password temporanea»</b>: gli arriva una nuova password (anche nello spam). Se era su App Palestre, deve usare la stessa email che aveva lì.</p>
+  </div></details>
+
+  <details><summary>Un nuovo iscritto dice che non può prenotare né pagare</summary><div>
+    <p>Probabilmente va approvato: <b>Altro → Nuovi iscritti da approvare</b> → «Approva». Riceve subito la notifica.</p>
+  </div></details>
+
+  <details><summary>Un utente si presenta senza prenotazione</summary><div>
+    <p>Apri la classe e tocca «+ Aggiungi un utente alla classe». Se non ha un abbonamento valido, prima registra il rinnovo in Cassa.</p>
+  </div></details>
+
+  <details><summary>Ha pagato con PayPal, Stripe o bonifico</summary><div>
+    <p>Registralo in <b>Cassa</b> con «Registra un rinnovo» e il metodo usato: l'abbonamento si attiva e la ricevuta parte all'utente.</p>
+  </div></details>
+
+  <details><summary>Un utente non apre la porta</summary><div>
+    <p>Controlla nella sua scheda che l'abbonamento sia attivo. Ricordagli: QR a 15–25 cm dopo aver toccato l'icona del QR sullo schermo, oppure il codice con il <span class="tasto">#</span> finale. In Porta d'ingresso vedi se il suo tentativo è arrivato.</p>
+  </div></details>
+
+  <details><summary>Sono assente: chi fa le mie classi?</summary><div>
+    <p>Chi ha accesso alla Settimana tipo usa <b>«Sostituisci coach»</b> con il periodo: le tue classi passano al sostituto e poi tornano a te da sole. Per una sola classe basta «Coach per periodo».</p>
+  </div></details>
+
+  <details><summary>Il certificato caricato ha una scadenza sbagliata</summary><div>
+    <p>In «Certificati da verificare» correggi la data prima di toccare «Accetta certificato».</p>
+  </div></details>
+
+  <details><summary>Il timer della TV non parte o la TV non si aggiorna</summary><div>
+    <p>Da WOD TV CONTROL tocca «Reset» e poi di nuovo «Avvia». Se la TV non cambia, ricarica la sua pagina con «Apri la TV».</p>
+  </div></details>
+
+  <details><summary>Quanto è precisa la stima del gasolio?</summary><div>
+    <p>È una stima: il consumo del costruttore (8,1 L/h) più il 10%, per il tempo in cui Riscaldamento Box tiene acceso il generatore. Ogni tanto controlla il serbatoio e, se serve, correggi il livello con <b>Rifornimento</b>; segna sempre ogni rifornimento.</p>
+  </div></details>
+  <details><summary>Un utente Wellhub dice che non può prenotare</summary><div>
+    <p>È normale: gli utenti Wellhub prenotano dall'app Wellhub. Con l'app GrossBox entrano dalla porta. Se ha anche un abbonamento GrossBox valido, può prenotare normalmente.</p>
+  </div></details>
+  <details><summary>Non mi arrivano le notifiche dello staff</summary><div>
+    <p>Controlla in <b>Altro → Notifiche</b> che la tua spunta sia attiva e che le notifiche dell'app GrossBox siano consentite nelle impostazioni del telefono.</p>
+  </div></details>
+  <details><summary>Non vedo una voce che dovrei avere</summary><div>
+    <p>Le voci dipendono dagli accessi che l'admin ti ha dato. Chiedi all'admin di abilitarla in <b>Accessi dello staff</b>, poi esci e rientra nell'app.</p>
+  </div></details>
+</section>
+
+<div class="contatti">
+  <div><h2>Guida per gli utenti</h2><p>Per spiegare l'app ai soci c'è la guida completa con le domande frequenti.</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <a class="btn" href="/guida.html">Guida utenti</a>
+    <a class="btn alt" href="/index.html">Apri l'app</a>
+  </div>
+</div>
+</main>
+
+<footer>GrossBox · ASD Grossfit · Via Pitagora 16H, Rubano (PD) · Guida riservata allo staff</footer>
+</body>
+</html>

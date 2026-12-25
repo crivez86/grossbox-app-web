@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guida all'app GrossBox – Istruzioni e domande frequenti</title>
+<meta name="description" content="Come usare l'app GrossBox: primo accesso, prenotazioni, ingresso al box, certificato medico, abbonamento e pagamenti, con le risposte alle domande frequenti.">
+<meta name="theme-color" content="#0c0c0c">
+<link rel="icon" type="image/png" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=favicon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c0c0c;--panel:#161616;--raised:#1f1f1f;--line:#2c2c2c;--ink:#f2f2f2;--muted:#a8a8a8;--acc:#fd7205;--acc-soft:#3a1d06;--ok:#3ccf74;--display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;-webkit-text-size-adjust:100%}
+a{color:var(--acc)}a:hover{color:#ff9a4a}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);font-weight:800;line-height:1.05;margin:0;letter-spacing:.01em}
+p{margin:0 0 12px}
+.barra{position:sticky;top:0;z-index:5;background:rgba(12,12,12,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.barra .in{max-width:880px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px}
+.barra img{height:40px;width:auto;display:block}
+.barra b{font-family:var(--display);font-size:20px;text-transform:uppercase;letter-spacing:.04em;flex:1}
+.barra a.app{background:var(--acc);color:#111;text-decoration:none;font-weight:700;border-radius:999px;padding:8px 16px;font-size:15px;white-space:nowrap}
+.pagina{max-width:880px;margin:0 auto;padding:0 20px 60px}
+.hero{padding:36px 0 22px;display:flex;flex-direction:column;gap:12px}
+.hero h1{font-size:clamp(44px,9vw,76px);text-transform:uppercase}
+.hero h1 span{color:var(--acc)}
+.hero p{color:#d6d6d6;font-size:19px;max-width:640px;margin:0}
+.indice{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px;padding:0;list-style:none}
+.indice a{display:inline-block;text-decoration:none;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:600;font-size:15px}
+.indice a:hover{border-color:var(--acc);color:var(--ink)}
+section.sez{margin-top:34px;padding-top:10px}
+.sez>h2{font-size:clamp(32px,6vw,44px);text-transform:uppercase;display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.num{flex:none;width:48px;height:48px;border-radius:50%;background:var(--acc);color:#111;display:inline-flex;align-items:center;justify-content:center;font-size:28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin-bottom:14px}
+.card h3{font-size:25px;text-transform:uppercase;margin-bottom:10px;color:#fff}
+.card ol,.card ul{margin:0 0 4px;padding-left:22px}
+.card li{margin-bottom:7px}
+.card li::marker{color:var(--acc);font-weight:700}
+.nota{background:var(--acc-soft);border:1px solid #6b3610;color:#ffd9bd;border-radius:14px;padding:12px 16px;margin:10px 0 0;font-size:16px}
+.nota b{color:#fff}
+.griglia{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.griglia .card{margin:0}
+.tasto{display:inline-block;background:var(--raised);border:1px solid #3a3a3a;border-radius:8px;padding:0 8px;font-weight:700;color:#fff;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-weight:700;font-size:15px;background:var(--raised);border:1px solid var(--line)}
+.livelli{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:6px 0 12px}
+.livelli div{background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.livelli b{display:block;font-family:var(--display);font-size:24px;text-transform:uppercase}
+.livelli span{color:var(--acc);font-weight:700}
+details{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+summary{cursor:pointer;list-style:none;padding:16px 50px 16px 18px;font-weight:700;font-size:18px;position:relative}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";position:absolute;right:18px;top:50%;transform:translateY(-50%);font-family:var(--display);font-size:30px;color:var(--acc)}
+details[open] summary::after{content:"–"}
+details>div{padding:0 18px 16px;color:#dcdcdc}
+details>div p:last-child{margin-bottom:0}
+.contatti{margin-top:36px;background:var(--panel);border:1px solid var(--acc);border-radius:20px;padding:22px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.contatti h2{font-size:34px;text-transform:uppercase}
+.contatti p{margin:4px 0 0;color:#d6d6d6}
+.btn{display:inline-block;background:var(--acc);color:#111;font-weight:700;text-decoration:none;border-radius:12px;padding:12px 18px}
+.btn.alt{background:var(--raised);color:var(--ink);border:1px solid var(--line)}
+footer{max-width:880px;margin:0 auto;padding:20px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+@media (max-width:560px){body{font-size:16px}.card{padding:16px 16px}.barra b{font-size:17px}.barra img{height:34px}}
+</style>
+</head>
+<body>
+<header class="barra"><div class="in">
+  <img src="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logoPiccolo" alt="GrossBox">
+  <b>Guida all'app</b>
+  <a class="app" href="/index.html">Apri l'app</a>
+</div></header>
+
+<main class="pagina">
+<div class="hero">
+  <h1>Come usare <span>l'app GrossBox</span></h1>
+  <p>Tutto quello che ti serve per prenotare le classi, entrare al box, caricare il certificato medico e gestire il tuo abbonamento. In fondo trovi le risposte alle domande più frequenti.</p>
+  <ul class="indice" aria-label="Indice">
+    <li><a href="#scarica">Scarica l'app</a></li>
+    <li><a href="#accesso">Primo accesso</a></li>
+    <li><a href="#prenotare">Prenotare</a></li>
+    <li><a href="#porta">Entrare al box</a></li>
+    <li><a href="#certificato">Certificato medico</a></li>
+    <li><a href="#abbonamento">Abbonamento e pagamenti</a></li>
+    <li><a href="#profilo">Profilo</a></li>
+    <li><a href="#altro">WOD, news e timer</a></li>
+    <li><a href="#badge">Badge</a></li>
+    <li><a href="#notifiche">Notifiche</a></li>
+    <li><a href="#gare">GrossCompetition</a></li>
+    <li><a href="#distributore">Distributore</a></li>
+    <li><a href="#domotica">Domotica Box</a></li>
+    <li><a href="#faq">Domande frequenti</a></li>
+  </ul>
+</div>
+
+<section class="sez" id="scarica">
+  <h2><span class="num">1</span>Scarica l'app</h2>
+  <div class="griglia">
+    <div class="card"><h3>iPhone</h3><p>Cerca <b>GrossBox</b> nell'App Store oppure apri il link:</p><p><a class="btn" href="https://apps.apple.com/it/app/grossbox/id6839107822">Scarica dall'App Store</a></p></div>
+    <div class="card"><h3>Android</h3><p>L'app per Android è <b>in arrivo</b> sul Google Play Store.</p><p>Nel frattempo puoi usare GrossBox dal browser del telefono: funziona allo stesso modo.</p></div>
+    <div class="card"><h3>Dal browser</h3><p>Apri <a href="/index.html"><b>grossbox.app</b></a> da qualsiasi telefono o computer.</p><p>Sul telefono puoi aggiungerla alla schermata Home: menu del browser → <b>Aggiungi a schermata Home</b>.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="accesso">
+  <h2><span class="num">2</span>Primo accesso</h2>
+  <div class="card">
+    <h3>Eri già iscritto su App Palestre</h3>
+    <p>Il tuo account è già pronto con i dati di App Palestre: abbonamento, ingressi rimasti e codice della porta sono già nell'app.</p>
+    <ol>
+      <li>Apri l'app e tocca <b>«Accesso utente già registrato in AppPalestre»</b>.</li>
+      <li>Scrivi la <b>stessa email che usi su App Palestre</b> e spunta la casella di conferma. Se non la ricordi: apri App Palestre, tocca in alto a sinistra e la trovi sotto il tuo nome.</li>
+      <li>Tocca <b>«Mandami la password»</b>: ti arriva un'email con una <b>password temporanea</b>, valida 30 minuti. Controlla anche la cartella spam.</li>
+      <li>Torna nell'app, tocca <b>«Accedi»</b> e entra con la tua email e la password temporanea.</li>
+      <li>Scegli la <b>tua password</b> (almeno 8 caratteri).</li>
+      <li>Leggi il regolamento e l'informativa privacy, spunta le caselle e <b>firma con il dito</b> nel riquadro. Tocca <b>«Firma e continua»</b>: sei dentro.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>Sei nuovo</h3>
+    <ol>
+      <li>Tocca <b>«Registrati»</b> e compila i quattro passaggi: dati personali (con sesso e codice fiscale), residenza, email e password, consensi e firma del regolamento.</li>
+      <li>Se iscrivi un <b>figlio minorenne</b>, inserisci i suoi dati: dopo ti chiediamo quelli del genitore o tutore, che firma i moduli e lo scarico di responsabilità.</li>
+      <li>Lo staff <b>approva la tua iscrizione</b>: ricevi una notifica e da quel momento puoi acquistare l'abbonamento e prenotare.</li>
+    </ol>
+    <p class="nota">Vuoi provare prima di iscriverti? Dalla schermata iniziale tocca <b>«Prenota una lezione di prova»</b>.</p>
+  </div>
+  <div class="card">
+    <h3>Password dimenticata</h3>
+    <p>Tocca <b>«Accedi»</b> e poi <b>«Primo accesso o password dimenticata?»</b>: ti mandiamo una nuova password temporanea via email.</p>
+  </div>
+</section>
+
+<section class="sez" id="prenotare">
+  <h2><span class="num">3</span>Prenotare le classi</h2>
+  <div class="card">
+    <h3>Prenotare</h3>
+    <ol>
+      <li>Apri <b>Palinsesto</b> dal menu in basso.</li>
+      <li>In alto scegli il <b>giorno</b>. Le prenotazioni si aprono <b>7 giorni prima</b>.</li>
+      <li>Per ogni classe vedi l'orario, i posti liberi, il coach e quanti sono già iscritti. Tocca <b>«iscritti»</b> per vedere chi si allena con te.</li>
+      <li>Tocca <b>«Prenota»</b>: la classe diventa <span class="badge">✓ Prenotato</span>.</li>
+    </ol>
+    <p class="nota">Con l'abbonamento <b>2xWeek</b> puoi prenotare al massimo 2 classi a settimana.</p>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Lista d'attesa</h3><p>Se la classe è piena tocca <b>«Lista d'attesa»</b>. Se qualcuno disdice entri <b>in automatico</b>, in ordine di arrivo, e ricevi la notifica <i>«Si è liberato un posto!»</i>.</p><p>Per uscire dalla lista tocca <b>«Esci»</b>.</p></div>
+    <div class="card"><h3>Disdire</h3><p>Tocca <b>«Disdici»</b> sulla classe, oppure da <b>Altro → Prenotazioni</b>. Si può disdire fino a <b>2 ore prima</b> dell'inizio.</p><p>Il posto liberato passa al primo in lista d'attesa.</p></div>
+    <div class="card"><h3>Le tue prenotazioni</h3><p>In <b>Altro → Prenotazioni</b> trovi le classi prenotate e lo storico.</p><p>Prima di ogni classe ricevi un <b>promemoria</b> sul telefono.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="porta">
+  <h2><span class="num">4</span>Entrare al box</h2>
+  <p>Tutto si trova in <b>Profilo → Accesso alla palestra</b>. Codice e QR si vedono anche <b>senza connessione</b>: il profilo si apre con gli ultimi dati salvati sul telefono. Scegli il modo che preferisci:</p>
+  <div class="griglia">
+    <div class="card"><h3>Con il QR</h3><ol><li>Sullo schermo della porta tocca l'<b>icona del QR</b>.</li><li>Nell'app tocca il tuo QR per <b>ingrandirlo</b>.</li><li>Mostralo alla fotocamera della porta, a <b>15–25 cm</b>.</li></ol></div>
+    <div class="card"><h3>Con il codice</h3><p>Digita il tuo codice sul tastierino della porta e premi <span class="tasto">#</span> alla fine.</p></div>
+    <div class="card"><h3>«Apri la porta»</h3><p>Tocca il pulsante nell'app. Funziona <b>solo quando sei davanti al box</b>: la prima volta consenti all'app di usare la posizione.</p></div>
+    <div class="card"><h3>Tessera nel Wallet</h3><p>Dal Profilo puoi aggiungere la tessera con il QR ad <b>Apple Wallet</b> o <b>Google Wallet</b>: è sempre pronta, anche senza aprire l'app.</p></div>
+  </div>
+  <p class="nota">La porta si apre solo con un <b>abbonamento attivo</b>. Codice e QR sono <b>personali</b>: non darli ad altri e non far entrare chi non è iscritto.</p>
+</section>
+
+<section class="sez" id="certificato">
+  <h2><span class="num">5</span>Certificato medico</h2>
+  <div class="card">
+    <ol>
+      <li>Vai su <b>Profilo → Certificato medico</b>.</li>
+      <li>Tocca il campo del file e scegli la <b>foto</b> o il <b>PDF</b> del certificato.</li>
+      <li>Scrivi la <b>data di scadenza</b>; se è un certificato <b>agonistico</b> spunta la casella, poi tocca <b>«Carica certificato»</b>.</li>
+      <li>Il certificato risulta <b>«in verifica dallo staff»</b>. Appena lo staff lo accetta ricevi una notifica e diventa valido.</li>
+    </ol>
+    <p>Se non viene accettato ricevi una notifica con il motivo: caricane uno nuovo dal Profilo.</p>
+    <p class="nota">Finché manca il certificato, all'apertura dell'app vedi un avviso: puoi chiuderlo, ma ricompare la volta dopo. Puoi comunque prenotare, ma lo staff vedrà il certificato segnalato.</p>
+  </div>
+</section>
+
+<section class="sez" id="abbonamento">
+  <h2><span class="num">6</span>Abbonamento e pagamenti</h2>
+  <div class="card">
+    <h3>Vedere il tuo abbonamento</h3>
+    <p>In <b>Altro → Abbonamento</b> trovi il piano, la data di inizio e di scadenza, gli ingressi rimasti (per i carnet), il limite settimanale, il tesseramento e tutte le <b>ricevute</b>.</p>
+  </div>
+  <div class="card">
+    <h3>Rinnovare o acquistare</h3>
+    <ol>
+      <li>In <b>Altro → Abbonamento</b> tocca <b>«Rinnova abbonamento»</b> (o «Acquista abbonamento» se non ne hai uno attivo).</li>
+      <li>Scegli il piano: il <b>totale</b> si aggiorna da solo e comprende il tesseramento, se va rinnovato.</li>
+      <li>Se serve, scegli da quando deve partire l'abbonamento.</li>
+      <li>Tocca <b>«Paga con Nexi»</b>: si apre la pagina sicura di Nexi, dove inserisci i dati della carta.</li>
+      <li>Al termine torni nell'app e vedi <b>«Pagamento riuscito»</b>: l'abbonamento è attivo e la ricevuta è già nella sezione Abbonamento.</li>
+    </ol>
+    <p class="nota">Puoi rinnovare anche prima della scadenza: il nuovo abbonamento compare come <b>«Rinnovo già pagato»</b> e parte da solo quando finisce quello in corso.</p>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Annuale a rate</h3><p>Gli abbonamenti annuali si pagano con <b>12 rate mensili</b> addebitate in automatico sulla carta. Al primo pagamento ti chiediamo il consenso agli addebiti.</p></div>
+    <div class="card"><h3>Tesseramento</h3><p>È valido per l'anno sportivo e scade di norma il <b>31 dicembre</b> (se lo paghi da ottobre in poi, il 31 dicembre dell'anno dopo). Quando va rinnovato si aggiunge da solo al primo pagamento.</p>
+      <p>Al pagamento scegli la fascia FIPE, <b>Non agonista</b> o <b>Agonista</b>: il prezzo è lo stesso. Finché la tessera non è fatta puoi cambiarla da <b>Profilo → Tesseramento</b>; dopo, il passaggio ad agonista si chiede in segreteria ed è a pagamento. La tessera FIPE viene registrata in automatico entro una settimana dal pagamento e ricevi una notifica con il numero di tessera. Da agonista serve il <b>certificato medico agonistico</b> accettato dallo staff: finché manca, la tessera aspetta.</p></div>
+    <div class="card"><h3>Ricevute</h3><p>Ogni pagamento ha la sua ricevuta: aprila da <b>Altro → Abbonamento</b> e scaricala in PDF o stampala.</p></div>
+  </div>
+  <div class="card">
+    <h3>Sospendere l'annuale</h3>
+    <p>L'abbonamento <b>annuale</b> si può sospendere direttamente dall'app, in <b>Altro → Abbonamento</b>. La scadenza si sposta in avanti dei giorni di sospensione.</p>
+    <ul>
+      <li>Al massimo <b>2 sospensioni</b> per abbonamento annuale.</li>
+      <li>Ogni sospensione dura almeno <b>15 giorni</b> e va chiesta con almeno <b>15 giorni di preavviso</b>.</li>
+      <li>Per gli altri abbonamenti o casi particolari chiedi allo staff.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sez" id="profilo">
+  <h2><span class="num">7</span>Profilo</h2>
+  <div class="griglia">
+    <div class="card"><h3>Foto e dati</h3><p>Aggiungi la tua foto con <b>«Cambia foto»</b>: la vedono gli altri iscritti alle classi e compare sulla WOD TV. Può caricarla anche la segreteria al box. Qui trovi anche i tuoi dati, il tesseramento e i consensi privacy. Sesso, nascita, codice fiscale e residenza li correggi tu con <b>«Modifica»</b> in Dati personali; nome, cognome ed email li cambia la segreteria.</p></div>
+    <div class="card"><h3>Alias</h3><p>Nel Profilo tocca <b>«Imposta alias»</b>, accanto al tuo nome, scrivi un <b>alias</b> da 2 a 20 caratteri e tocca <b>«Salva»</b>. Puoi usare per esempio un soprannome: nel palinsesto e sulla WOD TV gli altri vedono l'alias al posto di nome e iniziale del cognome. Per tornare al tuo nome tocca «Cambia alias» → «Togli alias».</p></div>
+    <div class="card"><h3>Credito distributore</h3><p>Nel Profilo vedi il tuo <b>credito</b> per il distributore e puoi ricaricarlo con <b>«Ricarica»</b>, con la promozione del <b>10% in più</b>. Vedi il capitolo <a href="#distributore">Distributore</a>.</p></div>
+    <div class="card"><h3>Face ID o impronta</h3><p>Attiva l'accesso rapido dal Profilo: all'apertura sblocchi l'app con il viso o l'impronta, senza scrivere la password.</p></div>
+    <div class="card"><h3>Password ed esci</h3><p>Dal Profilo puoi cambiare la password ed uscire dall'app.</p></div>
+    <div class="card"><h3>Eliminare l'account</h3><p>In fondo al Profilo trovi <b>«Elimina account»</b>. È definitivo: restano solo le ricevute che l'associazione deve conservare per legge.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="altro">
+  <h2><span class="num">8</span>WOD, news e timer</h2>
+  <div class="griglia">
+    <div class="card"><h3>WOD</h3><p>Dal menu <b>WOD</b> leggi gli allenamenti della settimana, giorno per giorno.</p></div>
+    <div class="card"><h3>News</h3><p>Avvisi, eventi e comunicazioni del box. Le novità importanti arrivano anche come notifica.</p></div>
+    <div class="card"><h3>Timer</h3><p>In <b>Altro → Timer</b> trovi cronometro, countdown, EMOM e Tabata per allenarti anche fuori dalle classi.</p></div>
+    <div class="card"><h3>Massimali</h3><p>In <b>Altro → Massimali</b> segni i tuoi PR: pesi (con le ripetizioni, es. 1RM o 5RM), ripetizioni massime alla sbarra e tempi dei benchmark (Fran, Grace, Murph…). Per ogni esercizio vedi il record, il <b>grafico dei progressi</b>, lo storico completo e le <b>percentuali del tuo 1RM</b>. Con «+ Nuovo esercizio» aggiungi quelli che non ci sono. Li vedi solo tu.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="badge">
+  <h2><span class="num">9</span>Badge</h2>
+  <div class="card">
+    <p>Ogni classe fatta durante l'anno ti avvicina al badge successivo. Il badge compare accanto al tuo nome negli elenchi degli iscritti.</p>
+    <div class="livelli">
+      <div><b>Bronze</b><span>30 classi</span></div>
+      <div><b>Silver</b><span>60 classi</span></div>
+      <div><b>Gold</b><span>100 classi</span></div>
+      <div><b>Beast</b><span>130 classi</span></div>
+      <div><b>Legend</b><span>150 classi</span></div>
+    </div>
+    <ul>
+      <li>Conta ogni classe prenotata e non disdetta, al massimo una al giorno.</li>
+      <li><b>Open Gym</b> e <b>Kids</b> non contano.</li>
+      <li>Si conta per <b>anno solare</b>: dal 1° gennaio si riparte da zero, ma il badge raggiunto resta visibile per tutto l'anno dopo.</li>
+      <li>Quando sali di livello ricevi una notifica. Progressi e prossimo livello sono nel tuo Profilo.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sez" id="notifiche">
+  <h2><span class="num">10</span>Notifiche</h2>
+  <div class="card">
+    <p>Al primo avvio consenti le notifiche: così l'app ti avvisa quando</p>
+    <ul>
+      <li>manca poco a una classe che hai prenotato;</li>
+      <li>si libera un posto e passi dalla lista d'attesa alla classe;</li>
+      <li>il tuo abbonamento sta per scadere;</li>
+      <li>il certificato medico è stato accettato o no;</li>
+      <li>il tuo account è stato approvato o raggiungi un nuovo badge;</li>
+      <li>il box pubblica una news importante.</li>
+    </ul>
+    <p>Se non le ricevi, controlla nelle impostazioni del telefono che le notifiche di GrossBox siano attive.</p>
+  </div>
+</section>
+
+<section class="sez" id="gare">
+  <h2><span class="num">11</span>GrossCompetition</h2>
+  <div class="card">
+    <p>Le gare interne del box si trovano in <b>Altro → GrossCompetition</b>.</p>
+    <ol>
+      <li>Apri la competizione: in <b>Info</b> trovi data, quota, periodo di registrazione, categorie e i workout pubblicati.</li>
+      <li>Tocca <b>«Iscriviti»</b> e scegli la categoria (es. RX, Scaled, Uomini, Donne o a squadre). Le categorie <b>solo uomini</b> o <b>solo donne</b> si basano sul sesso indicato nei tuoi dati. Ci si iscrive solo nel <b>periodo di registrazione</b> deciso dallo staff: prima compare la data di apertura, dopo la scritta «Iscrizioni chiuse».</li>
+      <li>Per una categoria a squadre: chi iscrive la squadra ne sceglie il nome e diventa <b>capitano</b>. Con <b>«+ Invita un compagno»</b> cerca gli altri utenti dell'app e li invita: ricevono una notifica e accettano dalla gara. In alternativa dà il <b>codice squadra</b>, da inserire in <b>Iscriviti → Ho un codice squadra</b>. Con <b>«Modifica»</b> il capitano cambia il nome e aggiunge la <b>foto della squadra</b>, che compare in classifica e in TV. Nelle <b>squadre miste</b> lo staff fissa quanti uomini e quante donne servono (es. 2 + 2): accanto a ogni nome trovi <b>U</b> o <b>D</b> e l'app non accetta inviti oltre i posti per uomini o donne.</li>
+      <li>Se la gara è a pagamento puoi pagare <b>online con la carta</b> oppure <b>al box</b>: l'iscrizione è confermata quando il pagamento risulta.</li>
+      <li>In <b>Classifica</b> segui i risultati in diretta, categoria per categoria.</li>
+    </ol>
+    <p class="nota">La classifica somma i piazzamenti di ogni workout (1° posto = 1 punto): vince chi ha meno punti. Gli score li inseriscono i giudici.</p>
+  </div>
+  <div class="card">
+    <h3>Non sei ancora iscritto al box?</h3>
+    <p>Quando un evento ha le iscrizioni aperte, nella prima pagina dell'app (sotto «Prenota una lezione di prova») trovi <b>«Iscriviti all'evento …»</b>. Inserisci gli stessi dati della registrazione normale, firma i moduli e subito dopo scegli la categoria e il pagamento.</p>
+    <p>Hai già un account GrossBox? Nella stessa pagina tocca <b>«Accedi»</b>: appena entri si apre la gara.</p>
+    <p class="nota">Con l'account per le gare l'app mostra le schede Gare, News e Profilo. Per frequentare le classi e acquistare un abbonamento chiedi allo staff di attivarti come utente del box.</p>
+  </div>
+</section>
+
+<section class="sez" id="distributore">
+  <h2><span class="num">12</span>Distributore</h2>
+  <div class="card">
+    <p>Dal distributore del box puoi comprare con l'app, senza contanti: <b>Altro → Distributore</b>.</p>
+    <ol>
+      <li>Mettiti <b>davanti al distributore</b>: come per «Apri la porta», l'app controlla la posizione (attiva il GPS).</li>
+      <li>Sul tastierino digita il <b>numero del prodotto</b> che vedi sul distributore (per esempio 13): l'app ti mostra il prodotto e il prezzo. Se non trovi il numero, apri «Elenco dei prodotti».</li>
+      <li>Se hai abbastanza credito tocca <b>«Paga con il credito»</b>; altrimenti <b>«Paga con la carta»</b> e paghi sulla pagina sicura Nexi.</li>
+      <li>Appena il pagamento è confermato <b>la spirale gira e il prodotto scende</b>: ritiralo dallo sportello in basso.</li>
+    </ol>
+    <p class="nota">Se dopo il pagamento il prodotto non scende, lo staff viene avvisato in automatico e ti dà il prodotto o ti rimborsa (se avevi pagato con il credito, il credito torna da solo). In «I tuoi ultimi acquisti» vedi com'è andata.</p>
+  </div>
+  <div class="griglia">
+    <div class="card"><h3>Ricaricare il credito</h3><p>In <b>Altro → Distributore</b> o nel <b>Profilo</b> tocca <b>«Ricarica»</b> e scegli quanto: 5, 10, 20 o 50 €. Paghi con la carta su Nexi e il credito arriva subito.</p><p><b>Promozione: +10%</b> su ogni ricarica. Paghi 10 € e ricevi 11 € di credito; paghi 50 € e ne ricevi 55.</p></div>
+    <div class="card"><h3>Pagare con il credito</h3><p>Con il credito non passi da Nexi: tocchi «Paga con il credito» e il prodotto scende subito. Il credito si usa solo per il distributore dall'app.</p><p>In «Ultimi movimenti» vedi ricariche, acquisti ed eventuali correzioni dello staff.</p></div>
+  </div>
+</section>
+
+<section class="sez" id="domotica">
+  <h2><span class="num">13</span>Domotica Box</h2>
+  <div class="card">
+    <p>Se lo staff ti ha dato l'accesso, in <b>Altro → Domotica Box</b> comandi il box dall'app. Quando l'accesso è attivo ricevi una notifica e la voce compare alla prossima apertura dell'app.</p>
+    <ul>
+      <li><b>Luci</b> e <b>finestre</b> del box.</li>
+      <li><b>Riscaldamento Box</b>: accendilo e scegli la temperatura con − e +, oppure accendi il riscaldamento per un tempo (10, 15 o 30 minuti).</li>
+      <li><b>Condizionatori</b>: accensione, modalità, temperatura, Swing ed Eco.</li>
+      <li><b>Luce del distributore</b>, <b>temperature</b>, umidità e <b>consumi</b>, con lo storico delle accensioni.</li>
+    </ul>
+    <p class="nota">Non vedi la voce? Chiudi e riapri l'app; se ancora non c'è, chiedi allo staff.</p>
+  </div>
+</section>
+
+<section class="sez" id="faq">
+  <h2><span class="num">?</span>Domande frequenti</h2>
+
+  <details><summary>Ho ricaricato ma non vedo il credito</summary><div>
+    <p>Il credito arriva appena Nexi conferma il pagamento, di solito in pochi secondi. Se dopo qualche minuto non lo vedi nel Profilo o in Altro → Distributore, chiudi e riapri l'app; se ancora manca, chiedi allo staff, che vede tutte le ricariche.</p>
+  </div></details>
+
+  <details><summary>Non mi arriva l'email con la password temporanea</summary><div>
+    <p>Controlla la cartella <b>spam</b> o «promozioni» e verifica di aver scritto la <b>stessa email che usavi su App Palestre</b>. Puoi chiedere una nuova password dopo un paio di minuti (al massimo 5 volte al giorno). Se ancora non arriva, chiedi allo staff di controllare l'email registrata.</p>
+  </div></details>
+
+  <details><summary>Non ricordo con quale email sono registrato su App Palestre</summary><div>
+    <p>Apri App Palestre e tocca in alto a sinistra: l'email è scritta sotto il tuo nome. Se non riesci, chiedi allo staff.</p>
+  </div></details>
+
+  <details><summary>La password temporanea non funziona</summary><div>
+    <p>Vale <b>30 minuti</b>: se è scaduta chiedine una nuova. Copiala senza spazi in più e usa la password dell'<b>ultima</b> email ricevuta.</p>
+  </div></details>
+
+  <details><summary>Mi sono registrato ma non riesco a prenotare né a pagare</summary><div>
+    <p>Le nuove iscrizioni vanno <b>approvate dallo staff</b>. Appena succede ricevi la notifica «Account approvato» e puoi acquistare l'abbonamento e prenotare.</p>
+  </div></details>
+
+  <details><summary>Posso prenotare senza un abbonamento attivo?</summary><div>
+    <p>No: per prenotare serve un abbonamento valido. Se è scaduto, l'app ti propone subito di rinnovarlo.</p>
+  </div></details>
+
+  <details><summary>Ho l'abbonamento Wellhub: come prenoto?</summary><div>
+    <p>Con Wellhub le classi si prenotano dall'<b>app Wellhub</b>, non dall'app GrossBox. Nell'app GrossBox l'abbonamento Wellhub serve per entrare al box. Se hai anche un altro abbonamento GrossBox valido, puoi prenotare anche dall'app GrossBox.</p>
+  </div></details>
+
+  <details><summary>Come entro nella squadra di un amico per una gara?</summary><div>
+    <p>Il capitano può invitarti dall'app: ti arriva una notifica e nella gara trovi l'invito con <b>«Accetta»</b>. Oppure fatti dare il <b>codice squadra</b>: in <b>Altro → GrossCompetition</b> apri la gara, tocca <b>«Iscriviti»</b> e usa <b>«Ho un codice squadra»</b>.</p>
+  </div></details>
+
+  <details><summary>Fino a quando posso disdire una classe?</summary><div>
+    <p>Fino a <b>2 ore prima</b> dell'inizio. Dopo non si può più disdire dall'app: se hai un imprevisto avvisa lo staff.</p>
+  </div></details>
+
+  <details><summary>Come funziona la lista d'attesa?</summary><div>
+    <p>Se la classe è piena ti metti in lista. Quando qualcuno disdice, il primo in lista entra <b>in automatico</b> e riceve la notifica. Se non puoi più venire, esci dalla lista toccando «Esci».</p>
+  </div></details>
+
+  <details><summary>La porta non si apre</summary><div>
+    <p>Controlla che l'<b>abbonamento sia attivo</b> (Altro → Abbonamento). Con il QR: tocca prima l'icona del QR sullo schermo della porta, ingrandisci il QR nell'app e tienilo a 15–25 cm dalla fotocamera. Con il codice: ricordati il <span class="tasto">#</span> finale. «Apri la porta» funziona solo se sei davanti al box e hai consentito la posizione. Se ancora non va, scrivi allo staff.</p>
+  </div></details>
+
+  <details><summary>Ho il certificato scaduto: posso allenarmi?</summary><div>
+    <p>L'app ti lascia prenotare, ma il certificato risulta scaduto e lo staff lo vede segnalato. Caricane uno nuovo dal Profilo il prima possibile: diventa valido appena lo staff lo verifica.</p>
+  </div></details>
+
+  <details><summary>Il pagamento è sicuro?</summary><div>
+    <p>Sì. Il pagamento avviene sulla pagina sicura di <b>Nexi</b>: i dati della carta non passano dall'app GrossBox e non vengono salvati da noi.</p>
+  </div></details>
+
+  <details><summary>Ho pagato ma non vedo l'abbonamento</summary><div>
+    <p>Di solito si attiva in pochi secondi. Chiudi e riapri l'app e controlla in Altro → Abbonamento. Se dopo qualche minuto non c'è ancora, scrivi allo staff con la ricevuta o l'email di conferma.</p>
+  </div></details>
+
+  <details><summary>Dove trovo le ricevute?</summary><div>
+    <p>In <b>Altro → Abbonamento</b>, nella sezione «Pagamenti e ricevute». Toccane una per aprirla e scaricarla in PDF.</p>
+  </div></details>
+
+  <details><summary>Posso sospendere l'abbonamento?</summary><div>
+    <p>L'<b>annuale</b> sì, direttamente dall'app: fino a 2 volte, almeno 15 giorni ciascuna, con 15 giorni di preavviso. Per gli altri abbonamenti chiedi allo staff.</p>
+  </div></details>
+
+  <details><summary>Quando esce l'app per Android?</summary><div>
+    <p>È in arrivo sul Google Play Store. Intanto usa <a href="/index.html">grossbox.app</a> dal browser: le funzioni sono le stesse. Puoi aggiungerla alla schermata Home dal menu del browser.</p>
+  </div></details>
+
+  <details><summary>Posso usare l'app dal computer?</summary><div>
+    <p>Sì, apri <a href="/index.html">grossbox.app</a> e accedi con la tua email e password.</p>
+  </div></details>
+
+  <details><summary>Non ricevo le notifiche</summary><div>
+    <p>Controlla nelle impostazioni del telefono (Notifiche → GrossBox) che siano attive e di aver fatto l'accesso nell'app. Sull'iPhone le notifiche funzionano nell'app scaricata dall'App Store.</p>
+  </div></details>
+
+  <details><summary>Come attivo il Face ID o l'impronta?</summary><div>
+    <p>Dal <b>Profilo</b> attiva l'accesso rapido. Se il telefono non lo permette, prima attiva Face ID o impronta nelle impostazioni del telefono.</p>
+  </div></details>
+
+  <details><summary>Iscrivo mio figlio minorenne: come faccio?</summary><div>
+    <p>Tocca «Registrati» e inserisci i dati del ragazzo o della ragazza. L'app ti chiede poi i dati del genitore o tutore, che firma i moduli e lo scarico di responsabilità. L'email può essere quella del genitore.</p>
+  </div></details>
+
+  <details><summary>Come elimino il mio account?</summary><div>
+    <p>In fondo al Profilo tocca «Elimina account» e conferma con la password. L'eliminazione è definitiva; un abbonamento in corso non viene rimborsato.</p>
+  </div></details>
+</section>
+
+<div class="contatti">
+  <div><h2>Serve aiuto?</h2><p>Chiedi allo staff al box oppure scrivici su WhatsApp.</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <a class="btn" href="https://wa.me/393899275172">WhatsApp 389 927 5172</a>
+    <a class="btn alt" href="/index.html">Apri l'app</a>
+  </div>
+</div>
+</main>
+
+<footer>GrossBox · ASD Grossfit · Via Pitagora 16H, Rubano (PD) · <a href="/privacy.html">Privacy</a></footer>
+</body>
+</html>

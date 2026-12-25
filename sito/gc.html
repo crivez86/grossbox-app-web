@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GrossCompetition – Classifica</title>
+<link rel="icon" type="image/png" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=favicon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--acc:#ff6a00;--bg:#0b0b0b;--riga:#161616;--riga2:#1d1d1d;--ink:#f4f4f2;--muted:#9a9a96;--oro:#ffc23d;--arg:#d7dde4;--bro:#d68a4c}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Barlow,system-ui,sans-serif;overflow:hidden}
+  .tv{display:flex;flex-direction:column;height:100vh;padding:2.2vmin 2.6vmin;gap:1.6vmin}
+  header{display:flex;align-items:center;gap:2vmin}
+  header img{height:7vmin;width:auto}
+  .tit{flex:1;min-width:0}
+  .tit h1{margin:0;font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;font-size:5.2vmin;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tit .cat{font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;color:var(--acc);font-size:4vmin;line-height:1.1}
+  .live{display:flex;align-items:center;gap:1vmin;font-size:2.2vmin;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;white-space:nowrap}
+  .live i{width:1.6vmin;height:1.6vmin;border-radius:50%;background:#2fd27a;box-shadow:0 0 1.6vmin #2fd27a;animation:p 1.6s infinite}
+  @keyframes p{50%{opacity:.35}}
+  /* timer della gara: parte al GO, si ferma dall'app */
+  .tmr{display:none;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:8vmin;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums;white-space:nowrap;padding:.4vmin 2vmin;border:.4vmin solid var(--acc);border-radius:1.4vmin}
+  .tmr.on{display:block}
+  .tmr.stop{color:var(--ink);border-color:#444}
+  .pagine{display:flex;gap:.8vmin;justify-content:flex-end}
+  .pagine b{width:1.6vmin;height:1.6vmin;border-radius:50%;background:#333}.pagine b.on{background:var(--acc)}
+  main{flex:1;min-height:0;position:relative}
+  /* orizzontale: tabella */
+  table{width:100%;border-collapse:separate;border-spacing:0 .6vmin;table-layout:fixed}
+  th{font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;color:var(--muted);font-weight:600;font-size:2.3vmin;text-align:center;padding:0 .6vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  th.nome{text-align:left}
+  td{background:var(--riga);font-size:3.3vmin;padding:1vmin .8vmin;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  tr:nth-child(even) td{background:var(--riga2)}
+  td:first-child{border-radius:1vmin 0 0 1vmin}td:last-child{border-radius:0 1vmin 1vmin 0}
+  td.pos{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:4.6vmin;width:8vmin}
+  td.nome{text-align:left;font-weight:700}
+  td.nome small{display:block;font-weight:400;color:var(--muted);font-size:2vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  td.pt{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:4.6vmin;color:var(--acc)}
+  td.w b{display:block;font-weight:700}
+  td.w span{font-size:2vmin;color:var(--muted)}
+  .p1 td.pos{color:var(--oro)}.p2 td.pos{color:var(--arg)}.p3 td.pos{color:var(--bro)}
+  /* verticale: schede */
+  .lista{display:flex;flex-direction:column;gap:1vmin}
+  .sc{display:grid;grid-template-columns:9vmin 1fr auto;align-items:center;gap:1.6vmin;background:var(--riga);border-radius:1.4vmin;padding:1.2vmin 1.8vmin}
+  .sc:nth-child(even){background:var(--riga2)}
+  .sc .pos{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:6vmin;text-align:center}
+  .sc .nm{font-weight:700;font-size:3.6vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sc .mb{color:var(--muted);font-size:2.2vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sc .ws{display:flex;flex-wrap:wrap;gap:.4vmin 2.4vmin;font-size:2.4vmin;margin-top:.4vmin}
+  .sc .ws span{color:var(--muted)}.sc .ws b{color:var(--ink)}
+  .sc .pt{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:6vmin;color:var(--acc);text-align:right;line-height:1}
+  .sc .pt small{display:block;font-size:1.8vmin;color:var(--muted);text-transform:uppercase}
+  .sc.p1 .pos{color:var(--oro)}.sc.p2 .pos{color:var(--arg)}.sc.p3 .pos{color:var(--bro)}
+  .av{border-radius:50%;object-fit:cover;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#222;color:var(--acc);font-weight:700;vertical-align:middle;margin-right:1.2vmin}
+  .nmr{display:flex;align-items:center;min-width:0}.nmr>div{min-width:0;overflow:hidden}
+  .vuoto{display:flex;height:100%;align-items:center;justify-content:center;text-align:center;font-size:4vmin;color:var(--muted)}
+  footer{display:flex;justify-content:space-between;color:var(--muted);font-size:2vmin}
+  .fade{animation:f .5s}@keyframes f{from{opacity:0;transform:translateY(1vmin)}}
+  /* conto alla rovescia della partenza */
+  #cd{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#1d1206 0,#0b0b0b 70%)}
+  #cd.on{display:flex}
+  #cd .lbl{font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;color:var(--muted);font-size:5vmin}
+  #cd .num{font-family:"Barlow Condensed",sans-serif;font-weight:700;color:var(--ink);font-size:42vmin;line-height:1;font-variant-numeric:tabular-nums}
+  #cd .num.mm{font-size:30vmin}
+  #cd .num.ult{color:var(--acc);animation:pulse 1s infinite}
+  #cd .num.go{color:var(--acc);font-size:38vmin;animation:pulse .6s infinite}
+  #cd .nm{font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;font-size:4.4vmin;color:var(--acc);margin-top:2vmin;text-align:center;padding:0 4vmin}
+  @keyframes pulse{50%{transform:scale(1.06)}}
+</style>
+</head>
+<body>
+<div class="tv">
+  <header><img src="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logo" alt="GrossBox"><div class="tit"><h1 id="nome">GrossCompetition</h1><div class="cat" id="cat"></div></div><div class="tmr" id="tmr"></div><div><div class="live"><i></i>Live</div><div class="pagine" id="pagine"></div></div></header>
+  <main id="main"><div class="vuoto">Caricamento della classifica…</div></main>
+  <footer><span>🏆 GrossCompetition · GrossBox</span><span id="agg"></span></footer>
+</div>
+<div id="cd" aria-live="polite"><div class="lbl" id="cdLbl">Si parte tra</div><div class="num" id="cdNum"></div><div class="nm" id="cdNome"></div></div>
+<script>
+(() => {
+  const API = "https://www.asdgrossbox.com/_functions/gbapp";
+  const qs = new URLSearchParams(location.search);
+  const slug = (qs.get("g") || "").trim();
+  const forza = qs.get("o");
+  const solo = qs.get("c");
+  const GIRO_MS = Number(qs.get("s")) * 1000 || 12000;
+  const $ = (id) => document.getElementById(id);
+  const h = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let dati = null, pagine = [], idx = 0, timer = null;
+  const av = (r, vm) => r.foto || r.membri.length > 1 ? (r.foto ? `<img class="av" src="${h(r.foto)}/v1/fill/w_160,h_160,al_c,q_80/sq.jpg" alt="" style="width:${vm}vmin;height:${vm}vmin">` : `<span class="av" style="width:${vm}vmin;height:${vm}vmin;font-size:${vm * 0.4}vmin">${h((r.nome.match(/[A-Za-zÀ-ú0-9]+/g) || ["?"]).map((x) => x[0]).join("").slice(0, 2).toUpperCase())}</span>`) : "";
+  const verticale = () => (forza === "v" ? true : forza === "h" ? false : innerHeight > innerWidth);
+  async function carica() {
+    if (!slug) { $("main").innerHTML = '<div class="vuoto">Manca il codice della gara nel link (…/gc.html?g=codice).</div>'; return; }
+    try {
+      const r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione: "garaTv", g: slug }) })).json();
+      if (!r.ok) throw new Error(r.errore || "Errore");
+      const prima = !dati;
+      dati = r;
+      if ("avvio" in r) impostaAvvio(r.avvio, r.ora);
+      $("nome").textContent = r.gara.nome;
+      document.title = `${r.gara.nome} – Classifica`;
+      $("agg").textContent = `Aggiornata alle ${new Date(r.aggiornatoIl).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+      prepara();
+      if (prima) mostra();
+    } catch (e) {
+      if (!dati) $("main").innerHTML = `<div class="vuoto">${h(e.message)}</div>`;
+    }
+  }
+  // pagine: ogni categoria, divisa in blocchi che stanno sullo schermo
+  function prepara() {
+    const v = verticale();
+    const altezza = $("main").clientHeight || innerHeight * 0.75;
+    const nw = dati.workouts.length;
+    const riga = v ? innerHeight * (nw > 2 ? 0.105 : 0.088) : innerHeight * 0.085;
+    const perPagina = Math.max(3, Math.floor((altezza - (v ? 0 : innerHeight * 0.05)) / riga));
+    const nuove = [];
+    dati.classifiche.filter((c) => !solo || c.id === solo).forEach((c) => {
+      if (!c.righe.length) { nuove.push({ cat: c, righe: [], n: 0, tot: 1 }); return; }
+      const tot = Math.ceil(c.righe.length / perPagina);
+      for (let i = 0; i < tot; i++) nuove.push({ cat: c, righe: c.righe.slice(i * perPagina, (i + 1) * perPagina), n: i, tot });
+    });
+    const att = pagine[idx];
+    pagine = nuove;
+    if (att) { const j = pagine.findIndex((p) => p.cat.id === att.cat.id && p.n === att.n); idx = j >= 0 ? j : 0; } else idx = 0;
+    if (!timer) disegna(); else disegna(true);
+  }
+  function mostra() {
+    clearInterval(timer);
+    timer = setInterval(() => { if (pagine.length > 1) { idx = (idx + 1) % pagine.length; disegna(); } }, GIRO_MS);
+  }
+  function disegna(silenzioso) {
+    const p = pagine[idx];
+    if (!p) { $("main").innerHTML = '<div class="vuoto">Nessuna categoria.</div>'; $("cat").textContent = ""; return; }
+    $("cat").textContent = p.cat.nome + (p.tot > 1 ? ` · ${p.n + 1}/${p.tot}` : "");
+    $("pagine").innerHTML = pagine.length > 1 ? pagine.map((_, i) => `<b class="${i === idx ? "on" : ""}"></b>`).join("") : "";
+    const ws = dati.workouts;
+    const cl = (r) => (r.posizione <= 3 ? `p${r.posizione}` : "");
+    let html;
+    if (!p.righe.length) html = '<div class="vuoto">Ancora nessun atleta in questa categoria.</div>';
+    else if (verticale()) {
+      html = `<div class="lista ${silenzioso ? "" : "fade"}">${p.righe.map((r) => `<div class="sc ${cl(r)}"><div class="pos">${r.posizione}</div><div style="min-width:0"><div class="nmr">${av(r, 6)}<div><div class="nm">${h(r.nome)}</div></div></div>${r.membri.length > 1 ? `<div class="mb">${r.membri.map(h).join(" · ")}</div>` : ""}<div class="ws">${ws.map((w) => { const x = r.w[w.id]; return `<span>${h(w.nome)} <b>${x ? h(x.testo) : "–"}</b>${x ? ` (${x.pos}°)` : ""}</span>`; }).join("")}</div></div><div class="pt">${r.punti}<small>punti</small></div></div>`).join("")}</div>`;
+    } else {
+      html = `<table class="${silenzioso ? "" : "fade"}"><colgroup><col style="width:8vmin"><col style="width:${ws.length > 3 ? 26 : 34}%"><col style="width:11vmin">${ws.map(() => "<col>").join("")}</colgroup>
+        <thead><tr><th>#</th><th class="nome">Atleta</th><th>Punti</th>${ws.map((w) => `<th>${h(w.nome)}</th>`).join("")}</tr></thead>
+        <tbody>${p.righe.map((r) => `<tr class="${cl(r)}"><td class="pos">${r.posizione}</td><td class="nome"><div class="nmr">${av(r, 5.5)}<div>${h(r.nome)}${r.membri.length > 1 ? `<small>${r.membri.map(h).join(" · ")}</small>` : ""}</div></div></td><td class="pt">${r.punti}</td>${ws.map((w) => { const x = r.w[w.id]; return `<td class="w">${x ? `<b>${h(x.testo)}</b><span>${x.pos}°</span>` : '<span>–</span>'}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+    }
+    $("main").innerHTML = html;
+  }
+  // ── conto alla rovescia: lo staff lo avvia dall'app (gara → Info → Avvia la competizione) ──
+  let avvioGo = 0, avvioStop = 0, scarto = 0, ultimoBip = -1, audio = null;
+  function impostaAvvio(a, ora) {
+    if (ora) scarto = new Date(ora).getTime() - Date.now();
+    avvioGo = a && a.go ? new Date(a.go).getTime() : 0;
+    avvioStop = a && a.stop ? new Date(a.stop).getTime() : 0;
+  }
+  // timer della gara nella testata: dal GO fino a quando lo staff lo ferma (poi resta il tempo finale)
+  const fmtT = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return (hh ? hh + ":" + String(mm).padStart(2, "0") : String(mm).padStart(2, "0")) + ":" + String(ss).padStart(2, "0"); };
+  function aggTimer() {
+    const el = $("tmr"), ora = Date.now() + scarto;
+    if (!avvioGo || ora < avvioGo || ora - avvioGo > 12 * 3600e3) { el.className = "tmr"; return; }
+    el.textContent = fmtT((avvioStop || ora) - avvioGo);
+    el.className = "tmr on" + (avvioStop ? " stop" : "");
+  }
+  function bip(alto) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = alto ? 1320 : 880; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (alto ? 0.9 : 0.25));
+      o.start(); o.stop(audio.currentTime + (alto ? 0.9 : 0.25));
+    } catch (e) { /* niente audio */ }
+  }
+  function tick() {
+    aggTimer();
+    const cd = $("cd");
+    if (!avvioGo) { cd.className = ""; return; }
+    const ms = avvioGo - (Date.now() + scarto);
+    if (ms < -6000) { cd.className = ""; return; }
+    cd.className = "on";
+    $("cdNome").textContent = dati ? dati.gara.nome : "";
+    const n = $("cdNum");
+    if (ms <= 0) {
+      $("cdLbl").textContent = "";
+      n.textContent = "GO!"; n.className = "num go";
+      if (ultimoBip !== 0) { ultimoBip = 0; bip(true); }
+      return;
+    }
+    const s = Math.ceil(ms / 1000);
+    $("cdLbl").textContent = "Si parte tra";
+    n.textContent = s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s);
+    n.className = "num" + (s >= 60 ? " mm" : "") + (s <= 3 ? " ult" : "");
+    if (s <= 3 && ultimoBip !== s) { ultimoBip = s; bip(false); }
+  }
+  async function controllaAvvio() {
+    if (!slug) return;
+    try {
+      const r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione: "garaAvvioTv", g: slug }) })).json();
+      if (r.ok) impostaAvvio(r.avvio, r.ora);
+    } catch (e) { /* riprova al prossimo giro */ }
+  }
+  setInterval(tick, 200);
+  setInterval(controllaAvvio, 3000);
+  addEventListener("resize", () => { if (dati) prepara(); });
+  carica();
+  setInterval(carica, 15000);
+  // tieni sveglio lo schermo dove si può
+  try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
+})();
+</script>
+</body>
+</html>

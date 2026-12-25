@@ -1,0 +1,46 @@
+#!/bin/bash
+# GrossBox – posti condivisi con App Palestre, sul Raspberry Pi della palestra.
+# Uso:  curl -fsSL https://www.grossbox.app/ap/installa.txt | bash
+set -e
+echo "== GrossBox: posti condivisi con App Palestre =="
+if [ ! -f "$HOME/grossbox-porta/config.json" ]; then
+  echo "✘ Prima va collegata la porta (serve la stessa chiave dell'app):"
+  echo "  curl -fsSL https://www.grossbox.app/porta/installa.txt | bash"
+  exit 1
+fi
+ARCH="$(uname -m)"
+if [ "$ARCH" != "aarch64" ] && [ "$ARCH" != "x86_64" ]; then
+  echo "✘ Questo Raspberry usa un sistema a 32 bit ($ARCH): il browser automatico richiede Raspberry Pi OS a 64 bit."
+  exit 1
+fi
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "$MEM_MB" -lt 1800 ]; then
+  echo "⚠ Memoria: ${MEM_MB} MB. Con meno di 2 GB il browser può essere lento; proseguo comunque."
+fi
+
+mkdir -p "$HOME/grossbox-ap"
+cd "$HOME/grossbox-ap"
+curl -fsSL -o apppalestre.py https://www.grossbox.app/ap/robot.txt
+echo "✔ Programma scaricato in $HOME/grossbox-ap"
+
+echo "== Installo il browser automatico (qualche minuto) =="
+sudo apt-get update -qq
+sudo apt-get install -y -qq python3-venv python3-pip chromium >/dev/null || sudo apt-get install -y -qq python3-venv python3-pip chromium-browser >/dev/null
+[ -d venv ] || python3 -m venv venv
+venv/bin/pip install -q --upgrade pip
+venv/bin/pip install -q playwright
+# browser di Playwright; se non è disponibile per questo sistema si usa il Chromium del Raspberry
+venv/bin/python -m playwright install chromium || echo "  (uso il Chromium di sistema)"
+echo "✔ Browser pronto"
+echo
+
+venv/bin/python apppalestre.py configura </dev/tty
+echo
+echo "== Prova: leggo il palinsesto da App Palestre (non invia nulla) =="
+venv/bin/python apppalestre.py prova || { echo "Prova non riuscita: guarda il messaggio qui sopra (schermata in $HOME/grossbox-ap/ultimo-errore.png)"; exit 1; }
+echo
+read -r -p "Tutto a posto? Avvio il servizio automatico (riparte da solo a ogni accensione) [S/n] " risposta </dev/tty
+case "$risposta" in
+  [nN]*) echo "Ok, non avviato. Quando vuoi:  cd ~/grossbox-ap && venv/bin/python apppalestre.py installa" ;;
+  *) venv/bin/python apppalestre.py installa ;;
+esac

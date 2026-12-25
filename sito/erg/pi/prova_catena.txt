@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""GrossBox – prova della catena di erg (PM5 collegati con i cavi RJ45, l'ultimo in USB al Raspberry).
+
+Non tocca GrossErg: parla con il PM5 collegato in USB usando i comandi CSAFE
+descritti da Concept2 (PM CSAFE Communication Definition) e prova a raggiungere gli altri erg della catena.
+Senza opzioni fa solo letture; con --scopri chiede anche al PM5 di cercare e numerare gli erg in catena (come ErgRace).
+
+Uso sul Raspberry GrossErg (serve la password di sudo per usare la porta USB):
+  curl -fsSL -o ~/prova_catena.py https://www.grossbox.app/erg/pi/prova_catena.txt
+  sudo python3 ~/prova_catena.py              # prova di lettura
+  sudo python3 ~/prova_catena.py --scopri     # in piu': chiede al PM5 di cercare gli erg in catena (come ErgRace)
+
+Alla fine stampa un riepilogo da copiare e mandare. Lo salva anche in ~/prova_catena.log
+"""
+import glob
+import os
+import select
+import sys
+import time
+
+VID = "000017A4"              # Concept2
+LOG = []
+
+
+def scrivi(*a):
+    riga = " ".join(str(x) for x in a)
+    print(riga, flush=True)
+    LOG.append(riga)
+
+
+def hex_(b):
+    return " ".join("%02X" % x for x in b)
+
+
+# ── trovare il PM5 collegato in USB ──
+def trova_pm5():
+    for d in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            with open(os.path.join(d, "device", "uevent")) as f:
+                ev = f.read()
+        except OSError:
+            continue
+        if VID in ev.upper():
+            nome = ""
+            for r in ev.splitlines():
+                if r.startswith("HID_NAME="):
+                    nome = r[9:]
+            return "/dev/" + os.path.basename(d), nome
+    return None, ""
+
+
+# ── frame CSAFE (standard F1 … F2, esteso F0 dest sorg … F2), con byte stuffing ──
+def stuff(b):
+    out = []
+    for x in b:
+        if 0xF0 <= x <= 0xF3:
+            out += [0xF3, x - 0xF0]
+        else:
+            out.append(x)
+    return out
+
+
+def unstuff(b):
+    out, i = [], 0
+    while i < len(b):
+        if b[i] == 0xF3 and i + 1 < len(b):
+            out.append(0xF0 + b[i + 1]); i += 2
+        else:
+            out.append(b[i]); i += 1
+    return out
+
+
+def frame(contenuto, dest=None):
+    ck = 0
+    for x in contenuto:
+        ck ^= x
+    corpo = stuff(list(contenuto) + [ck])
+    if dest is None:
+        return [0xF1] + corpo + [0xF2]
+    return [0xF0] + stuff([dest, 0x00]) + corpo + [0xF2]
+
+
+class PM:
+    def __init__(self, dev):
+        self.fd = os.open(dev, os.O_RDWR)
+
+    def svuota(self):
+        while select.select([self.fd], [], [], 0.02)[0]:
+            os.read(self.fd, 256)
+
+    def invia(self, contenuto, dest=None, attesa=0.6):
+        f = frame(contenuto, dest)
+        # report HID: 1 = 20 byte, 4 = 62 byte, 2 = 120 byte (il primo byte e' il numero del report)
+        for rid, n in ((1, 20), (4, 62), (2, 120)):
+            if len(f) <= n:
+                break
+        self.svuota()
+        os.write(self.fd, bytes([rid] + f + [0] * (n - len(f))))
+        fine = time.time() + attesa
+        dati = []
+        while time.time() < fine:
+            if select.select([self.fd], [], [], 0.05)[0]:
+                pezzo = list(os.read(self.fd, 256))
+                dati += pezzo[1:]                       # via il numero del report
+                if 0xF2 in dati:
+                    break
+        time.sleep(0.06)                                # pausa minima tra due frame (50 ms)
+        return self.leggi_risposta(dati)
+
+    @staticmethod
+    def leggi_risposta(dati):
+        if not dati:
+            return None
+        try:
+            i = next(k for k, x in enumerate(dati) if x in (0xF0, 0xF1))
+            j = dati.index(0xF2, i)
+        except (StopIteration, ValueError):
+            return {"grezzo": hex_(dati[:40]), "errore": "frame incompleto"}
+        start, corpo = dati[i], unstuff(dati[i + 1:j])
+        risp = {"grezzo": hex_(dati[i:j + 1])}
+        if start == 0xF0:
+            risp["dest"], risp["sorgente"], corpo = corpo[0], corpo[1], corpo[2:]
+        if len(corpo) < 2:
+            risp["errore"] = "frame vuoto"
+            return risp
+        contenuto, ck = corpo[:-1], corpo[-1]
+        x = 0
+        for b in contenuto:
+            x ^= b
+        risp["checksum_ok"] = (x == ck)
+        risp["stato"] = contenuto[0]
+        risp["dati"] = contenuto[1:]
+        return risp
+
+
+def descrivi_stato(s):
+    nomi = {0: "errore", 1: "pronto", 2: "inattivo", 3: "fermo", 4: "in uso", 5: "pausa", 6: "finito", 7: "manuale", 8: "offline"}
+    flag = ""
+    if s & 0x30:
+        flag = {0x10: " (frame precedente rifiutato)", 0x20: " (comando non permesso / non valido)", 0x30: " (non pronto)"}.get(s & 0x30, "")
+    return "%s%s" % (nomi.get(s & 0x0F, "?%d" % (s & 0x0F)), flag)
+
+
+def blocchi(dati):
+    """Risposte dei comandi: [cmd, lunghezza, dati...] uno dopo l'altro."""
+    out, i = [], 0
+    while i + 1 < len(dati):
+        c, n = dati[i], dati[i + 1]
+        out.append((c, dati[i + 2:i + 2 + n])); i += 2 + n
+    return out
+
+
+def prova(pm, titolo, contenuto, dest=None):
+    r = pm.invia(contenuto, dest)
+    dove = "erg collegato in USB" if dest is None else "indirizzo 0x%02X" % dest
+    if r is None:
+        scrivi("  ✘ %-34s (%s): nessuna risposta" % (titolo, dove))
+        return None
+    if "errore" in r:
+        scrivi("  ✘ %-34s (%s): %s  [%s]" % (titolo, dove, r["errore"], r["grezzo"]))
+        return r
+    da = (" da 0x%02X" % r["sorgente"]) if "sorgente" in r else ""
+    scrivi("  %s %-34s (%s)%s: stato %s, dati %s" % ("✔" if not (r["stato"] & 0x30) else "~", titolo, dove, da,
+                                                      descrivi_stato(r["stato"]), hex_(r["dati"]) or "-"))
+    return r
+
+
+def leggi_erg(pm, dest=None):
+    """Le letture pubbliche e le proprietarie "limitate" che servono a GrossErg."""
+    ris = {}
+    r = prova(pm, "versione (0x91)", [0x91], dest)
+    ris["versione"] = r
+    r = prova(pm, "numero di serie (0x94)", [0x94], dest)
+    if r and r.get("dati"):
+        for c, d in blocchi(r["dati"]):
+            if c == 0x94:
+                scrivi("      numero di serie:", bytes(d).decode("ascii", "replace"))
+    prova(pm, "tempo (0xA0)", [0xA0], dest)
+    prova(pm, "metri (0xA1)", [0xA1], dest)
+    prova(pm, "calorie (0xA3)", [0xA3], dest)
+    # proprietari dentro il contenitore 0x1A: tempo e metri del pezzo, stato, tipo di erg
+    r = prova(pm, "tempo/metri/stato/tipo (0x1A)", [0x1A, 4, 0xA0, 0xA3, 0x8D, 0xED], dest)
+    if r and r.get("dati"):
+        for c, d in blocchi(r["dati"]):
+            if c == 0x1A:
+                for c2, d2 in blocchi(d):
+                    if c2 == 0xA0 and len(d2) >= 4:
+                        scrivi("      tempo del pezzo: %.2f s" % ((d2[0] | d2[1] << 8 | d2[2] << 16 | d2[3] << 24) / 100.0))
+                    elif c2 == 0xA3 and len(d2) >= 4:
+                        scrivi("      metri del pezzo: %.1f m" % ((d2[0] | d2[1] << 8 | d2[2] << 16 | d2[3] << 24) / 10.0))
+                    elif c2 == 0x8D and d2:
+                        scrivi("      stato del pezzo: %d" % d2[0])
+                    elif c2 == 0xED and d2:
+                        scrivi("      tipo di erg: %d %s" % (d2[0], "(Row)" if d2[0] < 128 or d2[0] == 224 else "(Ski)" if d2[0] < 192 or d2[0] == 225 else "(Bike)"))
+    return ris
+
+
+def main():
+    scopri = "--scopri" in sys.argv
+    scrivi("== Prova della catena di erg ==", time.strftime("%d/%m/%Y %H:%M"))
+    dev, nome = trova_pm5()
+    if not dev:
+        scrivi("✘ Nessun PM5 trovato in USB. Controlla il cavo USB tra l'ultimo erg e il Raspberry e che il monitor sia acceso.")
+        return fine()
+    scrivi("PM5 in USB:", dev, nome)
+    try:
+        pm = PM(dev)
+    except PermissionError:
+        scrivi("✘ Permesso negato su", dev, "- lancia la prova con sudo: sudo python3 ~/prova_catena.py")
+        return fine()
+
+    scrivi("\n1) Erg collegato in USB (frame normali)")
+    leggi_erg(pm)
+
+    scrivi("\n2) Lo stesso erg con frame indirizzati (0xFD = indirizzo predefinito)")
+    prova(pm, "versione (0x91)", [0x91], 0xFD)
+
+    scrivi("\n3) Altri erg della catena: indirizzi 0x01-0x10 (gli erg gia' numerati, per esempio da ErgRace)")
+    trovati = []
+    for a in range(0x01, 0x11):
+        r = pm.invia([0x91], a, attesa=0.35)
+        if r and "stato" in r:
+            trovati.append(a)
+            scrivi("  ✔ risponde l'indirizzo 0x%02X%s: %s" % (a, (" (da 0x%02X)" % r["sorgente"]) if "sorgente" in r else "", r["grezzo"]))
+    if not trovati:
+        scrivi("  nessun altro erg risponde agli indirizzi 1-16")
+
+    if scopri:
+        scrivi("\n4) Ricerca degli erg in catena (come fa ErgRace all'inizio)")
+        # numero di erg trovati: CSAFE_PM_GET_ERGSLAVEDISCOVERREQUESTSTATUS (0x9B), prima e dopo la richiesta di ricerca
+        for wrap in (0x7E, 0x7F):
+            prova(pm, "erg in catena (0x9B in 0x%02X)" % wrap, [wrap, 1, 0x9B])
+        for wrap in (0x76, 0x77):
+            # CSAFE_PM_SET_ERGSLAVEDISCOVERYREQUEST (0x0E), primo indirizzo da assegnare: 1
+            prova(pm, "cerca erg da 1 (0x0E in 0x%02X)" % wrap, [wrap, 3, 0x0E, 1, 1])
+        time.sleep(3)
+        for wrap in (0x7E, 0x7F):
+            prova(pm, "erg in catena (0x9B in 0x%02X)" % wrap, [wrap, 1, 0x9B])
+        # numeri degli erg: CSAFE_PM_GET_ERGNUMBERREQUEST (0x51) per i primi 4 numeri logici
+        for n in range(1, 5):
+            for wrap in (0x7E, 0x7F):
+                prova(pm, "erg numero %d (0x51 in 0x%02X)" % (n, wrap), [wrap, 4, 0x51, 2, n, n])
+        scrivi("\n5) Di nuovo gli indirizzi 0x01-0x10 dopo la ricerca")
+        for a in range(0x01, 0x11):
+            r = pm.invia([0x91], a, attesa=0.35)
+            if r and "stato" in r:
+                scrivi("  ✔ risponde l'indirizzo 0x%02X: %s" % (a, r["grezzo"]))
+                leggi_erg(pm, a)
+    return fine()
+
+
+def fine():
+    try:
+        # con sudo il file va nella cartella di chi ha lanciato la prova, non in quella di root
+        casa = os.path.expanduser("~" + os.environ.get("SUDO_USER", ""))
+        with open(os.path.join(casa, "prova_catena.log"), "w") as f:
+            f.write("\n".join(LOG) + "\n")
+        scrivi("\nRiepilogo salvato in", os.path.join(casa, "prova_catena.log"), "- copialo e mandalo.")
+    except OSError:
+        pass
+
+
+if __name__ == "__main__":
+    main()

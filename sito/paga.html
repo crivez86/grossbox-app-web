@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pagamento GrossBox</title>
+<style>
+  html,body{margin:0;height:100%;background:#0c0c0c;color:#f4f4f2;font-family:-apple-system,system-ui,sans-serif}
+  main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;box-sizing:border-box}
+  .sp{width:34px;height:34px;border:3px solid #333;border-top-color:#fd7205;border-radius:50%;animation:g 1s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+  p{color:#a3a3a0;max-width:320px;line-height:1.4;margin:0}
+  button{background:#fd7205;color:#111;border:0;border-radius:12px;padding:14px 22px;font-size:17px;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <div class="sp" id="sp"></div>
+  <h2 id="t" style="margin:0">Ti porto al pagamento sicuro Nexi…</h2>
+  <p id="m">Completa il pagamento qui, poi torna nell'app GrossBox: l'esito compare da solo.</p>
+  <button id="b" hidden>Continua</button>
+</main>
+<script>
+// Pagina ponte dell'app GrossBox per iPhone: il pagamento Nexi si apre in Safari, dove la verifica
+// 3D Secure della banca (spesso su un sito della banca) funziona sempre. I dati del pagamento arrivano
+// nell'indirizzo dopo il # (non passano dal server) e la pagina li invia a Nexi come farebbe l'app.
+(function () {
+  function errore(msg) {
+    document.getElementById("sp").hidden = true;
+    document.getElementById("t").textContent = "Pagamento non avviato";
+    document.getElementById("m").textContent = msg;
+  }
+  try {
+    var h = location.hash.replace(/^#d=/, "");
+    if (!h) return errore("Torna nell'app GrossBox e riprova.");
+    var b64 = h.replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    var json = decodeURIComponent(escape(atob(b64)));
+    var d = JSON.parse(json);
+    var u = new URL(d.a);
+    // solo verso le pagine di pagamento di Nexi
+    if (u.protocol !== "https:" || !/(^|\.)(nexi\.it|nexigroup\.com)$/i.test(u.hostname)) return errore("Indirizzo di pagamento non valido.");
+    var f = document.createElement("form");
+    f.method = "POST"; f.action = d.a; f.style.display = "none";
+    Object.keys(d.c || {}).forEach(function (k) { var i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = d.c[k]; f.appendChild(i); });
+    document.body.appendChild(f);
+    // segno per index.html: al ritorno da Nexi, qui in Safari, dirà di tornare nell'app
+    try { localStorage.setItem("gbPagaDaApp", JSON.stringify({ codTrans: String((d.c || {}).codTrans || ""), t: Date.now() })); } catch (e) {}
+    // si toglie il # dall'indirizzo: tornando indietro non riparte un secondo pagamento
+    history.replaceState(null, "", location.pathname);
+    var btn = document.getElementById("b");
+    btn.onclick = function () { f.submit(); };
+    setTimeout(function () { btn.hidden = false; }, 4000);
+    f.submit();
+  } catch (e) {
+    errore("Torna nell'app GrossBox e riprova.");
+  }
+})();
+</script>
+</body>
+</html>

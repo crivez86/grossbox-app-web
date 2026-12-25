@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scarica l'app GrossBox</title>
+<meta name="theme-color" content="#000000">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0b; color: #f2f2f2; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(420px, 100%); padding: 32px 22px; text-align: center; }
+  img { width: 220px; max-width: 70%; height: auto; }
+  h1 { font-size: 24px; margin: 18px 0 6px; }
+  p { color: #b5b5b5; margin: 0 0 22px; line-height: 1.45; }
+  a.btn { display: block; padding: 15px 18px; margin: 10px 0; border-radius: 12px; font-weight: 700; font-size: 17px; text-decoration: none; color: #fff; background: #1d1d1d; border: 1px solid #333; }
+  a.btn.pri { background: #ff7a00; border-color: #ff7a00; color: #111; }
+  small { display: block; margin-top: 18px; color: #8a8a8a; }
+</style>
+</head>
+<body>
+<main>
+  <img src="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=logo" alt="GrossBox">
+  <h1>Scarica l'app GrossBox</h1>
+  <p id="msg">Prenota le classi, gestisci l'abbonamento e acquista dal distributore.</p>
+  <a class="btn" id="ios" href="https://apps.apple.com/it/app/id6839107822">Scarica per iPhone (App Store)</a>
+  <a class="btn" id="android" href="https://play.google.com/store/apps/details?id=com.asdgrossbox.app">Scarica per Android (Google Play)</a>
+  <a class="btn" href="https://www.grossbox.app/">Usa l'app dal browser</a>
+  <small>ASD GrossBox · Rubano (PD)</small>
+</main>
+<script>
+  // dal QR: sul telefono si apre direttamente lo store giusto
+  (function () {
+    var ua = navigator.userAgent || "";
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    var android = /Android/i.test(ua);
+    var dest = ios ? document.getElementById("ios") : android ? document.getElementById("android") : null;
+    if (!dest) return;
+    dest.className = "btn pri";
+    document.getElementById("msg").textContent = "Ti porto allo store…";
+    setTimeout(function () { location.replace(dest.href); }, 400);
+  })();
+</script>
+</body>
+</html>

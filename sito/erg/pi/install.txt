@@ -1,0 +1,67 @@
+#!/bin/bash
+# GrossErg - installazione sul Raspberry Pi DEDICATO agli erg (Raspberry Pi OS Bookworm).
+# NON usarlo sul Raspberry della porta.
+#
+#   bash install.sh            servizio GrossErg (parte da solo all'accensione, porta 8080)
+#   bash install.sh --kiosk    in più: il Raspberry collegato in HDMI alla TV apre la WOD TV a schermo intero
+set -e
+DIR="$HOME/grosserg"
+SRC="$(cd "$(dirname "$0")" && pwd)"
+KIOSK=0; [ "$1" = "--kiosk" ] && KIOSK=1
+
+echo "== GrossErg: installo in $DIR"
+mkdir -p "$DIR"
+for f in grosserg_ble.py grosserg.html grosserg_barche.html grosserg_impostazioni.html logo.png; do
+  if [ -f "$SRC/$f" ]; then [ "$SRC" != "$DIR" ] && cp "$SRC/$f" "$DIR/"; else echo "Manca $f accanto a install.sh"; exit 1; fi
+done
+
+echo "== Bluetooth e libreria bleak (serve la password di sudo)"
+sudo apt-get update -qq
+sudo apt-get install -y -qq bluez python3-pip >/dev/null
+sudo apt-get install -y -qq python3-bleak >/dev/null 2>&1 || pip3 install --break-system-packages bleak
+python3 -c "import bleak" || { echo "bleak non installata"; exit 1; }
+sudo systemctl enable --now bluetooth
+sudo rfkill unblock bluetooth || true
+
+echo "== Servizio grosserg"
+sudo tee /etc/systemd/system/grosserg.service >/dev/null <<UNIT
+[Unit]
+Description=GrossErg - erg Concept2 per la WOD TV e l'app GrossBox
+After=network-online.target bluetooth.target
+Wants=network-online.target bluetooth.target
+
+[Service]
+User=$USER
+WorkingDirectory=$DIR
+ExecStart=/usr/bin/python3 $DIR/grosserg_ble.py --port 8080
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable grosserg
+sudo systemctl restart grosserg
+
+if [ $KIOSK = 1 ]; then
+  echo "== WOD TV a schermo intero all'avvio del desktop"
+  B=$(command -v chromium-browser || command -v chromium || echo chromium-browser)
+  CMD="$B --kiosk --noerrdialogs --disable-infobars --check-for-update-interval=31536000 --autoplay-policy=no-user-gesture-required http://localhost:8080"
+  mkdir -p "$HOME/.config/labwc"                 # Bookworm recente (labwc)
+  grep -q "localhost:8080" "$HOME/.config/labwc/autostart" 2>/dev/null || echo "sleep 8 && $CMD &" >> "$HOME/.config/labwc/autostart"
+  if [ -f "$HOME/.config/wayfire.ini" ]; then    # Bookworm con wayfire
+    grep -q "^\[autostart\]" "$HOME/.config/wayfire.ini" || printf "\n[autostart]\n" >> "$HOME/.config/wayfire.ini"
+    grep -q "localhost:8080" "$HOME/.config/wayfire.ini" || sed -i "/^\[autostart\]/a grosserg = sleep 8 \&\& $CMD" "$HOME/.config/wayfire.ini"
+  fi
+  sudo raspi-config nonint do_blanking 1 2>/dev/null || true   # niente schermo nero
+fi
+
+IP=$(hostname -I | awk '{print $1}')
+echo
+echo "Fatto. GrossErg gira come servizio (log:  journalctl -u grosserg -f)"
+echo "  WOD TV:        http://$IP:8080          vista erg: http://$IP:8080/erg"
+echo "  Impostazioni:  http://$IP:8080/impostazioni"
+echo "Abbinamento all'app: il codice compare sulla TV, nelle impostazioni e nel log."
+echo "Nell'app: GrossCompetition -> apri la gara -> scheda Rower -> scrivi il codice."

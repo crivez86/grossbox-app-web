@@ -1,0 +1,1269 @@
+#!/usr/bin/env python3
+"""GrossBox – posti condivisi tra App Palestre e GrossBox App.
+
+Gira sul Raspberry Pi della palestra, accanto al collegamento della porta.
+Apre il pannello di App Palestre in un browser senza schermo, come farebbe una persona:
+entra, va in Calendari > Palinsesto e scorre tra questa settimana e la prossima.
+Dei dati che il pannello stesso carica tiene solo i numeri di ogni lezione
+(giorno, ora, corso, posti, prenotati, in coda) e li manda all'app ogni pochi minuti.
+Per il palinsesto dell'app manda anche nome e iniziale del cognome di chi è prenotato su App Palestre
+(come l'app mostra i suoi iscritti); per i badge annuali, delle lezioni di oggi e dei giorni passati,
+solo un'impronta (hash) del nome. Dalla pagina Fatture/Ricevute (ogni poche ore) manda chi ha un piano a rate
+con rate scadute e non pagate: nome, cognome, codice fiscale, abbonamento, scadenza e importo di quelle rate,
+perché l'app avvisi il socio di pagarle su App Palestre. Nessun altro dato dei clienti lascia il Raspberry.
+
+Installazione (sul Raspberry):
+  curl -fsSL https://www.grossbox.app/ap/installa.txt | bash
+
+Comandi (dalla cartella ~/grossbox-ap):
+  venv/bin/python apppalestre.py configura   email e password del pannello App Palestre
+  venv/bin/python apppalestre.py prova       un giro: mostra cosa legge (con --invia lo manda anche all'app)
+  venv/bin/python apppalestre.py avvia       giri continui (lo usa il servizio)
+  venv/bin/python apppalestre.py installa    avvio automatico all'accensione
+  venv/bin/python apppalestre.py scrittura si|no   fase 2: scrive davvero su App Palestre (si) o solo nel registro (no)
+
+La chiave per parlare con l'app è quella della porta (~/grossbox-porta/config.json).
+"""
+import faulthandler
+import getpass
+import http.client
+import json
+import os
+import re
+import shutil
+import subprocess
+import signal
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timedelta
+
+CARTELLA = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(CARTELLA, "config.json")
+PROFILO = os.path.join(CARTELLA, "profilo-browser")   # il pannello resta "loggato" qui
+ERRORE_PNG = os.path.join(CARTELLA, "ultimo-errore.png")
+CONFIG_PORTA = os.path.expanduser("~/grossbox-porta/config.json")
+API = "https://www.asdgrossbox.com/_functions/gbapp"
+PANNELLO = "https://app.shaggyowl.com/accesso-titolare/index.html"
+OGNI_SEC = 10 * 60         # un giro ogni 10 minuti
+PAUSA_DALLE = (22, 30)     # di notte il robot si ferma…
+PAUSA_FINO = (5, 35)       # …e riparte alle 5:35 (l'app intanto usa l'ultima lettura)
+RICARICA_SEC = 3 * 3600    # ricarica il pannello ogni 3 ore
+REGISTRO = os.path.join(CARTELLA, "scritte.json")   # prenotazioni che il robot ha scritto su App Palestre
+MAX_SCRITTURE = 8          # scritture al massimo per giro (le altre al giro dopo)
+RATE_OGNI_SEC = 2 * 3600   # le rate scadute si rileggono (da Fatture/Ricevute) quando si riapre il pannello, al massimo ogni 2 ore
+RATE_PENDENTI_SEC = 20 * 60   # se qualcuno ha una rata scaduta, il pannello si riapre ogni 20 minuti per vedere subito il pagamento
+RIPARTE_DA_SOLO = True     # quando il collegamento della porta aggiorna questo file, il robot riparte da solo tra un giro e l'altro
+QUESTO_FILE = os.path.abspath(__file__)
+
+
+def firma_file():
+    """Data e dimensione di questo programma: se cambiano, è arrivata una versione nuova."""
+    try:
+        st = os.stat(QUESTO_FILE)
+        return (st.st_mtime, st.st_size)
+    except OSError:
+        return None
+
+
+def log(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+def leggi(percorso, predefinito):
+    try:
+        with open(percorso, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return predefinito
+
+
+def scrivi(percorso, dati):
+    tmp = percorso + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dati, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())   # se manca la corrente subito dopo, il file resta intero (vecchio o nuovo)
+    os.chmod(tmp, 0o600)   # dentro c'è la password del pannello: solo l'utente del Raspberry può leggerlo
+    os.replace(tmp, percorso)
+
+
+# ── GrossBox App ──
+def chiave_app():
+    c = leggi(CONFIG_PORTA, {}).get("chiave", "")
+    if not c:
+        raise RuntimeError("manca la chiave dell'app: prima collega la porta (python3 ~/grossbox-porta/porta.py configura)")
+    return c
+
+
+class ErroreRete(RuntimeError):
+    """L'app non si raggiunge (internet della palestra giù): si aspetta e si riprova, senza chiudere il browser."""
+
+
+def chiama_app(dati, attesa=30):
+    corpo = json.dumps(dati).encode("utf-8")
+    req = urllib.request.Request(API, data=corpo, method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=attesa) as r:
+            d = json.loads(r.read().decode("utf-8"))
+    except urllib.error.URLError as e:
+        raise ErroreRete("app non raggiungibile (%s)" % getattr(e, "reason", e))
+    except (OSError, http.client.HTTPException) as e:   # tempo scaduto, connessione chiusa a metà…
+        raise ErroreRete("app non raggiungibile (%s)" % (e.__class__.__name__ + (" " + str(e) if str(e) else "")))
+    except ValueError:
+        raise RuntimeError("l'app ha dato una risposta non valida")
+    if not d.get("ok"):
+        raise RuntimeError("l'app risponde: %s" % d.get("errore", "errore sconosciuto"))
+    return d
+
+
+# ── dati del pannello: solo numeri (i nomi restano sul Raspberry) ──
+def attive(lista):
+    """Prenotazioni non cancellate (su App Palestre eliminato "2" = cancellata)."""
+    return [x for x in (lista or []) if str(x.get("eliminato", "1")) != "2"]
+
+
+def chiave_nome(nome, cognome=""):
+    """Nome e cognome senza accenti, maiuscole e ordine: 'Rossi Mario' = 'mario rossi'."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", "%s %s" % (nome or "", cognome or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(sorted(re.findall(r"[a-z0-9]+", t)))
+
+
+def nome_breve(nome, cognome=""):
+    """Come l'app mostra gli iscritti: nome e iniziale del cognome (es. "Mario R.")."""
+    n = " ".join(str(nome or "").split())
+    c = " ".join(str(cognome or "").split())
+    if "prova" in ("%s %s" % (n, c)).lower():
+        return "Prova"
+    if n.isupper() or n.islower():
+        n = n.title()
+    return ("%s %s." % (n, c[0].upper()) if c else n).strip()[:40]
+
+
+def impronta(chiave):
+    """Impronta del nome (la stessa che calcola il server): il nome non lascia il Raspberry."""
+    import hashlib
+    return hashlib.sha256(("gbapp|" + chiave).encode("utf-8")).hexdigest()[:24]
+
+
+ULTIME_PRESENZE = [""]
+
+
+def invia_presenze(lezioni):
+    """Per i badge: chi era prenotato su App Palestre alle lezioni di oggi e degli ultimi 6 giorni (solo impronte)."""
+    oggi = date.today()
+    dal = (oggi - timedelta(days=6)).isoformat()
+    righe = [{"d": l["d"], "o": l["o"], "c": l["c"], "h": [impronta(k) for k in l.get("_chi") or [] if k]}
+             for l in lezioni if dal <= l["d"] <= oggi.isoformat() and l.get("_chi")]
+    firma = json.dumps(righe, sort_keys=True)
+    if not righe or firma == ULTIME_PRESENZE[0]:
+        return
+    r = chiama_app({"azione": "apPresenze", "chiave": chiave_app(), "lezioni": righe}, attesa=180)   # il server abbina e conta: può volerci più di un minuto
+    ULTIME_PRESENZE[0] = firma
+    log("Presenze App Palestre per i badge: %d lezioni, %s soci abbinati" % (len(righe), r.get("abbinati")))
+
+
+def numero(v):
+    try:
+        return max(0, int(float(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def estrai_lezioni(risposta, giorni=None):
+    """Dalla risposta 'gestione_prenotazioni' del pannello: una riga per lezione, senza nomi dei clienti.
+    In 'giorni' (se dato) aggiunge i giorni mostrati, anche quelli senza lezioni."""
+    out = []
+    for pal in ((risposta or {}).get("parametri") or {}).get("lista_risultati") or []:
+        for g in pal.get("giorni") or []:
+            m = re.match(r"^(\d{2})-(\d{2})-(\d{4})$", str(g.get("data_giorno", "")))
+            if not m:
+                continue
+            giorno = "%s-%s-%s" % (m.group(3), m.group(2), m.group(1))
+            if giorni is not None:
+                giorni.add(giorno)
+            for o in g.get("orari_giorno") or []:
+                ora = str(o.get("orario_inizio", ""))[:5]
+                if not re.match(r"^\d{2}:\d{2}$", ora):
+                    continue
+                out.append({
+                    "d": giorno, "o": ora,
+                    "c": str(o.get("nome_corso", ""))[:60],
+                    "p": numero(o.get("posti")),
+                    "n": numero(o.get("numero_posti_occupati")),
+                    "q": numero(o.get("numero_utenti_coda")),
+                    "id": str(o.get("id_orario_palinsesto", ""))[:20],
+                    # chi è prenotato: serve solo qui sul Raspberry per non contare due volte chi è in tutte e due le app
+                    "_chi": [chiave_nome(x.get("nome"), x.get("cognome")) for x in attive(o.get("lista_prenotati"))],
+                    "_ids": [str(x.get("id_prenotazione")) for x in attive(o.get("lista_prenotati"))],
+                    # nome da mostrare nel palinsesto dell'app, accanto alla chiave per togliere chi è già iscritto dall'app
+                    "_nomi": [(chiave_nome(x.get("nome"), x.get("cognome")), nome_breve(x.get("nome"), x.get("cognome")))
+                              for x in attive(o.get("lista_prenotati"))],
+                })
+    return out
+
+
+# ── il pannello (Flutter) guidato come una persona ──
+class Pannello:
+    def __init__(self, pw, cfg):
+        self.cfg = cfg
+        argomenti = ["--disable-dev-shm-usage", "--no-first-run", "--lang=it-IT"]
+        opz = dict(headless=True, viewport={"width": 1366, "height": 860}, locale="it-IT",
+                   timezone_id="Europe/Rome", args=argomenti)
+        try:
+            self.ctx = pw.chromium.launch_persistent_context(PROFILO, **opz)
+        except Exception:
+            eseguibile = shutil.which("chromium") or shutil.which("chromium-browser")
+            if not eseguibile:
+                raise
+            self.ctx = pw.chromium.launch_persistent_context(PROFILO, executable_path=eseguibile, **opz)
+        self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        self.page.set_default_timeout(30000)
+        self.settimane = {}      # data_giorno chiesto -> (quando, lezioni, giorni mostrati)
+        self.diagnosi = []       # cosa è arrivato (senza nomi): per capire i problemi
+        self.aperto_il = 0
+        self.rate = None         # rate scadute lette e non ancora mandate all'app
+        self.rate_lette = 0
+        self.rate_pendenti = 0   # quanti clienti avevano rate scadute all'ultima lettura
+
+    def chiudi(self):
+        try:
+            self.ctx.close()
+        except Exception:
+            pass
+
+    def _risposta(self, r):
+        """Tiene i numeri della risposta che il pannello ha appena caricato da solo."""
+        giorni = set()
+        m = re.search(r"giorno=(\d{2}-\d{2}-\d{4})", r.url)
+        info = "%s giorno=%s http=%s" % (r.url.split("?")[0].rsplit("/", 1)[-1], m.group(1) if m else "?", r.status)
+        try:
+            dati = r.json()
+        except Exception as e:
+            self.diagnosi.append("%s | risposta non leggibile: %s" % (info, str(e)[:100]))
+            return
+        lezioni = estrai_lezioni(dati, giorni)
+        chiavi = ",".join(list(dati.keys())[:6]) if isinstance(dati, dict) else type(dati).__name__
+        self.diagnosi.append("%s | status=%s msg=%s | chiavi=%s | giorni=%s | lezioni=%d" % (
+            info, dati.get("status") if isinstance(dati, dict) else "?",
+            str(dati.get("messaggio", ""))[:40] if isinstance(dati, dict) else "",
+            chiavi, ("%s..%s" % (min(giorni), max(giorni))) if giorni else "nessuno", len(lezioni)))
+        self.settimane[m.group(1) if m else r.url] = (time.time(), lezioni, giorni)
+        if giorni:
+            self.giorni_mostrati = {(date.fromisoformat(min(giorni)) + timedelta(days=i)).isoformat() for i in range(7)}
+
+    def _semantica(self):
+        """Il pannello è disegnato su un canvas: attiva la versione accessibile (pulsanti con il loro testo)."""
+        p = self.page
+        p.wait_for_selector("flt-semantics-placeholder, flt-semantics", state="attached", timeout=60000)
+        if p.locator("flt-semantics").count() < 5:
+            p.evaluate("() => { const x = document.querySelector('flt-semantics-placeholder'); if (x) x.click(); }")
+            p.wait_for_timeout(1500)
+
+    def _pulsante(self, testo, ruolo="button"):
+        return self.page.locator('flt-semantics[role="%s"]' % ruolo).filter(has_text=re.compile(r"^\s*%s\s*$" % re.escape(testo)))
+
+    def _clicca(self, loc):
+        loc = loc.first
+        loc.wait_for(state="attached", timeout=20000)
+        try:
+            # attiva il pulsante con quel nome (come un lettore di schermo): non dipende da dove cade il mouse
+            loc.evaluate("e => e.click()")
+        except Exception:
+            loc.click(timeout=8000)
+
+    def _entrato(self):
+        return self._pulsante("Calendari").count() > 0
+
+    def _accedi(self):
+        """Schermata di accesso: email e password dal file di configurazione (scritte dall'utente con 'configura').
+        Come una persona: clic sul campo, scrive carattere per carattere, poi clic su "Accedi"."""
+        p = self.page
+        if not self.cfg.get("email") or not self.cfg.get("password"):
+            raise RuntimeError("mancano email e password del pannello: esegui 'apppalestre.py configura'")
+        log("Accesso al pannello di App Palestre…")
+        accedi = self._pulsante("Accedi")
+        for _ in range(30):
+            if accedi.count() or self._entrato():
+                break
+            p.wait_for_timeout(1000)
+            self._semantica()
+        if self._entrato():
+            return
+        if not accedi.count():
+            raise RuntimeError("schermata di accesso non riconosciuta (manca il pulsante Accedi)")
+        b = accedi.first.bounding_box()
+        x, y_btn = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+        def centro(loc, y_riserva):
+            try:
+                if loc.count():
+                    r = loc.first.bounding_box()
+                    if r and r["width"] > 20:
+                        return r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
+            except Exception:
+                pass
+            return x, y_riserva   # campi sopra il pulsante: password ~115 px, email ~172 px
+
+        def scrivi_campo(punto, testo):
+            p.mouse.click(*punto)
+            p.wait_for_timeout(500)
+            p.keyboard.press("Control+A")
+            p.keyboard.press("Backspace")
+            p.keyboard.type(testo, delay=40)
+            p.wait_for_timeout(300)
+
+        scrivi_campo(centro(p.locator("input:not([type=hidden]):not([type=password])"), y_btn - 172), self.cfg["email"])
+        scrivi_campo(centro(p.locator("input[type=password]"), y_btn - 115), self.cfg["password"])
+        self._clicca(accedi)
+        for _ in range(40):
+            p.wait_for_timeout(1000)
+            self._semantica()
+            if self._entrato():
+                log("Accesso riuscito")
+                return
+        raise RuntimeError("accesso al pannello non riuscito (email o password?)")
+
+    def apri(self):
+        p = self.page
+        self.settimane.clear()
+        # rate scadute: la Home carica le fatture dell'anno in corso solo all'avvio del pannello (poi solo le modifiche),
+        # quindi si ascoltano le risposte da subito
+        leggere_rate = time.time() - self.rate_lette > (RATE_PENDENTI_SEC if self.rate_pendenti else RATE_OGNI_SEC)
+        arrivate = []
+        def su_fatture(r):
+            if "/getFatture?" in r.url and "id_cliente=" not in r.url and re.search(r"[?&]anno=\d{4}", r.url):
+                arrivate.append(r)
+        if leggere_rate:
+            p.on("response", su_fatture)
+        try:
+            p.goto(PANNELLO, wait_until="domcontentloaded", timeout=90000)
+            p.wait_for_timeout(5000)
+            self._semantica()
+            for _ in range(20):
+                if self._entrato():
+                    break
+                p.wait_for_timeout(1000)
+                self._semantica()
+            if not self._entrato():
+                self._accedi()
+            if leggere_rate:
+                self.rate_lette = time.time()   # anche se non riesce: si riprova alla prossima apertura del pannello
+                try:
+                    self.rate = self._leggi_rate(arrivate)
+                    self.rate_pendenti = len((self.rate or {}).get("voci") or [])
+                except Exception as e:
+                    log("Rate di App Palestre non lette: %s" % e)
+        finally:
+            if leggere_rate:
+                p.remove_listener("response", su_fatture)
+        with p.expect_response(lambda r: "/gestione_prenotazioni?" in r.url, timeout=45000) as info:
+            self._clicca(self._pulsante("Calendari"))
+        self._risposta(info.value)
+        p.wait_for_timeout(1500)
+        self._semantica()
+        tab = p.locator('flt-semantics[role="tab"][aria-label="Palinsesto"]')
+        if tab.count() and tab.first.get_attribute("aria-selected") != "true":
+            with p.expect_response(lambda r: "/gestione_prenotazioni?" in r.url, timeout=45000) as info:
+                self._clicca(tab)
+            self._risposta(info.value)
+        self.aperto_il = time.time()
+
+    def _leggi_rate(self, arrivate):
+        """Fatture dell'anno in corso (dalla Home, all'avvio) e dell'anno prima (le carica Fatture/Ricevute).
+        Solo lettura: se ne tengono le rate scadute e non pagate (vedi estrai_rate)."""
+        p = self.page
+        anno = date.today().year
+        try:
+            self._semantica()
+            self._clicca(p.locator('flt-semantics[role="button"]').filter(has_text=re.compile(r"^\s*Fatture/Ricevute\s*$")))
+            for _ in range(20):
+                p.wait_for_timeout(1000)
+                if any(("anno=%d" % (anno - 1)) in r.url for r in arrivate):
+                    break
+            p.wait_for_timeout(2000)
+        except Exception as e:
+            log("Fatture/Ricevute non aperta (%s): uso solo le fatture di quest'anno" % str(e)[:120])
+        viste = unisci_fatture(arrivate)
+        if not isinstance(viste.get(str(anno)), list):
+            raise RuntimeError("fatture di quest'anno non arrivate (%d risposte: %s)" % (
+                len(arrivate), ", ".join(re.search(r"anno=\d{4}", r.url).group(0) + ("+" if "data_aggiornamento=" in r.url else "") for r in arrivate)[:200]))
+        return estrai_rate({a: {"parametri": {"lista_fatture": v}} for a, v in viste.items() if isinstance(v, list)})
+
+    def _settimana(self, testo):
+        with self.page.expect_response(lambda r: "/gestione_prenotazioni?" in r.url, timeout=45000) as info:
+            self._clicca(self._pulsante(testo))
+        self._risposta(info.value)
+        self.page.wait_for_timeout(800)
+
+    def leggi(self):
+        """Prossima settimana e poi di nuovo questa: due letture fresche."""
+        inizio = time.time()
+        self._semantica()
+        self._settimana("Settimana successiva")
+        self._settimana("Settimana precedente")
+        fresche = [(l, g) for (t, l, g) in self.settimane.values() if t >= inizio]
+        lezioni, coperti = {}, set()
+        for gruppo, giorni in fresche:
+            coperti |= giorni
+            for l in gruppo:
+                lezioni[(l["d"], l["o"], l["id"])] = l
+        lezioni = sorted(lezioni.values(), key=lambda l: (l["d"], l["o"]))
+        oggi = date.today()
+        # servono oggi e i 3 giorni dopo (le prenotazioni su App Palestre aprono 3 giorni prima)
+        mancano = [d for d in ((oggi + timedelta(days=i)).isoformat() for i in range(4)) if d not in coperti]
+        if mancano:
+            raise RuntimeError("il pannello non mostra le settimane giuste (manca %s)" % mancano[0])
+        return lezioni
+
+
+# ── Fase 2: scrittura su App Palestre, come farebbe una persona dal pannello ──
+# (attiva solo con "scrittura": true nel config.json)
+# Una sola domanda al pannello per volta (sul Raspberry ogni domanda costa decimi di secondo)
+JS_ELENCO = """(sel) => [...document.querySelectorAll(sel)].map((n, i) => {
+  const r = n.getBoundingClientRect();
+  return {i, t: ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim(), x: r.x, y: r.y, width: r.width, height: r.height};
+})"""
+JS_PREMI = """([sel, i, atteso]) => {
+  const n = document.querySelectorAll(sel)[i];
+  if (!n) return false;
+  const t = ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim();
+  if (atteso !== null && t !== atteso) return false;
+  n.click();
+  return true;
+}"""
+
+
+class Nodo:
+    def __init__(self, sel, i, t):
+        self.sel, self.i, self.t = sel, i, t
+
+
+def _testi(self, selettore):
+    """[(nodo, testo, riquadro)] dei nodi accessibili del pannello, in una sola lettura."""
+    return [(Nodo(selettore, d["i"], d["t"]), d["t"], d) for d in self.page.evaluate(JS_ELENCO, selettore)]
+
+
+def _aspetta(self, prova, secondi=10):
+    """Riprova ogni mezzo secondo finché prova() restituisce qualcosa (il pannello sul Raspberry è lento)."""
+    fine = time.time() + secondi
+    while True:
+        r = prova()
+        if r or time.time() > fine:
+            return r
+        self.page.wait_for_timeout(500)
+
+
+def _premi(self, e):
+    """Preme il nodo solo se è ancora lo stesso (stesso testo) di quando è stato letto."""
+    if not self.page.evaluate(JS_PREMI, [e.sel, e.i, e.t]):
+        raise RuntimeError("il pannello è cambiato mentre lavoravo (%s): riprovo al prossimo giro" % ("pulsante senza nome" if not e.t else "risultato della ricerca" if "\n" in e.t else e.t[:30]))
+
+
+def _dialogo(self):
+    return self.page.evaluate("""() => {
+      for (const n of document.querySelectorAll('flt-semantics')) {
+        const t = ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim();
+        if (t.includes('Data:') && t.includes('Orario:') && t.includes('Chiudi') && t.length < 400) return t;
+      }
+      return '';
+    }""")
+
+
+def _chiudi_dialogo(self):
+    """Chiude la finestra della lezione e, prima, un'eventuale richiesta di conferma rimasta aperta (con "Annulla"/"No":
+    non conferma mai niente)."""
+    for _ in range(3):
+        bottoni = {t: e for e, t, b in self._testi('flt-semantics[role="button"]')}
+        aperta = self._dialogo()
+        chiudi = next((bottoni[t] for t in ("Annulla", "No", "Chiudi") if t in bottoni), None)
+        if not aperta and not ("Annulla" in bottoni or "No" in bottoni):
+            return
+        if chiudi is not None:
+            try:
+                self._premi(chiudi)
+            except RuntimeError:
+                pass
+        else:
+            self.page.keyboard.press("Escape")
+        self._aspetta(lambda: not self._dialogo(), 8)
+        self.page.wait_for_timeout(800)
+
+
+JS_BOTTONI = """() => [...document.querySelectorAll('flt-semantics[role="button"]')].map(n => {
+  const r = n.getBoundingClientRect();
+  return [((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim(), Math.round(r.x), Math.round(r.y)];
+}).filter(x => x[0].length && x[0].length <= 30)"""
+JS_PREMI_IN = """([t, x, y]) => {
+  const n = [...document.querySelectorAll('flt-semantics[role="button"]')].find(n => {
+    const r = n.getBoundingClientRect();
+    return ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim() === t && Math.round(r.x) === x && Math.round(r.y) === y;
+  });
+  if (!n) return false;
+  n.click();
+  return true;
+}"""
+CONFERME = re.compile(r"^(Conferma|Confermo|Sì|Si|SI|SÌ|OK|Ok|Elimina|Procedi|Continua|Cancella)$")
+
+
+def _mostra_settimana(self, giorno):
+    """Porta il palinsesto sulla settimana del giorno indicato (questa o la prossima)."""
+    lun = (date.fromisoformat(giorno) - timedelta(days=date.fromisoformat(giorno).weekday())).isoformat()
+    for _ in range(3):
+        mostrati = getattr(self, "giorni_mostrati", set())
+        if lun in mostrati:
+            return
+        avanti = not mostrati or lun > max(mostrati)
+        with self.page.expect_response(lambda r: "/gestione_prenotazioni?" in r.url, timeout=45000) as info:
+            self._clicca(self._pulsante("Settimana successiva" if avanti else "Settimana precedente"))
+        self._risposta(info.value)
+        self.page.wait_for_timeout(1000)
+    raise RuntimeError("non riesco a mostrare la settimana del %s" % giorno)
+
+
+def _apri_lezione(self, l):
+    """Apre la finestra "Gestione Prenotazioni" della lezione (pulsante + della sua scheda) e controlla che sia quella giusta."""
+    self._chiudi_dialogo()
+    self._mostra_settimana(l["d"])
+    self._semantica()
+    # dopo un cambio di settimana o una lettura il pannello ricostruisce le schede per qualche secondo: se il pulsante +
+    # cambia sotto le mani (premuto niente) si aspetta che le schede siano ferme e si riprova
+    for tentativo in range(3):
+        self._schede_ferme()
+        try:
+            return self._apri_lezione_una(l)
+        except RuntimeError as e:
+            if "cambiato mentre lavoravo" not in str(e) or tentativo == 2:
+                raise
+            self.page.wait_for_timeout(1500)
+
+
+def _schede_ferme(self, secondi=10):
+    """Aspetta che le schede del palinsesto restino uguali per quasi un secondo (al massimo 'secondi')."""
+    fine = time.time() + secondi
+    prima = self.page.evaluate(JS_ELENCO, "flt-semantics[flt-tappable]")
+    while time.time() < fine:
+        self.page.wait_for_timeout(800)
+        ora = self.page.evaluate(JS_ELENCO, "flt-semantics[flt-tappable]")
+        if ora == prima:
+            return
+        prima = ora
+
+
+def _apri_lezione_una(self, l):
+    schede = [(e, t, b) for e, t, b in self._testi("flt-semantics[flt-tappable]") if "Posti disponibili" in t and b]
+    colonne = sorted({round(b["x"]) for e, t, b in schede})
+    if len(colonne) != 7:
+        raise RuntimeError("palinsesto non riconosciuto (%d colonne)" % len(colonne))
+    x = colonne[date.fromisoformat(l["d"]).weekday()]
+    def giusta(t):
+        righe = [r.strip() for r in t.split("\n")]
+        return any(r.startswith("%s - " % l["o"]) for r in righe) and l["c"].strip() in righe
+    mie = [(e, t, b) for e, t, b in schede if round(b["x"]) == x and giusta(t)]
+    if len(mie) != 1:
+        raise RuntimeError("lezione %s %s %s non trovata nel palinsesto" % (l["d"], l["o"], l["c"]))
+    sb = mie[0][2]
+    piu = [e for e, t, b in self._testi('flt-semantics[role="button"][flt-tappable]')
+           if b and not t and b["x"] - sb["x"] > 150 and b["x"] < sb["x"] + sb["width"] and sb["y"] <= b["y"] < sb["y"] + sb["height"]]
+    if len(piu) != 1:
+        raise RuntimeError("pulsante + della lezione non trovato")
+    self._premi(piu[0])
+    d = self._aspetta(self._dialogo, 15)
+    gg = "-".join(reversed(l["d"].split("-")))
+    if gg not in d or l["o"] not in d:
+        self._chiudi_dialogo()
+        raise RuntimeError("si è aperta la lezione sbagliata")
+
+
+def _aggiungi(self, l, persona):
+    """Prenota su App Palestre: il socio importato per nome, gli altri come "Utente in Prova". Restituisce la voce per il registro."""
+    p = self.page
+    self._apri_lezione(l)
+    try:
+        # si cerca per nome chiunque abbia un account nell'app (anche chi si è registrato prima dell'importazione)
+        cerca = not persona.get("prova") and bool(persona.get("cognome") or persona.get("nome"))
+        scelto = None
+        if cerca:
+            pannello = [b for e, t, b in self._testi('flt-semantics[role="tabpanel"]') if b and "Cerca ed aggiungi" in t]
+            if pannello:
+                b = pannello[0]
+                p.mouse.click(b["x"] + 110, b["y"] + 20)
+                p.wait_for_timeout(500)
+                p.keyboard.press("Control+A")
+                p.keyboard.press("Backspace")
+                p.keyboard.type(persona.get("cognome") or persona.get("nome") or "", delay=40)
+                voluto = chiave_nome(persona.get("nome"), persona.get("cognome"))
+                trovati = self._aspetta(lambda: [e for e, t, b in self._testi('flt-semantics[role="button"][flt-tappable]')
+                                                 if "\n" in t and chiave_nome(t.split("\n")[0]) == voluto], 8)
+                if len(trovati) == 1:
+                    self._premi(trovati[0])
+                    scelto = "cliente"
+        if not scelto:
+            prova = [e for e, t, b in self._testi('flt-semantics[role="button"]') if t == "Aggiungi prova"]
+            if not prova:
+                raise RuntimeError("pulsante Aggiungi prova non trovato")
+            self._premi(prova[0])
+            scelto = "prova"
+        # la riga selezionata ha il cestino "Elimina" (per l'Utente in Prova il testo è "Elimina - Utente in Prova")
+        if not self._aspetta(lambda: [1 for e, t, b in self._testi('flt-semantics[role="button"]') if t.split("\n")[0].strip() == "Elimina"], 10):
+            raise RuntimeError("la persona non risulta selezionata")
+        prima = set(l.get("_ids") or [])
+        # dopo la scelta della persona la finestra si ridisegna per un attimo: se "Salva" cambia sotto le mani
+        # (non premuto) si aspetta e lo si cerca di nuovo
+        info = None
+        for tentativo in range(4):
+            p.wait_for_timeout(800 if tentativo == 0 else 1500)
+            salva = [e for e, t, b in self._testi('flt-semantics[role="button"]') if t == "Salva"]
+            if len(salva) != 1:
+                if tentativo == 3:
+                    raise RuntimeError("pulsante Salva non trovato")
+                continue
+            try:
+                with p.expect_response(lambda r: "/prenota_clienti" in r.url, timeout=45000) as info:
+                    self._premi(salva[0])
+                break
+            except RuntimeError as e:
+                if "cambiato mentre lavoravo" not in str(e) or tentativo == 3:
+                    raise
+                info = None
+        if info is None:
+            raise RuntimeError("pulsante Salva non trovato")
+        dati = info.value.json()
+        if str(dati.get("status")) != "2":
+            raise RuntimeError("App Palestre risponde: %s" % dati.get("messaggio"))
+        orario = (dati.get("parametri") or {}).get("orario") or {}
+        nuove = [x for x in attive(orario.get("lista_prenotati")) if str(x.get("id_prenotazione")) not in prima]
+        if len(nuove) != 1:
+            raise RuntimeError("prenotazione salvata ma non riconosciuta (%d nuove)" % len(nuove))
+        x = nuove[0]
+        l.setdefault("_ids", []).append(str(x.get("id_prenotazione")))
+        return {"tipo": scelto, "idp": str(x.get("id_prenotazione")), "chiave": chiave_nome(x.get("nome"), x.get("cognome"))}
+    finally:
+        self._chiudi_dialogo()
+
+
+def _togli(self, l, voce):
+    """Toglie da App Palestre una prenotazione scritta dal robot. "Elimina" non chiede conferma:
+    si clicca solo se la riga è certamente quella giusta."""
+    p = self.page
+    gg = "-".join(reversed(l["d"].split("-")))
+    # la lista dei prenotati arriva quando si apre la finestra della lezione (non al cambio di scheda)
+    with p.expect_response(lambda r: "/lista_prenotazioni?" in r.url and ("id_orario_palinsesto=%s" % l["id"]) in r.url
+                           and ("giorno=%s" % gg) in r.url, timeout=60000) as info:
+        self._apri_lezione(l)
+    try:
+        lista = attive((info.value.json().get("parametri") or {}).get("lista_risultati"))
+        schede = [e for e, t, b in self._testi('flt-semantics[role="tab"]') if "Lista Prenotati" in t]
+        if not schede:
+            raise RuntimeError("scheda Lista Prenotati non trovata")
+        self._premi(schede[0])
+        ids = [str(x.get("id_prenotazione")) for x in lista]
+        self._aspetta(lambda: [1 for e, t, b in self._testi('flt-semantics[role="button"]') if t == "Elimina"], 10)
+        if str(voce.get("idp")) not in ids:
+            return  # non c'è più: già tolta
+        riga = ids.index(str(voce.get("idp")))
+        # Il pannello costruisce solo le righe vicine a quelle visibili. Le scritte dal robot sono le più recenti,
+        # quindi in fondo: se mancano righe si scorre fino in fondo e i pulsanti presenti sono quelli delle ultime righe.
+        js = """([riga, quanti, prova, premi, offAtteso]) => {
+          const T = (n) => ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim();
+          const bt = [...document.querySelectorAll('flt-semantics[role="button"]')];
+          const el = bt.filter(n => T(n) === 'Elimina').sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y);
+          const off = quanti - el.length;
+          const i = riga - off;
+          if (off < 0 || i < 0 || i >= el.length) return 'riga non raggiungibile (' + el.length + ' pulsanti, ' + quanti + ' prenotati)';
+          if (offAtteso !== null && off !== offAtteso) return 'la lista si è spostata';
+          const y = el[i].getBoundingClientRect().y;
+          const cliente = bt.some(n => T(n) === 'Dettaglio cliente' && Math.abs(n.getBoundingClientRect().y - y) < 5);
+          if (cliente === prova) return 'la riga ' + (riga + 1) + ' non è ' + (prova ? 'un Utente Prova' : 'un cliente');
+          if (premi) el[i].click();
+          return 'ok:' + off;
+        }"""
+        prova = voce.get("tipo") == "prova"
+        esito = p.evaluate(js, [riga, len(ids), prova, False, None])
+        if esito != "ok:0":
+            # mancano righe: si scorre la lista fino in fondo, così i pulsanti presenti sono quelli delle ultime righe
+            pan = [b for e, t, b in self._testi('flt-semantics[role="tabpanel"]') if b and b["height"] > 100]
+            if not pan:
+                raise RuntimeError("lista dei prenotati non trovata: non tocco niente")
+            ultimo = """() => Math.max(...[...document.querySelectorAll('flt-semantics[role="button"]')]
+              .filter(n => ((n.getAttribute('aria-label') || '') + ' ' + (n.textContent || '')).trim() === 'Elimina')
+              .map(n => Math.round(n.getBoundingClientRect().y)))"""
+            p.mouse.move(pan[0]["x"] + pan[0]["width"] / 2, pan[0]["y"] + pan[0]["height"] * 0.6)
+            posizioni = []
+            for _ in range(3):
+                for _ in range(4):
+                    p.mouse.wheel(0, 2000)
+                    p.wait_for_timeout(300)
+                p.wait_for_timeout(1200)
+                posizioni.append(p.evaluate(ultimo))
+            if len(set(posizioni[-2:])) != 1:
+                raise RuntimeError("la lista non arriva in fondo: non tocco niente")
+            esito = p.evaluate(js, [riga, len(ids), prova, False, None])
+        if not esito.startswith("ok"):
+            raise RuntimeError("%s: non tocco niente" % esito)
+        controllato = esito
+        prima = {tuple(x) for x in p.evaluate(JS_BOTTONI)}
+        risposte = []
+        def su_cancella(r):
+            if "/cancella_prenotazioni" in r.url:
+                risposte.append(r)
+        p.on("response", su_cancella)
+        try:
+            esito = p.evaluate(js, [riga, len(ids), prova, True, int(controllato.split(":")[1])])
+            if esito != controllato:
+                raise RuntimeError("%s: non tocco niente" % esito)
+            if not self._aspetta(lambda: risposte, 8):
+                # le versioni nuove del pannello possono chiedere conferma: si preme solo il pulsante comparso dopo "Elimina"
+                nuovi = [x for x in (tuple(y) for y in p.evaluate(JS_BOTTONI)) if x not in prima]
+                conferme = [x for x in nuovi if CONFERME.match(x[0])]
+                if len(conferme) != 1:
+                    raise RuntimeError("nessuna risposta dopo Elimina; pulsanti comparsi: %s" % (
+                        ", ".join(x[0] for x in nuovi)[:150] or "nessuno"))
+                log("App Palestre chiede conferma dell'eliminazione: premo \"%s\"" % conferme[0][0])
+                if not p.evaluate(JS_PREMI_IN, list(conferme[0])):
+                    raise RuntimeError("pulsante di conferma sparito: non tocco niente")
+                if not self._aspetta(lambda: risposte, 40):
+                    raise RuntimeError("confermato, ma App Palestre non risponde")
+        finally:
+            p.remove_listener("response", su_cancella)
+        dati = risposte[0].json()
+        if str(dati.get("status")) != "2":
+            raise RuntimeError("App Palestre risponde: %s" % dati.get("messaggio"))
+        tolte = [x for x in ((dati.get("parametri") or {}).get("orario") or {}).get("lista_prenotati") or []
+                 if str(x.get("eliminato")) == "2" and str(x.get("id_prenotazione")) == str(voce.get("idp"))]
+        if not tolte:
+            raise RuntimeError("App Palestre ha cancellato una prenotazione diversa: controlla la lezione %s %s" % (l["d"], l["o"]))
+    finally:
+        self._chiudi_dialogo()
+
+
+Pannello._testi = _testi
+Pannello._premi = _premi
+Pannello._aspetta = _aspetta
+Pannello._dialogo = _dialogo
+Pannello._chiudi_dialogo = _chiudi_dialogo
+Pannello._mostra_settimana = _mostra_settimana
+Pannello._apri_lezione = _apri_lezione
+Pannello._schede_ferme = _schede_ferme
+Pannello._apri_lezione_una = _apri_lezione_una
+Pannello.aggiungi = _aggiungi
+Pannello.togli = _togli
+
+
+PRESENZE = os.path.join(CARTELLA, "presenze.json")   # chi è prenotato alle lezioni (chiavi e nomi brevi: restano qui sul Raspberry)
+MAX_LETTURE = 6            # liste dei prenotati lette al massimo per giro
+RILEGGI_SEC = 3 * 3600     # la lista di una lezione futura si rilegge comunque dopo 3 ore
+
+
+def _lista_prenotati(self, l):
+    """Apre la lezione e legge la lista dei prenotati, come la vede lo staff. Solo lettura: non tocca niente."""
+    gg = "-".join(reversed(l["d"].split("-")))
+    with self.page.expect_response(lambda r: "/lista_prenotazioni?" in r.url and ("id_orario_palinsesto=%s" % l["id"]) in r.url
+                                   and ("giorno=%s" % gg) in r.url, timeout=60000) as info:
+        self._apri_lezione(l)
+    try:
+        return attive((info.value.json().get("parametri") or {}).get("lista_risultati"))
+    finally:
+        self._chiudi_dialogo()
+
+
+Pannello.lista_prenotati = _lista_prenotati
+
+
+def completa_prenotati(pannello, lezioni, adesso=None):
+    """Il palinsesto settimanale di App Palestre dice solo quanti sono i prenotati, non chi sono. Il robot apre le
+    lezioni una alla volta (al massimo MAX_LETTURE per giro) e tiene in presenze.json chi è prenotato:
+    - lezioni di oggi e dei 3 giorni dopo (per i nomi nel palinsesto dell'app): si rileggono quando cambia il numero
+      dei prenotati, o comunque dopo 3 ore;
+    - lezioni già iniziate, anche dei giorni prima: una lettura 10 minuti dopo l'inizio, che resta definitiva
+      (serve per i badge e per gli ingressi dei carnet).
+    Restituisce quante liste ha letto in questo giro."""
+    adesso = adesso or datetime.now()
+    ora = time.time()
+    dal = (adesso.date() - timedelta(days=6)).isoformat()
+    al = (adesso.date() + timedelta(days=3)).isoformat()
+    archivio = {}
+    for k, v in leggi(PRESENZE, {}).items():
+        if k[:10] < dal:
+            continue
+        if isinstance(v, list):    # formato della versione di prima: solo le chiavi, lettura definitiva
+            v = {"n": len(v), "t": 0, "fin": True, "chi": v, "ids": [], "nomi": []}
+        archivio[k] = v
+    da_leggere = []
+    for l in lezioni:
+        if l.get("_chi") or not (dal <= l["d"] <= al):
+            continue
+        k = "%s|%s|%s" % (l["d"], l["o"], l["id"])
+        v = archivio.get(k)
+        inizio = datetime.fromisoformat("%sT%s" % (l["d"], l["o"]))
+        iniziata = inizio <= adesso - timedelta(minutes=10)
+        if not l.get("n"):
+            if not iniziata:
+                archivio[k] = {"n": 0, "t": ora, "fin": False, "chi": [], "ids": [], "nomi": []}
+            continue
+        if iniziata:
+            if not (v and v.get("fin")):
+                da_leggere.append((0, inizio, l, k, True))
+        elif inizio > adesso:
+            if not v or v.get("n") != l["n"] or ora - (v.get("t") or 0) > RILEGGI_SEC:
+                da_leggere.append((1, inizio, l, k, False))
+    lette = 0
+    for _, _, l, k, fin in sorted(da_leggere, key=lambda x: (x[0], x[1]))[:MAX_LETTURE]:
+        try:
+            lista = pannello.lista_prenotati(l)
+        except Exception as e:
+            log("Lista prenotati %s %s non letta: %s" % (l["d"], l["o"], e))
+            continue
+        archivio[k] = {
+            "n": l["n"], "t": time.time(), "fin": fin,
+            "chi": [chiave_nome(x.get("nome"), x.get("cognome")) for x in lista],
+            "ids": [str(x.get("id_prenotazione")) for x in lista],
+            "nomi": [[chiave_nome(x.get("nome"), x.get("cognome")), nome_breve(x.get("nome"), x.get("cognome"))] for x in lista],
+        }
+        lette += 1
+    # ciò che si sa delle lezioni va dove il palinsesto settimanale lo lascia vuoto
+    for l in lezioni:
+        v = archivio.get("%s|%s|%s" % (l["d"], l["o"], l["id"]))
+        if v and not l.get("_chi"):
+            l["_chi"] = list(v.get("chi") or [])
+            if v.get("ids"):
+                l["_ids"] = list(v["ids"])
+            if v.get("nomi"):
+                l["_nomi"] = [tuple(x) for x in v["nomi"]]
+    scrivi(PRESENZE, archivio)
+    if lette:
+        try:
+            pannello._mostra_settimana(adesso.date().isoformat())   # il giro riparte dalla settimana in corso
+        except Exception:
+            pannello.aperto_il = 0
+    return lette
+
+
+def data_it(s):
+    m = re.match(r"^(\d{2})-(\d{2})-(\d{4})", str(s or ""))
+    try:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+    except ValueError:
+        return None
+
+
+def unisci_fatture(arrivate):
+    """Le risposte getFatture in ordine di arrivo: quelle complete (senza data_aggiornamento) danno tutte le fatture
+    dell'anno, quelle successive solo le fatture cambiate (e le eliminate). Restituisce {anno: [fatture]}."""
+    per_anno = {}
+    for r in arrivate:
+        m = re.search(r"[?&]anno=(\d{4})", r.url)
+        try:
+            dati = r.json()
+        except Exception:
+            continue
+        par = (dati or {}).get("parametri") if isinstance(dati, dict) else None
+        lista = (par or {}).get("lista_fatture")
+        if not m or not isinstance(lista, list):
+            continue
+        anno = m.group(1)
+        chiave = lambda f: str(f.get("id_fatture_clienti"))
+        if "data_aggiornamento=" not in r.url:
+            per_anno[anno] = {chiave(f): f for f in lista if isinstance(f, dict)}
+        elif anno in per_anno:
+            for f in lista:
+                if isinstance(f, dict):
+                    per_anno[anno][chiave(f)] = f
+            for f in (par or {}).get("lista_fatture_del") or []:
+                per_anno[anno].pop(chiave(f) if isinstance(f, dict) else str(f), None)
+    return {a: list(v.values()) for a, v in per_anno.items()}
+
+
+def estrai_rate(viste, oggi=None):
+    """Dalle fatture del pannello (per anno): i clienti con un piano a rate (almeno 2 rate) che ha rate scadute
+    e non pagate. Per ognuno solo nome, cognome, codice fiscale (per trovarlo nell'app), abbonamento e,
+    per ogni rata scaduta, scadenza e importo in centesimi."""
+    oggi = oggi or date.today()
+    per_cliente, anni = {}, []
+    for anno, dati in sorted(viste.items()):
+        lista = ((dati or {}).get("parametri") or {}).get("lista_fatture") if isinstance(dati, dict) else None
+        if not isinstance(lista, list):
+            continue
+        anni.append(anno)
+        for f in lista:
+            if not isinstance(f, dict) or str(f.get("eliminato", "1")) == "2":
+                continue
+            rate = [r for r in f.get("rate") or [] if isinstance(r, dict) and not r.get("data_cancellazione")]
+            if len(rate) < 2:
+                continue
+            scadute = []
+            for r in rate:
+                pagata = str(r.get("data_pagamento") or "").strip() not in ("", "00-00-0000")
+                d = data_it(r.get("data_scadenza"))
+                if pagata or not d or d >= oggi:
+                    continue
+                try:
+                    cent = int(round(float(r.get("importo") or 0) * 100))
+                except (TypeError, ValueError):
+                    cent = 0
+                scadute.append({"d": d.isoformat(), "c": cent})
+            if not scadute:
+                continue
+            k = str(f.get("id_cliente") or "")
+            v = per_cliente.setdefault(k, {
+                "id": k[:20], "cf": str(f.get("cf") or "").strip().upper()[:16],
+                "nome": str(f.get("cliente_nome") or "").strip()[:60], "cognome": str(f.get("cliente_cognome") or "").strip()[:60],
+                "piani": [], "scadute": []})
+            v["piani"].append(str(f.get("elenco_prodotti_nome") or "").split(" - Periodo")[0].strip()[:60])
+            v["scadute"] += scadute
+    return {"anni": anni, "voci": list(per_cliente.values())}
+
+
+def invia_rate(rate):
+    chiama_app({"azione": "apRate", "chiave": chiave_app(), "anni": rate["anni"], "voci": rate["voci"]})
+    log("Rate App Palestre: %d clienti con rate scadute (fatture %s)" % (len(rate["voci"]), ", ".join(rate["anni"])))
+
+
+def stampa(lezioni):
+    oggi = date.today().isoformat()
+    for l in lezioni:
+        if l["d"] >= oggi:
+            print("  %s %s  %-24s %2d/%-2d prenotati%s" % (l["d"], l["o"], l["c"][:24], l["n"], l["p"], "  +%d in coda" % l["q"] if l["q"] else ""))
+
+
+def confronta(lezioni, coda, registro, adesso=None):
+    """Fase 2: confronta, lezione per lezione, chi è prenotato dall'app con chi è prenotato su App Palestre.
+    Restituisce le scritture da fare, per ogni lezione quanti posti là sono "nostri" (da non contare due volte)
+    e le chiavi di chi è prenotato solo là (le lezioni senza prenotazioni dall'app non ci sono: tutti)."""
+    adesso = adesso or datetime.now()
+    # su App Palestre la stessa lezione settimanale ha lo stesso codice ogni settimana: conta anche la data
+    per_id = {(l["id"], l["d"]): l for l in lezioni}
+    azioni, nostri, attivi, solo_la = [], {}, set(), {}
+    for c in coda:
+        l = per_id.get((c["id"], c.get("d")))
+        if not l:
+            continue
+        inizio = datetime.fromisoformat("%sT%s" % (l["d"], l["o"]))
+        chi = list(l.get("_chi") or [])
+        dentro = 0
+        for p in c.get("persone") or []:
+            attivi.add(p["pid"])
+            k = chiave_nome(p.get("nome"), p.get("cognome"))
+            r = registro.get(p["pid"])
+            if not p.get("prova") and k in chi:
+                chi.remove(k)                   # già prenotato là (da solo o dal robot)
+                dentro += 1
+            elif r and r.get("id") == l["id"] and r.get("d") == l["d"] and str(r.get("idp")) in (l.get("_ids") or []):
+                if r.get("chiave") in chi:
+                    chi.remove(r["chiave"])
+                dentro += 1                     # scritto dal robot (anche come Utente Prova)
+            elif inizio > adesso + timedelta(minutes=5):
+                azioni.append(("aggiungi", l, p))
+        # scritte dal robot per prenotazioni poi disdette nell'app: là occupano ancora il posto finché non vengono tolte
+        for pid, r in registro.items():
+            if r.get("id") == l["id"] and r.get("d") == l["d"] and pid not in attivi and str(r.get("idp")) in (l.get("_ids") or []):
+                dentro += 1
+                if inizio > adesso:
+                    azioni.append(("togli", l, dict(r, pid=pid)))
+        nostri[(l["id"], l["d"])] = dentro
+        solo_la[(l["id"], l["d"])] = chi
+    return azioni, nostri, solo_la
+
+
+def un_giro(pannello, invia=True, cfg=None):
+    rate_da_rivedere = pannello.rate_pendenti and time.time() - pannello.rate_lette > RATE_PENDENTI_SEC
+    if not pannello.aperto_il or time.time() - pannello.aperto_il > RICARICA_SEC or rate_da_rivedere:
+        log("Riapro il pannello per ricontrollare le rate scadute" if rate_da_rivedere and pannello.aperto_il else "Apro il pannello di App Palestre")
+        pannello.apri()
+    try:
+        lezioni = pannello.leggi()
+    except Exception:
+        pannello.apri()          # pannello cambiato o settimana sbagliata: si riparte da capo
+        lezioni = pannello.leggi()
+    if invia and pannello.rate is not None:
+        try:
+            invia_rate(pannello.rate)
+            pannello.rate = None
+        except Exception as e:
+            log("Rate scadute non mandate all'app: %s" % e)
+    try:
+        lette = completa_prenotati(pannello, lezioni)
+        if lette:
+            log("Lette %d liste di prenotati di lezioni già iniziate" % lette)
+    except Exception as e:
+        log("Prenotati delle lezioni già iniziate non letti: %s" % e)
+    if invia:
+        try:
+            invia_presenze(lezioni)
+        except Exception as e:
+            log("Presenze per i badge non inviate: %s" % e)
+    registro = leggi(REGISTRO, {})
+    coda = chiama_app({"azione": "apCoda", "chiave": chiave_app(), "giorni": 4}).get("lezioni") or []
+    azioni, nostri, solo_la = confronta(lezioni, coda, registro)
+    log("Lette %d lezioni; dall'app %d prenotazioni nei prossimi giorni; da scrivere: %d" % (
+        len(lezioni), sum(len(c.get("persone") or []) for c in coda), len(azioni)))
+    scrivere = bool((cfg or {}).get("scrittura"))
+    fatte = 0
+    ricaricato = False
+    # prima le aggiunte (un posto preso dall'app che su App Palestre manca può far superare il limite), poi le tolte
+    azioni = [a for a in azioni if a[0] == "aggiungi"] + [a for a in azioni if a[0] != "aggiungi"]
+    for n_az, (tipo, l, chi) in enumerate(azioni):
+        descr = "%s %s %s %s" % (tipo, l["d"], l["o"], l["c"])
+        if scrivere and n_az >= MAX_SCRITTURE:
+            log("Altre %d scritture al prossimo giro" % (len(azioni) - n_az))
+            break
+        if not scrivere:
+            log("(prova, non scritto) " + descr)
+            continue
+        try:
+            if tipo == "aggiungi":
+                voce = pannello.aggiungi(l, chi)
+                registro[chi["pid"]] = dict(voce, id=l["id"], d=l["d"], o=l["o"])
+            else:
+                pannello.togli(l, chi)
+                registro.pop(chi["pid"], None)
+            # i posti letti sono di prima della scrittura: il conto "nostri" resta quello di prima
+            scrivi(REGISTRO, registro)
+            fatte += 1
+            log("Fatto: " + descr)
+        except Exception as e:
+            log("Non riuscito (%s): %s" % (descr, e))
+            # il pannello può essere rimasto con una finestra aperta: si ricarica (una volta per giro) prima di continuare
+            if not ricaricato:
+                ricaricato = True
+                try:
+                    pannello.apri()
+                    log("Pannello ricaricato dopo l'errore")
+                except Exception as e2:
+                    log("Pannello non ricaricato (%s): le altre scritture al prossimo giro" % e2)
+                    pannello.aperto_il = 0
+                    break
+    if azioni and scrivere:
+        try:
+            pannello._mostra_settimana(date.today().isoformat())   # il giro dopo riparte dalla settimana in corso
+        except Exception:
+            pannello.aperto_il = 0                                  # ricarica il pannello al prossimo giro
+    # il registro non conserva le lezioni passate né le scritture che su App Palestre non ci sono più
+    oggi = date.today().isoformat()
+    vive = {}
+    for l in lezioni:
+        for i in l.get("_ids") or []:
+            vive[i] = l["id"]
+    registro = {k: v for k, v in registro.items() if v.get("d", "") >= oggi and vive.get(str(v.get("idp"))) == v.get("id")}
+    scrivi(REGISTRO, registro)
+    # ai posti occupati là si tolgono quelli che sono prenotazioni dell'app
+    da_inviare = []
+    for l in lezioni:
+        x = {k: v for k, v in l.items() if not k.startswith("_")}
+        x["n"] = max(0, l["n"] - nostri.get((l["id"], l["d"]), 0))
+        # i nomi di chi è prenotato solo su App Palestre (chi è iscritto anche dall'app lo mostra già l'app)
+        restano = list(solo_la.get((l["id"], l["d"]), [k for k, _ in l.get("_nomi") or []]))
+        nomi = []
+        for k, breve in l.get("_nomi") or []:
+            if k in restano:
+                restano.remove(k)
+                nomi.append(breve)
+        x["e"] = nomi[:x["n"]] if x["n"] else []
+        da_inviare.append(x)
+    if invia:
+        chiama_app({"azione": "apFoto", "chiave": chiave_app(), "lezioni": da_inviare, "validoFino": valido_fino(),
+                    "esito": "%d lezioni lette, %d posti da App Palestre da oggi%s" % (
+                        len(da_inviare), sum(l["n"] for l in da_inviare if l["d"] >= oggi),
+                        ", %d scritture" % fatte if fatte else "") + ", %d liste prenotati" % sum(1 for l in lezioni if l.get("_chi")) })
+    return da_inviare, azioni
+
+
+def segnala_errore(e):
+    try:
+        chiama_app({"azione": "apFoto", "chiave": chiave_app(), "errore": str(e)[:250]})
+    except Exception as e2:
+        log("Non riesco ad avvisare l'app: %s" % e2)
+
+
+def in_pausa(t=None):
+    t = t or datetime.now()
+    hm = (t.hour, t.minute)
+    return hm >= PAUSA_DALLE or hm < PAUSA_FINO
+
+
+def ripartenza(t=None):
+    """Prossime 5:35."""
+    t = t or datetime.now()
+    r = t.replace(hour=PAUSA_FINO[0], minute=PAUSA_FINO[1], second=0, microsecond=0)
+    return r if r > t else r + timedelta(days=1)
+
+
+def valido_fino():
+    """Se il prossimo giro cade nella pausa notturna, l'ultima lettura vale fino alla ripartenza (+20 minuti)."""
+    if in_pausa(datetime.now() + timedelta(seconds=OGNI_SEC)):
+        return (ripartenza() + timedelta(minutes=20)).astimezone().isoformat()
+    return ""
+
+
+def attesa():
+    return OGNI_SEC
+
+
+def guardia(secondi):
+    """Se un giro resta bloccato troppo a lungo: scrive dove si è fermato e riparte da capo (il servizio lo riavvia)."""
+    def scatta():
+        log("Giro bloccato da %d minuti: riparto" % (secondi // 60))
+        faulthandler.dump_traceback(all_threads=True)
+        os._exit(3)
+    t = threading.Timer(secondi, scatta)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def avvia():
+    from playwright.sync_api import sync_playwright
+    cfg = leggi(CONFIG, None) or sys.exit("Prima esegui: apppalestre.py configura")
+    faulthandler.register(signal.SIGUSR1, all_threads=True)   # "sudo systemctl kill -s USR1 grossbox-ap" mostra dove si trova
+    log("Posti condivisi App Palestre avviato (scrittura %s)" % ("ATTIVA" if cfg.get("scrittura") else "spenta"))
+    errori = 0
+    firma = firma_file()
+
+    def aggiornato():
+        return firma_file() != firma
+
+    while True:
+        if aggiornato():
+            log("Programma aggiornato: riparto")
+            os._exit(0)          # il servizio (Restart=always) lo fa ripartire con il file nuovo
+        if in_pausa():
+            r = ripartenza()
+            log("Pausa notturna fino alle %s" % r.strftime("%H:%M"))
+            while in_pausa() and not aggiornato():
+                time.sleep(max(60, min(600, (r - datetime.now()).total_seconds())))
+            continue
+        try:
+            with sync_playwright() as pw:
+                pannello = Pannello(pw, cfg)
+                try:
+                    reti = 0
+                    while True:
+                        if in_pausa() or aggiornato():
+                            break       # di notte (o con un programma nuovo) si chiude il browser (vedi sotto)
+                        g = guardia(25 * 60)
+                        try:
+                            lezioni, _ = un_giro(pannello, cfg=cfg)
+                        except ErroreRete as e:
+                            lezioni = None   # internet giù: il browser resta aperto e si riprova tra poco
+                            reti += 1
+                            log("Giro senza internet (il browser resta aperto): %s" % e)
+                        finally:
+                            g.cancel()
+                        if lezioni is None:
+                            time.sleep(min(attesa(), 60 * reti))
+                            continue
+                        log("Inviate %d lezioni" % len(lezioni))
+                        errori = reti = 0
+                        time.sleep(attesa())
+                finally:
+                    try:
+                        pannello.page.screenshot(path=ERRORE_PNG)
+                    except Exception:
+                        pass
+                    pannello.chiudi()
+        except KeyboardInterrupt:
+            return
+        except Exception as e:   # un errore non ferma il servizio: si riprova con un browser nuovo
+            errori += 1
+            log("Giro non riuscito: %s" % e)
+            segnala_errore(e)
+            time.sleep(min(attesa(), 60 * errori))
+
+
+def prova():
+    from playwright.sync_api import sync_playwright
+    cfg = leggi(CONFIG, None) or sys.exit("Prima esegui: apppalestre.py configura")
+    invia = "--invia" in sys.argv
+    with sync_playwright() as pw:
+        pannello = Pannello(pw, cfg)
+        try:
+            lezioni, azioni = un_giro(pannello, invia=invia, cfg=dict(cfg, scrittura=False))
+            print("✔ Lette %d lezioni (da oggi in poi, posti già al netto delle prenotazioni dell'app):" % len(lezioni))
+            stampa(lezioni)
+            print("Scritture che servirebbero su App Palestre (fase 2): %d" % len(azioni))
+            for tipo, l, chi in azioni:
+                print("   %s  %s %s %s" % (tipo, l["d"], l["o"], l["c"]))
+            print("✔ Inviate all'app" if invia else "(prova: niente è stato inviato all'app)")
+        except Exception as e:
+            try:
+                pannello.page.screenshot(path=ERRORE_PNG)
+                print("  Schermata salvata in", ERRORE_PNG)
+            except Exception:
+                pass
+            print("✘", e)
+            print("  Diagnosi (cosa ha ricevuto il robot, senza nomi):")
+            for riga in pannello.diagnosi[-8:]:
+                print("   ", riga)
+            print("    oggi sul Raspberry:", date.today().isoformat(), time.strftime("%H:%M %Z"))
+            sys.exit(1)
+        finally:
+            pannello.chiudi()
+
+
+def configura():
+    cfg = leggi(CONFIG, {})
+    print("Accesso al pannello di App Palestre (consigliato: un utente staff dedicato al robot)\n")
+    em = input("Email del pannello%s: " % (" [%s]" % cfg["email"] if cfg.get("email") else "")).strip()
+    if em:
+        cfg["email"] = em
+    pw = getpass.getpass("Password del pannello%s: " % (" (Invio per lasciare quella salvata)" if cfg.get("password") else ""))
+    if pw:
+        cfg["password"] = pw
+    scrivi(CONFIG, cfg)
+    print("Salvato in %s (leggibile solo da questo utente)." % CONFIG)
+    try:
+        chiave_app()
+        print("✔ Chiave dell'app trovata (quella della porta)")
+    except RuntimeError as e:
+        print("✘", e)
+
+
+def installa():
+    utente = getpass.getuser()
+    python = os.path.join(CARTELLA, "venv", "bin", "python")
+    servizio = """[Unit]
+Description=GrossBox - posti condivisi con App Palestre
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%s
+WorkingDirectory=%s
+ExecStart=%s %s avvia
+Restart=always
+RestartSec=60
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
+""" % (utente, CARTELLA, python, os.path.join(CARTELLA, "apppalestre.py"))
+    subprocess.run(["sudo", "tee", "/etc/systemd/system/grossbox-ap.service"], input=servizio.encode(),
+                   stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(["sudo", "systemctl", "daemon-reload"], check=True)
+    subprocess.run(["sudo", "systemctl", "enable", "grossbox-ap"], check=True)
+    subprocess.run(["sudo", "systemctl", "restart", "grossbox-ap"], check=True)
+    print("✔ Servizio installato e avviato: parte da solo a ogni accensione.")
+    print("  Per vedere cosa fa:  journalctl -u grossbox-ap -f")
+
+
+if __name__ == "__main__":
+    comando = sys.argv[1] if len(sys.argv) > 1 else ""
+    if comando == "configura":
+        configura()
+    elif comando == "prova":
+        prova()
+    elif comando == "avvia":
+        avvia()
+    elif comando == "installa":
+        installa()
+    elif comando == "scrittura":
+        c = leggi(CONFIG, None) or sys.exit("Prima esegui: apppalestre.py configura")
+        c["scrittura"] = len(sys.argv) > 2 and sys.argv[2].lower() in ("si", "sì", "on", "1")
+        scrivi(CONFIG, c)
+        print("Scrittura su App Palestre:", "ATTIVA" if c["scrittura"] else "spenta (il robot scrive solo nel registro cosa farebbe)")
+        subprocess.run(["sudo", "systemctl", "restart", "grossbox-ap"], check=False)
+    else:
+        print(__doc__)

@@ -1,0 +1,24 @@
+#!/bin/bash
+# GrossBox – installazione del collegamento tra l'app e la porta Hikvision sul Raspberry Pi.
+# Uso:  curl -fsSL https://www.grossbox.app/porta/installa.txt | bash
+set -e
+echo "== GrossBox: collegamento porta =="
+mkdir -p "$HOME/grossbox-porta"
+cd "$HOME/grossbox-porta"
+curl -fsSL -o porta.py https://www.grossbox.app/porta/porta.txt
+echo "✔ Programma scaricato in $HOME/grossbox-porta"
+echo
+# configurazione: IP, utente e password della porta, poi abbinamento con l'app
+python3 porta.py configura </dev/tty
+echo
+echo "== Verifica =="
+python3 porta.py verifica
+echo
+echo "== Cosa verrebbe caricato sulla porta (prova, non cambia nulla) =="
+python3 porta.py sincronizza --prova || true
+echo
+read -r -p "Tutto a posto? Avvio il collegamento automatico (riparte da solo a ogni accensione) [S/n] " risposta </dev/tty
+case "$risposta" in
+  [nN]*) echo "Ok, non avviato. Quando vuoi:  cd ~/grossbox-porta && python3 porta.py installa" ;;
+  *) python3 porta.py installa ;;
+esac

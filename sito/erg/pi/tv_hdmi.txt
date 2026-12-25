@@ -1,0 +1,175 @@
+#!/bin/bash
+# GrossBox – le TV collegate in HDMI al Raspberry GrossErg mostrano la WOD TV a tutto schermo.
+# All'accensione il Raspberry apre da solo la WOD TV servita da GrossErg:
+#   - TV verticale  (porta HDMI 1, la piu' lontana dall'alimentazione): http://localhost:8080/wodtv90, ruotata
+#   - TV orizzontale (porta HDMI 0, accanto all'alimentazione):         http://localhost:8080/wodtv
+# Con una TV sola collegata fa come prima (solo la verticale). Lo schermo non si spegne mai e i suoni partono senza tocchi.
+#
+# Uso (una volta sola, sul Raspberry GrossErg grossbox-row - NON su quello della porta):
+#   curl -fsSL -o ~/tv_hdmi.sh https://www.grossbox.app/erg/pi/tv_hdmi.txt
+#   sudo bash ~/tv_hdmi.sh                      # verticale ruotata di 90°, suoni su tutte e due le TV
+#   sudo bash ~/tv_hdmi.sh 270                  # se la verticale viene capovolta
+#   sudo bash ~/tv_hdmi.sh 90 audio=verticale   # suoni solo sulla TV verticale (oppure audio=orizzontale)
+#   sudo bash ~/tv_hdmi.sh 90 scambia           # se le due TV mostrano la pagina sbagliata (cavi invertiti)
+#   sudo bash ~/tv_hdmi.sh togli                # toglie l'avvio automatico delle TV
+set -e
+ROT="90"; AUDIO="entrambe"; PORTA_VERT="HDMI-A-2"; PORTA_ORIZ="HDMI-A-1"; TOGLI=0
+for a in "$@"; do
+  case "$a" in
+    togli) TOGLI=1 ;;
+    90|180|270|0) ROT="$a" ;;
+    audio=entrambe|audio=verticale|audio=orizzontale) AUDIO="${a#audio=}" ;;
+    scambia) PORTA_VERT="HDMI-A-1"; PORTA_ORIZ="HDMI-A-2" ;;
+    *) echo "Opzione non valida: $a  (usa 90/180/270/0, audio=entrambe|verticale|orizzontale, scambia, togli)"; exit 1 ;;
+  esac
+done
+UTENTE="${SUDO_USER:-$USER}"
+CASA="$(getent passwd "$UTENTE" | cut -d: -f6)"
+AVVIO="$CASA/grosserg-tv.sh"
+RIGA="$AVVIO &"
+
+togli() {
+  sed -i "\#grosserg-tv.sh#d" "$CASA/.config/labwc/autostart" 2>/dev/null || true
+  sed -i "\#grosserg-tv.sh#d" "$CASA/.config/wayfire.ini" 2>/dev/null || true
+  sed -i "\#grosserg-tv.sh#d" "$CASA/.config/lxsession/LXDE-pi/autostart" 2>/dev/null || true
+  rm -f "$AVVIO"
+}
+if [ "$TOGLI" = "1" ]; then togli; echo "✔ Avvio automatico delle TV tolto (vale dal prossimo riavvio)."; exit 0; fi
+
+if [ "$(hostname)" = "grossbox-porta" ]; then
+  echo "✘ Questo e' il Raspberry della PORTA. La TV va sul Raspberry GrossErg: entra con  ssh admin@grossbox-row.local  e rilancia li'."
+  exit 1
+fi
+
+# Raspberry Pi OS senza desktop (Lite, configurato via SSH): si installa un desktop minimo (labwc) che parte da solo
+SENZA_DESKTOP=0
+if [ ! -d /etc/xdg/labwc ] && [ ! -d /etc/xdg/lxsession ] && [ ! -f "$CASA/.config/wayfire.ini" ]; then
+  SENZA_DESKTOP=1
+  echo "== Nessun desktop: installo un desktop minimo per la TV (labwc) e il browser =="
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends labwc wlr-randr seatd xwayland
+  apt-get install -y -qq chromium || apt-get install -y -qq chromium-browser
+  usermod -aG video,render,input "$UTENTE" 2>/dev/null || true
+  [ -f "$CASA/.bash_profile" ] || echo '[ -f ~/.profile ] && . ~/.profile' > "$CASA/.bash_profile"
+  sed -i "\#GrossBox TV#d" "$CASA/.bash_profile"
+  echo '[ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ] && exec labwc  # GrossBox TV' >> "$CASA/.bash_profile"
+  chown "$UTENTE": "$CASA/.bash_profile"
+fi
+
+BROWSER="$(command -v chromium-browser || command -v chromium || true)"
+if [ -z "$BROWSER" ]; then
+  echo "== Installo il browser Chromium =="
+  apt-get update -qq && (apt-get install -y -qq chromium || apt-get install -y -qq chromium-browser)
+fi
+# con due TV ogni finestra si mette sul suo schermo tramite Xwayland
+command -v Xwayland >/dev/null || { apt-get install -y -qq xwayland || true; }
+
+# niente proposta di traduzione "Italiano / English" sopra la WOD TV
+mkdir -p /etc/chromium/policies/managed
+echo '{"TranslateEnabled": false}' > /etc/chromium/policies/managed/grossbox.json
+
+case "$ROT" in 0) TR=normal;; *) TR="$ROT";; esac
+echo "== Script di avvio delle TV: $AVVIO (verticale su $PORTA_VERT, orizzontale su $PORTA_ORIZ, suoni: $AUDIO) =="
+cat > "$AVVIO" <<EOF
+#!/bin/bash
+# WOD TV sulle TV in HDMI (preparato da tv_hdmi.sh di GrossBox).
+TR="$TR"                         # rotazione della TV verticale
+PORTA_VERT="$PORTA_VERT"         # TV verticale  -> /wodtv90
+PORTA_ORIZ="$PORTA_ORIZ"         # TV orizzontale -> /wodtv
+AUDIO="$AUDIO"                   # suoni del timer: entrambe | verticale | orizzontale
+EOF
+cat >> "$AVVIO" <<'EOF'
+BROWSER="$(command -v chromium-browser || command -v chromium)"
+OPZ=(--kiosk --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble
+     --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 --password-store=basic
+     --disable-features=Translate --lang=it --accept-lang=it)
+# aspetta che GrossErg sia partito (fino a 2 minuti)
+for i in $(seq 1 60); do curl -s -o /dev/null "http://localhost:8080/api/erg" && break; sleep 2; done
+
+collegata() { for s in /sys/class/drm/card*-"$1"/status; do [ -f "$s" ] && [ "$(cat "$s")" = connected ] && return 0; done; return 1; }
+V=""; O=""
+collegata "$PORTA_VERT" && V="$PORTA_VERT"
+collegata "$PORTA_ORIZ" && O="$PORTA_ORIZ"
+if [ -z "$V" ]; then V="$O"; O=""; fi                 # una TV sola: e' la verticale, come prima
+[ -z "$V" ] && V="$(wlr-randr 2>/dev/null | awk '/^HDMI/{print $1; exit}')"
+
+if [ -n "$WAYLAND_DISPLAY" ] && command -v wlr-randr >/dev/null; then
+  for o in $(wlr-randr | awk '/^HDMI/{print $1}'); do [ "$o" != "$V" ] && [ "$o" != "$O" ] && wlr-randr --output "$o" --off; done
+  XV=0
+  if [ -n "$O" ]; then
+    wlr-randr --output "$O" --on --mode 1920x1080 --pos 0,0 --transform normal 2>/dev/null || wlr-randr --output "$O" --on --pos 0,0 --transform normal
+    XV=1920
+  fi
+  wlr-randr --output "$V" --on --mode 1920x1080 --pos "$XV",0 --transform "$TR" 2>/dev/null || wlr-randr --output "$V" --on --pos "$XV",0 --transform "$TR"
+elif command -v xrandr >/dev/null; then
+  OUT="$(xrandr | awk '/ connected/{print $1; exit}')"
+  case "$TR" in 90) R=right;; 270) R=left;; 180) R=inverted;; *) R=normal;; esac
+  [ -n "$OUT" ] && xrandr --output "$OUT" --rotate "$R"
+  xset s off -dpms s noblank 2>/dev/null || true
+fi
+
+# il browser si riapre da solo se si chiude
+if [ -z "$O" ]; then
+  while true; do "$BROWSER" "${OPZ[@]}" "http://localhost:8080/wodtv90"; sleep 5; done
+fi
+
+# due TV: l'audio di ogni finestra va sulla sua TV (HDMI-A-1 = scheda vc4-hdmi-0, HDMI-A-2 = vc4-hdmi-1)
+sink_di() {
+  local n="${1##*-}"; n=$((n - 1))
+  pactl list sinks 2>/dev/null | awk -v re="vc4-?hdmi-?$n\"" '/^[[:space:]]*Name:/{nm=$2} /alsa\.card(_name)? =/ && $0 ~ re {print nm; exit}'
+}
+for i in $(seq 1 15); do pactl info >/dev/null 2>&1 && break; sleep 2; done
+SV="$(sink_di "$V")"; SO="$(sink_di "$O")"
+
+finestra() {   # nome url x larghezza altezza sink muto
+  local extra=()
+  [ "$7" = 1 ] && extra+=(--mute-audio)
+  while true; do
+    env ${6:+PULSE_SINK=$6} nice -n 5 "$BROWSER" --ozone-platform=x11 --user-data-dir="$HOME/.config/grosserg-tv-$1" \
+      --window-position="$3",0 --window-size="$4","$5" "${OPZ[@]}" "${extra[@]}" "$2"
+    sleep 5
+  done
+}
+MV=0; MO=0
+[ "$AUDIO" = orizzontale ] && MV=1
+[ "$AUDIO" = verticale ] && MO=1
+finestra orizzontale "http://localhost:8080/wodtv" 0 1920 1080 "$SO" "$MO" &
+finestra verticale "http://localhost:8080/wodtv90" 1920 1080 1920 "$SV" "$MV" &
+wait
+EOF
+chmod +x "$AVVIO"
+chown "$UTENTE": "$AVVIO"
+
+echo "== Avvio automatico con il desktop =="
+togli_riga() { sed -i "\#grosserg-tv.sh#d" "$1" 2>/dev/null || true; }
+if [ -d /etc/xdg/labwc ] || [ -d "$CASA/.config/labwc" ]; then
+  mkdir -p "$CASA/.config/labwc"; touch "$CASA/.config/labwc/autostart"; togli_riga "$CASA/.config/labwc/autostart"
+  echo "$RIGA" >> "$CASA/.config/labwc/autostart"; echo "  labwc: ok"
+fi
+if [ -f "$CASA/.config/wayfire.ini" ]; then
+  togli_riga "$CASA/.config/wayfire.ini"
+  grep -q "^\[autostart\]" "$CASA/.config/wayfire.ini" || printf "\n[autostart]\n" >> "$CASA/.config/wayfire.ini"
+  sed -i "/^\[autostart\]/a grosserg_tv = $AVVIO" "$CASA/.config/wayfire.ini"; echo "  wayfire: ok"
+fi
+if [ -d /etc/xdg/lxsession/LXDE-pi ] || [ -d "$CASA/.config/lxsession/LXDE-pi" ]; then
+  mkdir -p "$CASA/.config/lxsession/LXDE-pi"
+  [ -f "$CASA/.config/lxsession/LXDE-pi/autostart" ] || cp /etc/xdg/lxsession/LXDE-pi/autostart "$CASA/.config/lxsession/LXDE-pi/autostart" 2>/dev/null || touch "$CASA/.config/lxsession/LXDE-pi/autostart"
+  togli_riga "$CASA/.config/lxsession/LXDE-pi/autostart"; echo "@$AVVIO" >> "$CASA/.config/lxsession/LXDE-pi/autostart"; echo "  LXDE: ok"
+fi
+chown -R "$UTENTE": "$CASA/.config" 2>/dev/null || true
+
+sed -i "s/ video=HDMI-A-[12]:[^ ]*//" /boot/firmware/cmdline.txt 2>/dev/null || true
+echo "== Schermo sempre acceso e accesso automatico al desktop =="
+if command -v raspi-config >/dev/null; then
+  raspi-config nonint do_blanking 1 || true          # 1 = salvaschermo disattivato
+  if [ "$SENZA_DESKTOP" = "1" ]; then
+    raspi-config nonint do_boot_behaviour B2 || true # accesso automatico sullo schermo (poi parte labwc)
+  else
+    raspi-config nonint do_boot_behaviour B4 || true # desktop con accesso automatico
+  fi
+fi
+
+echo
+echo "✔ Fatto. Al prossimo riavvio: TV verticale con /wodtv90, e se e' collegata anche la TV orizzontale con /wodtv."
+echo "  Per provarlo subito:  sudo reboot"
+echo "  Pagine invertite:  sudo bash ~/tv_hdmi.sh $ROT scambia   ·   Verticale capovolta:  sudo bash ~/tv_hdmi.sh 270"

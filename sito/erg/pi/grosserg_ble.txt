@@ -1,0 +1,1479 @@
+#!/usr/bin/env python3
+"""
+GrossErg BLE bridge  -  GrossBox
+Collega via Bluetooth i Concept2 PM5 al Raspberry e alimenta la WOD TV grosserg.html.
+Collegato all'app GrossBox: riceve le batterie delle gare (GrossCompetition -> gara -> Rower),
+manda i dati live (WOD TV anche su https://www.grossbox.app/erg/grosserg.html) e i risultati per gli score.
+
+  python3 grosserg_ble.py                 uso normale (richiede: pip install bleak)
+  python3 grosserg_ble.py --simulate 8    prova senza erg (dati finti, nessun Bluetooth)
+  python3 grosserg_ble.py --senza-cloud   solo TV locale, senza collegarsi all'app
+
+Poi apri nel browser del Raspberry:  http://localhost:8080
+Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avvio).
+"""
+import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
+import shutil, subprocess, threading, urllib.error, urllib.request
+
+VERSIONE = 27       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
+AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
+FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
+                   ("grosserg_barche.html", "grosserg_barche.html"), ("grosserg_impostazioni.html", "grosserg_impostazioni.html")]
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG_PATH = os.path.join(HERE, "grosserg.json")
+HTML_PATH = os.path.join(HERE, "grosserg.html")
+SETTINGS_PATH = os.path.join(HERE, "grosserg_impostazioni.html")
+BOATS_PATH = os.path.join(HERE, "grosserg_barche.html")
+LOGO_PATH = os.path.join(HERE, "logo.png")
+# WOD TV servita dal Raspberry in rete locale (http://<ip-raspberry>:8080/wodtv90): stessa pagina del sito,
+# scaricata e adattata qui (erg letti direttamente dal Raspberry), copia tenuta in questa cartella
+WODTV_SITO = "https://www.asdgrossbox.com/"
+WODTV_PAGINE = ("wodtv90", "wodtv")
+WODTV_PATH = os.path.join(HERE, "tv_%s.html")
+DEFAULT_CFG = {
+    "port": 8080,          # porta della pagina e del websocket
+    "max_ergs": 8,
+    "adapters": [],        # es. ["hci0", "hci1"] con una seconda chiavetta Bluetooth; vuoto = adattatore di default
+    "sample_rate": 1,      # 0=1s 1=500ms 2=250ms 3=100ms
+    "ergs": {},            # "PM5 430123456": {"lane": 1, "name": ""}  (compilato da solo, poi modificabile)
+    "display": {"race": "", "targetType": "auto", "target": 0, "accent": "#ff6a00", "view": "classifica"},  # si cambia dalla pagina /impostazioni
+    "cloud": {"chiave": "", "comando": ""}  # collegamento all'app GrossBox (chiave data dall'app all'abbinamento)
+}
+
+def U(n):  # UUID Concept2
+    return "ce06%04x-43e5-11e4-916c-0800200c9a66" % n
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+def load_cfg():
+    cfg = dict(DEFAULT_CFG)
+    try:
+        with open(CFG_PATH) as f:
+            cfg.update(json.load(f))
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        # file rovinato (es. corrente staccata mentre si salvava): si riparte dalla copia di riserva
+        try:
+            with open(CFG_PATH + ".bak") as f:
+                cfg.update(json.load(f))
+            log("grosserg.json non leggibile (%s): uso la copia di riserva" % e)
+        except Exception:
+            log("grosserg.json non leggibile, uso i default:", e)
+    old = cfg.get("display") or {}
+    cfg["display"] = {**DEFAULT_CFG["display"], **old}
+    if "targetType" not in old and cfg["display"]["target"]:      # vecchio formato: target = metri
+        cfg["display"]["targetType"] = "meters"
+    cfg["ergs"] = dict(cfg.get("ergs") or {})
+    cfg["cloud"] = {**DEFAULT_CFG["cloud"], **(cfg.get("cloud") or {})}
+    return cfg
+
+def scrivi_cfg(dati):
+    """Scrive grosserg.json senza rischi: prima un file temporaneo, poi lo scambio (se manca la corrente a meta'
+    resta il file di prima). La versione precedente resta anche in grosserg.json.bak."""
+    with open(CFG_PATH + ".tmp", "w") as f:
+        json.dump(dati, f, indent=2, ensure_ascii=False)
+        f.flush(); os.fsync(f.fileno())
+    try:
+        if os.path.exists(CFG_PATH):
+            with open(CFG_PATH) as f:
+                json.load(f)                       # si tiene come riserva solo un file buono
+            shutil.copyfile(CFG_PATH, CFG_PATH + ".bak")
+    except Exception:
+        pass
+    os.replace(CFG_PATH + ".tmp", CFG_PATH)
+
+def save_cfg(cfg):
+    try:
+        scrivi_cfg(cfg)
+    except Exception as e:
+        log("impossibile salvare grosserg.json:", e)
+
+def save_cloud(cfg):
+    """Salva solo il collegamento all'app (vale anche in --simulate, che non salva gli erg finti)."""
+    try:
+        with open(CFG_PATH) as f:
+            disk = json.load(f)
+    except Exception:
+        disk = {k: v for k, v in cfg.items() if k != "ergs"}
+    disk["cloud"] = cfg["cloud"]
+    try:
+        scrivi_cfg(disk)
+    except Exception as e:
+        log("impossibile salvare grosserg.json:", e)
+
+def u24(b, i): return b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)
+def u16(b, i): return b[i] | (b[i + 1] << 8)
+
+# ------------------------------------------------------------------ stato di un erg
+class Erg:
+    FIN_STATES = (10, 11, 12)          # WorkoutEnd, Terminate, WorkoutLogged
+
+    def __init__(self, key, lane, name=""):
+        self.key, self.lane, self.name = key, lane, name
+        self.connected = False
+        self.t = self.m = 0.0          # tempo (s) e metri correnti sul monitor
+        self.wstate = 0
+        self.spm = self.cal = 0
+        self.pace = 0.0                # passo corrente s/500m
+        self.dur = 0; self.durtype = 0
+        self.best = None               # ultimi valori validi del pezzo in corso
+        self.result = None             # risultato congelato a fine pezzo
+        self.was_active = False
+        self.attivo_il = time.time()   # ultima volta che qualcuno ci lavorava (per staccarlo e lasciarlo spegnere)
+        self.stacca = None             # evento: GrossErg lo scollega perche' e' fermo da un po'
+        self.fermo = 0
+        self.mosso_il = time.time()    # ultima volta che tempo o metri sono cambiati sul monitor
+        self._tm = (0.0, 0.0)
+        self.ultimo_dato = time.time() # ultimo stato ricevuto dal monitor
+        self.muto = False
+        self.menu_da = None            # da quando il monitor e' tornato al menu (tasto MENU: tempo e metri a zero)
+
+    # --- notifiche PM5 (Concept2 PM Bluetooth Smart Interface Definition)
+    def on31(self, d):                 # general status, 19 byte
+        if len(d) < 18: return
+        self.t = u24(d, 0) / 100.0
+        self.m = u24(d, 3) / 10.0
+        if (self.t, self.m) != self._tm:
+            self._tm = (self.t, self.m); self.mosso_il = time.time()
+        prima = self.wstate
+        self.wstate = d[8]
+        self.dur = u24(d, 14); self.durtype = d[17]
+        self.ultimo_dato = time.time()
+        if self.wstate != prima:
+            log("corsia %d: stato monitor %d -> %d (tempo %.1f s, metri %.1f, lavoro %d, voga %d)"
+                % (self.lane, prima, self.wstate, self.t, self.m, d[6], d[9]))
+        # monitor tornato al menu (0 = in attesa, 13 = riarmato): ci arriva da un altro stato col tasto MENU,
+        # oppure lo si vede gia' con tempo e metri a zero
+        if self.wstate in (0, 13):
+            if self.menu_da is None and (prima not in (0, 13) or (self.t < 1 and self.m < 1)):
+                self.menu_da = time.time()
+        else:
+            self.menu_da = None
+
+    def on32(self, d):                 # additional status 1
+        if len(d) < 11: return
+        self.spm = d[5] if d[5] < 200 else 0
+        self.pace = u16(d, 7) / 100.0
+
+    def on33(self, d):                 # additional status 2
+        if len(d) < 8: return
+        self.cal = u16(d, 6)
+
+    @property
+    def active(self):
+        return self.connected and 1 <= self.wstate <= 9 and (self.t > 0 or self.m > 0)
+
+    @property
+    def target(self):                  # traguardo in metri se il lavoro e' a distanza fissa
+        return self.dur if self.durtype == 0x80 and self.dur >= 100 else 0
+
+    def step(self, mode=None, goal=0):
+        """Aggiorna best/result. Ritorna True se l'erg sta lavorando adesso.
+        mode/goal: traguardo scelto in impostazioni (meters, calories, time)."""
+        act = self.active
+        if act:
+            if self.result and self.t < self.result["t"] - 1:
+                self.result = None                      # ha ricominciato un nuovo pezzo
+            if not self.result:
+                self.best = {"t": self.t, "m": self.m, "cal": self.cal}
+        fin_now = self.connected and self.wstate in self.FIN_STATES and self.m > 0
+        if not self.result and act and goal > 0:          # traguardo raggiunto: congela il risultato
+            if mode == "meters" and self.m >= goal:
+                self.result = {"t": self.t, "m": float(goal), "cal": self.cal, "fin": True}
+            elif mode == "calories" and self.cal >= goal:
+                self.result = {"t": self.t, "m": self.m, "cal": goal, "fin": True}
+            elif mode == "time" and self.t >= goal:
+                self.result = {"t": float(goal), "m": self.m, "cal": self.cal, "fin": True}
+        if not self.result:
+            if fin_now:
+                if goal > 0:
+                    fin = (mode == "meters" and self.m >= goal - 0.5) or (mode == "calories" and self.cal >= goal) or (mode == "time" and self.t >= goal - 0.5)
+                else:
+                    fin = self.wstate != 11                    # 11 = lavoro interrotto sul monitor
+                self.result = {"t": self.t, "m": self.m, "cal": self.cal, "fin": bool(fin)}
+            elif self.was_active and not act and self.best:
+                self.result = dict(self.best, fin=False)   # stop/menu/disconnessione: congela l'ultimo valore
+        self.was_active = act
+        return act and not self.result
+
+    def clear(self):
+        self.best = self.result = None
+
+    def row(self):
+        r = self.result
+        t, m, cal = (r["t"], r["m"], r["cal"]) if r else ((self.t, self.m, self.cal) if self.active else (0, 0, 0))
+        # monitor fermo da qualche secondo (pausa): il PM5 ripete gli ultimi colpi/minuto e passo, qui si azzerano
+        fermo = time.time() - self.mosso_il > 5
+        pace = 0 if (r or fermo) else (self.pace if self.active else 0)
+        watts = round(2.80 / (pace / 500.0) ** 3) if pace > 30 else 0
+        out = {"lane": self.lane, "meters": round(m, 1), "time": round(t, 1), "pace": round(pace, 1),
+               "spm": 0 if (r or fermo) else self.spm, "watts": watts, "calories": cal,
+               "finished": bool(r), "connected": self.connected}
+        if self.name: out["name"] = self.name
+        return out
+
+# ------------------------------------------------------------------ logica gara (senza ErgRace)
+class Race:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.ergs = {}
+        self.phase = "idle"            # idle -> running -> done -> running ...
+        self.t_start = self.t_end = None
+        self.heat = None               # batteria dall'app: {id, titolo, gara, slug, target{tipo,valore}, corsie[{lane,nome}]}
+        self.last_slug = ""
+        self.cloud_vista = None        # vista scelta dall'app: auto, classifica, barche, gara (None = senza app)
+        self.cloud_stile = None
+        self.abbina = ""               # codice di abbinamento da mostrare sulla TV
+        self.reset_gen = 0             # cambia a ogni azzeramento: i risultati si rimandano all'app
+        self.riposo_sec = RIPOSO_DOPO  # erg fermi staccati dopo questi secondi (0 = mai): si decide dall'app
+        self.last = {}
+        self.tipi = {}                 # numero erg -> row/ski/bike (dall'app): simbolo sulla WOD TV locale
+        self.bike_x2 = False           # Bike ×2 (WOD TV CONTROL): a metri la bike ha il traguardo doppio (2000 m -> 4000 m)
+        self.aggiunte = {}             # numero erg -> {m, cal} aggiunti a mano dall'app (WOD TV CONTROL): solo per le TV
+
+    def erg(self, key):
+        if key in self.ergs: return self.ergs[key]
+        known = self.cfg["ergs"].get(key)
+        if not known:
+            used = {int(v.get("lane", 0)) for v in self.cfg["ergs"].values()}
+            lane = next(n for n in range(1, 100) if n not in used)
+            known = self.cfg["ergs"][key] = {"lane": lane, "name": ""}
+            save_cfg(self.cfg)
+            log("nuovo erg", key, "-> corsia", lane, "(modificabile in grosserg.json)")
+        e = self.ergs[key] = Erg(key, int(known.get("lane", 0)) or len(self.ergs) + 1, known.get("name", ""))
+        return e
+
+    def reset(self):
+        for e in self.ergs.values():
+            e.clear(); e.was_active = False
+        self.phase = "idle"; self.t_start = self.t_end = None
+        self.reset_gen += 1
+        self.aggiunte = {}
+        log("classifica azzerata")
+
+    def con_aggiunte(self, obj):
+        """Copia dei dati per le TV con i metri e le calorie aggiunti a mano dall'app (per esempio una squadra spostata
+        da un erg che non si collegava). I dati mandati all'app restano quelli dei monitor: le aggiunte le somma il server."""
+        if not self.aggiunte or not obj:
+            return obj
+        o = dict(obj); rd = dict(o.get("race_data") or {})
+        righe = []
+        for x in rd.get("data") or []:
+            a = self.aggiunte.get(int(x.get("lane") or 0))
+            if a:
+                x = dict(x)
+                x["meters"] = round(float(x.get("meters") or 0) + a["m"], 1)
+                x["calories"] = float(x.get("calories") or 0) + a["cal"]
+            righe.append(x)
+        rd["data"] = righe; o["race_data"] = rd
+        return o
+
+    def pulisci_vista(self):
+        """Comando dall'app (WOD TV CONTROL / GrossErg -> Pulisci la vista): gli erg spenti, in grigio sulla WOD TV
+        con l'ultimo risultato, escono dalla vista. Gli erg collegati e le corsie della batteria restano."""
+        tolti = 0
+        for e in self.ergs.values():
+            if not e.connected and (e.result or e.best):
+                e.clear(); e.was_active = False; tolti += 1
+        if self.phase == "done" and not any(e.result for e in self.ergs.values()):
+            self.phase = "idle"; self.t_start = self.t_end = None
+        log("vista pulita dall'app: tolti %d erg spenti" % tolti)
+
+    def set_heat(self, b):
+        self.heat = b
+        if b:
+            self.last_slug = b.get("slug") or self.last_slug
+            log("batteria dall'app:", b.get("gara", ""), "-", b.get("titolo", ""), "|",
+                ", ".join("%s:%s" % (c.get("lane"), c.get("nome")) for c in b.get("corsie") or []))
+        else:
+            log("batteria tolta dall'app")
+        self.reset()
+
+    def goal(self):
+        t = (self.heat or {}).get("target") or {}
+        if t.get("tipo") in ("meters", "calories", "time") and int(t.get("valore") or 0) > 0:
+            return t["tipo"], int(t["valore"])
+        d = self.cfg["display"]
+        return d.get("targetType", "auto"), int(d.get("target") or 0)
+
+    def slug(self):                    # gara da mostrare in classifica: quella della batteria (le batterie libere non ne hanno)
+        return (self.heat.get("slug") or "") if self.heat else self.last_slug
+
+    def view(self):
+        local = "barche" if self.cfg["display"].get("view") == "barche" else "classifica"
+        v = self.cloud_vista
+        if not v:
+            return local
+        stile = self.cloud_stile or local
+        slug = self.slug()
+        if v == "auto":                                   # live durante la batteria, poi la classifica della gara
+            if slug and self.phase == "done" and self.t_end and time.time() - self.t_end > 30:
+                return "gara"
+            return stile
+        if v == "gara" and not slug:
+            return stile
+        return v
+
+    def results(self):
+        return [{"lane": e.lane, "t": round(e.result["t"], 1), "m": round(e.result["m"], 1), "cal": int(e.result["cal"] or 0),
+                 "fin": bool(e.result.get("fin"))} for e in sorted(self.ergs.values(), key=lambda e: e.lane) if e.result]
+
+    def tick(self):
+        ergs = list(self.ergs.values())
+        mode, goal = self.goal()
+        if mode not in ("meters", "calories", "time") or goal <= 0: mode, goal = None, 0
+        # Bike ×2 dall'app (fuori dalle batterie di gara): la bike conta la meta' dei metri, quindi traguardo doppio
+        fx = lambda e: 2 if self.bike_x2 and not self.heat and self.tipi.get(e.lane) == "bike" else 1
+        working = [e for e in ergs if e.step(mode, goal * fx(e) if mode == "meters" else goal)]
+        for e in ergs:                                    # diagnostica: monitor collegato che non manda piu' dati
+            zitto = e.connected and time.time() - e.ultimo_dato > 8
+            if zitto and not e.muto:
+                log("corsia %d: il monitor non manda dati da 8 s (stato %d, tempo %.1f, metri %.1f)" % (e.lane, e.wstate, e.t, e.m))
+            e.muto = zitto
+        # tasto MENU sul monitor (tempo e metri tornano a zero): il punteggio di quell'erg sparisce anche dalla TV.
+        # Non durante una batteria di gara, dove i risultati servono allo staff per salvarli negli score.
+        if not self.heat:
+            for e in ergs:
+                if e.connected and e.menu_da and time.time() - e.menu_da >= 2 and (e.result or e.best):
+                    e.clear(); e.was_active = False
+                    log("corsia %d: MENU sul monitor, punteggio tolto dalla TV" % e.lane)
+        results = [e for e in ergs if e.result]
+        state = None
+        if self.phase in ("idle", "done") and working:
+            for e in ergs:                               # nuova gara: via i risultati vecchi
+                if e not in working: e.clear()
+            self.phase = "running"; self.t_start = time.time(); self.t_end = None
+            log("PARTENZA" + (" - " + self.heat.get("titolo", "") if self.heat else ""))
+            state = (3, "ready")                         # un messaggio di reset, poi 'race running'
+        elif self.phase == "running" and not working and results:
+            self.phase = "done"; self.t_end = time.time()
+            log("FINE - " + ", ".join("%d:%s" % (e.lane, fmt(e.result["t"])) for e in sorted(results, key=lambda e: e.lane)))
+        elif self.phase in ("running", "done") and not working and not results and not self.heat \
+                and not any(e.active or e.best for e in ergs):
+            self.phase = "idle"; self.t_start = self.t_end = None    # tutti tornati al menu: TV pulita
+        # pezzo finito da piu' di 10 minuti (fuori da una batteria di gara): gli erg ormai spenti escono dalla
+        # classifica, invece di restare in grigio sulla WOD TV fino al pezzo successivo
+        if self.phase == "done" and not self.heat and self.t_end and time.time() - self.t_end > 600:
+            for e in ergs:
+                if e.result and not e.connected: e.clear()
+        if state is None:
+            state = {"idle": (3, "ready"), "running": (9, "race running"), "done": (12, "final results")}[self.phase]
+        if mode is None:                                  # automatico: distanza letta dai monitor
+            targets = {e.target / fx(e) for e in ergs if e.connected and (e.active or e.result)}
+            mode, goal = "meters", (int(targets.pop()) if len(targets) == 1 else 0)
+        dist = goal if mode == "meters" else 0
+        el = ((self.t_end or time.time()) - self.t_start) if self.t_start else 0
+        names = {int(c.get("lane") or 0): str(c.get("nome") or "") for c in (self.heat or {}).get("corsie") or []}
+        shown = [e for e in ergs if e.connected or e.result or e.lane in names]
+        rows = []
+        for e in sorted(shown, key=lambda e: e.lane):
+            r = e.row()
+            if names.get(e.lane): r["name"] = names[e.lane]
+            if fx(e) > 1: r["fx"] = fx(e)              # le TV dividono i metri della bike per fx (Bike ×2)
+            rows.append(r)
+        seen = {r["lane"] for r in rows}
+        for ln in sorted(n for n in names if n and n not in seen):   # atleti della batteria su erg non ancora collegati
+            rows.append({"lane": ln, "name": names[ln], "meters": 0, "time": 0, "pace": 0, "spm": 0, "watts": 0,
+                         "calories": 0, "finished": False, "connected": False})
+        rows.sort(key=lambda r: r["lane"])
+        disp = dict(self.cfg["display"])
+        if self.heat:
+            disp["race"] = "%s · %s" % (self.heat.get("gara", ""), self.heat.get("titolo", ""))
+        disp["view"] = self.view()
+        disp["slug"] = self.slug()
+        disp["attrezzo"] = str((self.heat or {}).get("attrezzo") or "ROW")   # ROW, SKI, BIKE: barca, sciatore o bici nella vista erg
+        if self.abbina: disp["abbina"] = self.abbina
+        self.last = {"display": disp,
+                "race_status": {"state": state[0], "state_desc": state[1]},
+                "race_info": {"mode": mode, "goal": goal, "elapsed": round(el, 1)},
+                "race_definition": {"distance": dist},
+                "race_data": {"data": rows}}
+        return self.last
+
+def fmt(s):
+    return "%d:%04.1f" % (int(s // 60), s - 60 * int(s // 60))
+
+# ------------------------------------------------------------------ mini server HTTP + WebSocket (solo stdlib)
+class Server:
+    def __init__(self, port, cfg, race):
+        self.port, self.clients, self.cfg, self.race = port, set(), cfg, race
+        self.cloud = None
+
+    # --- API della pagina impostazioni
+    def api_state(self):
+        live = self.race.ergs
+        ergs = [{"key": k, "lane": int(v.get("lane", 0) or 0), "name": v.get("name", ""),
+                 "connected": bool(k in live and live[k].connected)} for k, v in self.cfg["ergs"].items()]
+        ergs.sort(key=lambda x: x["lane"])
+        c = self.cloud
+        cloud = {"stato": c.stato, "codice": c.codice, "errore": c.errore} if c else {"stato": "spento"}
+        h = self.race.heat
+        heat = {"gara": h.get("gara", ""), "titolo": h.get("titolo", "")} if h else None
+        return {"display": self.cfg["display"], "ergs": ergs, "cloud": cloud, "heat": heat, "versione": VERSIONE}
+
+    def api_save(self, data):
+        d = data.get("display") or {}
+        disp = dict(self.cfg["display"])
+        if "race" in d: disp["race"] = str(d["race"])[:60]
+        if "targetType" in d or "target" in d:
+            tt = str(d.get("targetType", disp.get("targetType", "auto")))
+            t = int(d.get("target", disp.get("target", 0)) or 0)
+            lim = {"meters": (50, 100000, "metri"), "calories": (5, 5000, "calorie"), "time": (10, 36000, "secondi")}
+            if tt not in lim: tt, t = "auto", 0
+            elif not lim[tt][0] <= t <= lim[tt][1]: return "Target non valido: deve essere tra %d e %d %s." % lim[tt]
+            disp["targetType"], disp["target"] = tt, t
+        if "view" in d:
+            disp["view"] = "barche" if d["view"] == "barche" else "classifica"
+        if "accent" in d:
+            a = str(d["accent"])
+            if len(a) != 7 or a[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in a[1:]): return "Colore non valido."
+            disp["accent"] = a
+        new = {k: dict(v) for k, v in self.cfg["ergs"].items()}
+        for e in data.get("ergs") or []:
+            k = e.get("key")
+            if k not in new: continue
+            lane = int(e.get("lane") or 0)
+            if not 1 <= lane <= 99: return "Il numero di ogni erg deve essere tra 1 e 99."
+            new[k] = {"lane": lane, "name": str(e.get("name") or "")[:24]}
+        lanes = [v["lane"] for v in new.values()]
+        dup = sorted({n for n in lanes if lanes.count(n) > 1})
+        if dup: return "Numero erg ripetuto: %s. Ogni erg deve avere un numero diverso." % ", ".join(map(str, dup))
+        if any(int(self.cfg["ergs"].get(k, {}).get("lane", 0) or 0) != v["lane"] for k, v in new.items()):
+            self.cfg["cloud"]["corsie_locali"] = True     # numeri cambiati qui: al prossimo sync vanno anche all'app
+        self.cfg["display"] = disp
+        self.cfg["ergs"].clear(); self.cfg["ergs"].update(new)
+        for k, e in self.race.ergs.items():
+            if k in new: e.lane, e.name = new[k]["lane"], new[k]["name"]
+        save_cfg(self.cfg)
+        log("impostazioni salvate")
+        return None
+
+    async def start(self):
+        srv = await asyncio.start_server(self.handle, "0.0.0.0", self.port)
+        log("WOD TV:       http://localhost:%d   (vista erg: /erg)" % self.port)
+        log("Impostazioni: http://<ip-raspberry>:%d/impostazioni  (da telefono o PC sulla stessa rete)" % self.port)
+        return srv
+
+    async def handle(self, r, w):
+        try:
+            head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)
+            lines = head.decode("latin1").split("\r\n")
+            method = lines[0].split(" ")[0].upper()
+            path = (lines[0].split(" ") + ["", ""])[1].split("?")[0]
+            hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
+            if hdr.get("upgrade", "").lower() == "websocket":
+                acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+                w.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % acc).encode())
+                await w.drain()
+                self.clients.add(w)
+                try:
+                    while True:                          # leggiamo solo per accorgerci della chiusura
+                        b = await r.readexactly(2)
+                        ln = b[1] & 0x7F
+                        if ln == 126: ln = struct.unpack(">H", await r.readexactly(2))[0]
+                        elif ln == 127: ln = struct.unpack(">Q", await r.readexactly(8))[0]
+                        if b[1] & 0x80: await r.readexactly(4)
+                        if ln: await r.readexactly(ln)
+                        if (b[0] & 0x0F) == 8: break
+                finally:
+                    self.clients.discard(w)
+                return
+            n = min(int(hdr.get("content-length", "0") or 0), 200000)
+            req = await asyncio.wait_for(r.readexactly(n), 10) if n else b""
+            js = lambda o, code="200 OK": (json.dumps(o, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", code)
+            if path == "/api/config" and method == "GET":
+                body, ctype, code = js(self.api_state())
+            elif path == "/api/config" and method == "POST":
+                try:
+                    err = self.api_save(json.loads(req.decode("utf-8") or "{}"))
+                except Exception as e:
+                    err = "Dati non validi (%s)" % e
+                body, ctype, code = js({"error": err}, "400 Bad Request") if err else js({"ok": True})
+            elif path == "/api/erg":
+                # dati degli erg per la WOD TV locale (stesso formato di ergTv dell'app), letti qui senza passare da Internet
+                righe = []
+                for x in ((self.race.con_aggiunte(self.race.last or {})).get("race_data") or {}).get("data") or []:
+                    x = dict(x)
+                    if self.race.tipi.get(int(x.get("lane") or 0)): x["tipo"] = self.race.tipi[int(x["lane"])]
+                    righe.append(x)
+                body, ctype, code = js({"ok": True, "online": True, "locale": True, "race_data": {"data": righe}})
+            elif path.strip("/") in WODTV_PAGINE:
+                body, ctype, code = (await asyncio.to_thread(pagina_tv, path.strip("/"))), "text/html; charset=utf-8", "200 OK"
+            elif path == "/api/reset" and method == "POST":
+                self.race.reset()
+                body, ctype, code = js({"ok": True})
+            elif path in ("/impostazioni", "/impostazioni/", "/settings", "/grosserg_impostazioni.html"):
+                with open(SETTINGS_PATH, "rb") as f:
+                    body, ctype, code = f.read(), "text/html; charset=utf-8", "200 OK"
+            elif path in ("/erg", "/erg/", "/barche", "/barche/", "/grosserg_barche.html"):
+                with open(BOATS_PATH, "rb") as f:
+                    body, ctype, code = f.read(), "text/html; charset=utf-8", "200 OK"
+            elif path == "/logo.png":
+                if os.path.exists(LOGO_PATH):
+                    with open(LOGO_PATH, "rb") as f:
+                        body, ctype, code = f.read(), "image/png", "200 OK"
+                else:
+                    body, ctype, code = b"", "text/plain", "404 Not Found"
+            elif path in ("/", "/grosserg", "/grosserg.html", "/index.html"):
+                with open(HTML_PATH, encoding="utf-8") as f:
+                    html = f.read()
+                html = html.replace("</head>", "<script>window.GROSSERG_WS='ws://'+location.host+'/ws'</script></head>", 1)
+                body, ctype, code = html.encode("utf-8"), "text/html; charset=utf-8", "200 OK"
+            else:
+                body, ctype, code = b"not found", "text/plain", "404 Not Found"
+            w.write(("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % (code, ctype, len(body))).encode() + body)
+            await w.drain()
+        except Exception:
+            pass
+        finally:
+            try: w.close()
+            except Exception: pass
+
+    def broadcast(self, obj):
+        p = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        n = len(p)
+        h = bytes([0x81, n]) if n < 126 else (bytes([0x81, 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x81, 127]) + struct.pack(">Q", n))
+        for w in list(self.clients):
+            try:
+                # pagina sparita dalla rete senza chiudere: i dati non partono e si accumulano, la si scollega
+                if w.transport.get_write_buffer_size() > 512 * 1024:
+                    self.clients.discard(w); w.close(); continue
+                w.write(h + p)
+            except Exception: self.clients.discard(w)
+
+# ------------------------------------------------------------------ Bluetooth
+def bluez_pm5(scollega=(), rimuovi=()):
+    """Legge da BlueZ (D-Bus, stessa libreria di bleak) i PM5 su TUTTI gli adattatori: {percorso: (nome, collegato)}.
+    Scollega i percorsi in `scollega` e cancella dalla memoria quelli in `rimuovi` (busctl --json non funziona qui)."""
+    async def lavora():
+        from dbus_fast import BusType, Message
+        from dbus_fast.aio import MessageBus
+        bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        try:
+            r = await bus.call(Message(destination="org.bluez", path="/", interface="org.freedesktop.DBus.ObjectManager",
+                                       member="GetManagedObjects"))
+            trovati = {}
+            for percorso, interfacce in r.body[0].items():
+                dev = interfacce.get("org.bluez.Device1")
+                if not dev: continue
+                nome = dev["Name"].value if "Name" in dev else ""
+                if nome.startswith("PM5"):
+                    trovati[percorso] = (nome, bool(dev["Connected"].value) if "Connected" in dev else False)
+            for percorso in scollega:
+                await bus.call(Message(destination="org.bluez", path=percorso, interface="org.bluez.Device1", member="Disconnect"))
+            for percorso in rimuovi:
+                await bus.call(Message(destination="org.bluez", path="/".join(percorso.split("/")[:4]),
+                                       interface="org.bluez.Adapter1", member="RemoveDevice", signature="o", body=[percorso]))
+            return trovati
+        finally:
+            bus.disconnect()
+    return asyncio.run(lavora())
+
+PULIZIA_ORA = 4                        # ogni notte alle 4 si cancella la memoria Bluetooth degli erg non collegati
+def pulisci_memoria_bt(tieni=()):
+    """Cancella da BlueZ (tutti gli adattatori) i PM5 non collegati: dopo un aggiornamento del firmware i dati salvati
+    possono non andare piu' bene e l'erg si collega e cade subito. I PM5 non si abbinano: si ritrovano da soli."""
+    try:
+        via = [p for p, (n, c) in bluez_pm5().items() if not c and n not in tieni]
+        if via: bluez_pm5(rimuovi=via)
+        log("memoria Bluetooth pulita: %d erg cancellati (si ritrovano da soli alla prossima accensione)" % len(via))
+        return len(via)
+    except Exception as e:
+        log("pulizia memoria Bluetooth non riuscita:", repr(e)); return -1
+
+def pm5_collegati_bluez():
+    """PM5 collegati a BlueZ su tutti gli adattatori (bluetoothctl vede solo quello predefinito): {percorso: nome}."""
+    return {p: n for p, (n, c) in bluez_pm5().items() if c}
+
+def libera_pm5(tieni=()):
+    """Scollega da BlueZ i PM5 rimasti collegati senza nessun programma che li legga (es. dopo un riavvio
+    o un aggiornamento di GrossErg): finche' restano collegati non si fanno trovare dalla scansione."""
+    # dalla v14 su tutti gli adattatori: un erg rimasto agganciato alla chiavetta restava acceso e mai collegato
+    try:
+        n = 0
+        for percorso, nome in pm5_collegati_bluez().items():
+            if nome in tieni: continue
+            bluez_pm5(scollega=[percorso])
+            log("liberato", nome, "(era rimasto collegato a BlueZ: %s)" % percorso.split("/")[3]); n += 1
+        return n
+    except Exception as e:
+        if time.time() - getattr(libera_pm5, "avvisato", 0) > 600:
+            libera_pm5.avvisato = time.time(); log("lettura BlueZ non riuscita, uso bluetoothctl:", repr(e))
+    try:
+        out = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True, timeout=10).stdout
+    except Exception as e:
+        log("bluetoothctl non disponibile:", e); return 0
+    n = 0
+    for riga in out.splitlines():
+        p = riga.strip().split(" ", 2)
+        if len(p) < 3 or p[0] != "Device" or not p[2].startswith("PM5") or p[2] in tieni:
+            continue
+        try:
+            info = subprocess.run(["bluetoothctl", "info", p[1]], capture_output=True, text=True, timeout=10).stdout
+            if "Connected: yes" in info:
+                subprocess.run(["bluetoothctl", "disconnect", p[1]], capture_output=True, text=True, timeout=15)
+                log("liberato", p[2], "(era rimasto collegato a BlueZ)"); n += 1
+        except Exception as e:
+            log("bluetoothctl:", e)
+    return n
+
+async def erg_task(dev, adapter, erg, lock, cfg):
+    from bleak import BleakClient
+    gone = asyncio.Event()
+    kw = {"adapter": adapter} if adapter else {}
+    client = BleakClient(dev, disconnected_callback=lambda _c: gone.set(), **kw)
+    erg.ultimo_ad = adapter
+    collegato_il = 0
+    try:
+        async with lock:
+            await client.connect(timeout=15)
+        try:
+            await client.write_gatt_char(U(0x34), bytes([int(cfg.get("sample_rate", 1))]), response=True)
+        except Exception as e:
+            log(erg.key, "sample rate non impostato:", e)
+        await client.start_notify(U(0x31), lambda _h, d: erg.on31(bytes(d)))
+        await client.start_notify(U(0x32), lambda _h, d: erg.on32(bytes(d)))
+        await client.start_notify(U(0x33), lambda _h, d: erg.on33(bytes(d)))
+        erg.connected = True; erg.ultimo_dato = time.time()
+        collegato_il = erg.attivo_il = time.time()
+        erg.stacca = asyncio.Event()
+        log("collegato", erg.key, "corsia", erg.lane, "(%s)" % (adapter or "default"))
+        attese = [asyncio.ensure_future(gone.wait()), asyncio.ensure_future(erg.stacca.wait())]
+        await asyncio.wait(attese, return_when=asyncio.FIRST_COMPLETED)
+        for a in attese: a.cancel()
+        if erg.stacca.is_set() and not gone.is_set():
+            log("staccato", erg.key, "corsia", erg.lane, "(fermo da %d minuti: cosi' il monitor si spegne)" % max(1, erg.fermo // 60))
+    except Exception as e:
+        log("errore", erg.key, repr(e))
+    finally:
+        erg.connected = False
+        try: await client.disconnect()
+        except Exception: pass
+        log("scollegato", erg.key)
+        # caduto da solo pochi secondi dopo il collegamento: si conta (al prossimo giro si prova l'altro adattatore,
+        # dopo 3 cadute di fila lo si lascia in pace qualche minuto, cosi' il monitor non resta acceso per sempre)
+        if collegato_il and gone.is_set() and not (erg.stacca and erg.stacca.is_set()) and time.time() - collegato_il < 15:
+            erg.cadute = getattr(erg, "cadute", 0) + 1
+            if erg.cadute >= 3:
+                erg.pausa_fino = time.time() + 180; erg.cadute = 0
+                log(erg.key, "corsia", erg.lane, "cade subito dopo il collegamento: riprovo tra 3 minuti")
+        elif collegato_il and time.time() - collegato_il >= 30:
+            erg.cadute = 0
+
+# Il PM5 resta acceso finche' e' collegato via Bluetooth: un erg fermo da RIPOSO_DOPO secondi (e fuori da una
+# batteria in corso) si scollega, cosi' il monitor si spegne da solo. Quando qualcuno tira la maniglia il PM5 si
+# riaccende e si ricollega in pochi secondi (metri e tempo li tiene il monitor, non si perde niente).
+RIPOSO_DOPO = 240
+def adattatori_bt():
+    """Adattatori Bluetooth presenti (hci0 interno, hci1 chiavetta USB, …)."""
+    try:
+        return sorted(n for n in os.listdir("/sys/class/bluetooth") if n.startswith("hci") and n[3:].isdigit())
+    except OSError:
+        return []
+
+def accendi_adattatori(adapters):
+    """Accende gli adattatori Bluetooth spenti (es. la chiavetta USB dopo un riavvio). Ritorna quelli accesi adesso."""
+    accesi = []
+    try:
+        subprocess.run(["rfkill", "unblock", "bluetooth"], capture_output=True, timeout=5)
+    except Exception:
+        pass
+    for a in adapters:
+        if not a: continue
+        try:
+            st = subprocess.run(["busctl", "get-property", "org.bluez", "/org/bluez/" + a, "org.bluez.Adapter1", "Powered"],
+                                capture_output=True, text=True, timeout=5).stdout.strip()
+            if st == "b false":
+                subprocess.run(["busctl", "set-property", "org.bluez", "/org/bluez/" + a, "org.bluez.Adapter1", "Powered", "b", "true"],
+                               capture_output=True, text=True, timeout=5)
+                log("Bluetooth: %s era spento, acceso" % a); accesi.append(a)
+        except Exception as e:
+            log("Bluetooth: %s non controllabile:" % a, e)
+    return accesi
+
+ANNUNCI = {}                           # nome PM5 -> (firma dell'ultimo annuncio Bluetooth, quando): per capire il tasto Connect
+
+def firma_annuncio(d, adv):
+    """Riassunto leggibile dell'annuncio Bluetooth di un PM5 (nome, servizi, dati del produttore, flag)."""
+    if adv is None:
+        return "nome=%s" % (d.name or "?")
+    parti = ["nome=%s" % (adv.local_name or d.name or "?")]
+    try:
+        if adv.service_uuids:
+            parti.append("servizi=" + ",".join(sorted(u.split("-")[0] for u in adv.service_uuids)))
+        if adv.manufacturer_data:
+            parti.append("produttore=" + ",".join("%04x:%s" % (k, bytes(v).hex()) for k, v in sorted(adv.manufacturer_data.items())))
+        if adv.service_data:
+            parti.append("dati=" + ",".join("%s:%s" % (k.split("-")[0], bytes(v).hex()) for k, v in sorted(adv.service_data.items())))
+        if adv.tx_power is not None:
+            parti.append("tx=%s" % adv.tx_power)
+        pd = getattr(adv, "platform_data", None)
+        props = pd[1] if isinstance(pd, tuple) and len(pd) > 1 and isinstance(pd[1], dict) else {}
+        for k in ("AdvertisingFlags", "Appearance", "Class", "AddressType", "Paired", "Bonded", "Trusted"):
+            if k in props:
+                v = props[k]
+                parti.append("%s=%s" % (k, bytes(v).hex() if isinstance(v, (bytes, bytearray, list)) else v))
+    except Exception as e:
+        parti.append("(lettura: %r)" % e)
+    return " ".join(parti)
+
+async def scansiona(ad):
+    """Cerca i PM5 con un adattatore: [(dispositivo, segnale, annuncio)], oppure None se l'adattatore non risponde."""
+    from bleak import BleakScanner
+    kw = {"adapter": ad} if ad else {}
+    try:
+        try:
+            r = await BleakScanner.discover(timeout=5.0, return_adv=True, **kw)
+            return [(d, getattr(a, "rssi", None) or -999, a) for d, a in r.values()]
+        except TypeError:              # bleak vecchio senza return_adv
+            return [(d, getattr(d, "rssi", None) or -999, None) for d in await BleakScanner.discover(timeout=5.0, **kw)]
+    except Exception as e:
+        return e
+
+async def ble_manager(cfg, race):
+    lock = asyncio.Lock()
+    tasks, where = {}, {}
+    # tutti gli adattatori presenti (con la chiavetta: interno + USB, gli erg si dividono tra i due), salvo scelta nel file
+    adapters = cfg.get("adapters") or adattatori_bt() or [None]
+    # circa 7 erg per adattatore: con due adattatori fino a 14 erg collegati insieme
+    max_erg = max(int(cfg.get("max_ergs", 8)), 7 * len(adapters)) if len(adapters) > 1 else int(cfg.get("max_ergs", 8))
+    log("Bluetooth: adattatori %s, fino a %d erg insieme" % (", ".join(a or "predefinito" for a in adapters), max_erg))
+    await asyncio.get_running_loop().run_in_executor(None, accendi_adattatori, adapters)
+    guasti, avvisato = {}, {}          # adattatore che non risponde -> da quando (gli erg vanno sugli altri)
+    pulito = time.strftime("%Y-%m-%d") if time.localtime().tm_hour >= PULIZIA_ORA else ""   # giorno dell'ultima pulizia
+    liberati = 0
+    riposo = {}                        # erg staccati perche' fermi: {nome: [quando, scansioni in cui non si e' visto]}
+    while True:
+        for k in [k for k, t in tasks.items() if t.done()]:
+            tasks.pop(k); where.pop(k, None)
+        ora = time.time()
+        dopo = race.riposo_sec
+        if not dopo: riposo.clear()                # spegnimento automatico disattivato dall'app: si ricollega tutto
+        for k in list(tasks):
+            e = race.ergs.get(k)
+            if not e or not e.connected or not e.stacca: continue
+            # attivo = qualcuno ci lavora adesso. Un monitor lasciato dentro un pezzo ma fermo (tempo e metri che non
+            # cambiano piu') non conta: prima restava acceso per sempre e bloccava lo spegnimento di tutti gli erg.
+            # (anche i colpi/minuto: il PM5 in pausa continua a mandare l'ultimo valore, quindi contano solo se si muove)
+            if (e.active or (e.spm or 0) > 0) and ora - e.mosso_il < 30: e.attivo_il = ora
+            # fermo dentro un pezzo (pausa durante un WOD): si stacca dopo 5 minuti; mai durante una batteria in corso
+            limite = max(dopo, 300) if e.active else dopo
+            if dopo and not (race.heat and race.phase == "running") and ora - e.attivo_il > limite and not e.stacca.is_set():
+                e.fermo = int(ora - e.attivo_il); e.stacca.set(); riposo[k] = [ora, 0]
+        # pulizia notturna della memoria Bluetooth (mai durante una batteria in corso)
+        oggi = time.strftime("%Y-%m-%d")
+        if pulito != oggi and time.localtime().tm_hour >= PULIZIA_ORA and not (race.heat and race.phase == "running"):
+            pulito = oggi
+            await asyncio.get_running_loop().run_in_executor(None, pulisci_memoria_bt, set(tasks))
+        # erg conosciuti ma non collegati a GrossErg: se sono rimasti agganciati a BlueZ li si libera (ogni 45 s)
+        if any(k not in tasks for k in cfg["ergs"]) and time.time() - liberati > 45:
+            liberati = time.time()
+            await asyncio.get_running_loop().run_in_executor(None, libera_pm5, set(tasks))
+        if len(tasks) < max_erg:
+            # la ricerca la fa un adattatore solo (il primo che risponde): con la ricerca su tutti e due insieme (v11-v12)
+            # i collegamenti andavano spesso in timeout. Gli erg poi si dividono tra gli adattatori come nella v10.
+            usabili = [a for a in adapters if a not in guasti] or list(adapters)
+            ad0 = usabili[0]
+            async with lock:
+                es = await scansiona(ad0)
+            if isinstance(es, Exception) or es is None:
+                guasti[ad0] = time.time()
+                if time.time() - avvisato.get(ad0, 0) > 120:
+                    avvisato[ad0] = time.time(); log("scansione Bluetooth fallita (%s):" % (ad0 or "predefinito"), repr(es))
+                    await asyncio.get_running_loop().run_in_executor(None, accendi_adattatori, [ad0])
+                es = []
+            for a in [a for a in guasti if time.time() - guasti[a] > 60]:
+                guasti.pop(a)                  # dopo un minuto si riprova anche l'adattatore che non rispondeva
+            visti = {}                         # nome -> dispositivo trovato dalla ricerca
+            for d, rssi, adv in es:
+                if (d.name or "").startswith("PM5"):
+                    visti[d.name] = d
+                    f = firma_annuncio(d, adv)          # diagnostica: si scrive quando l'annuncio di un erg cambia
+                    if ANNUNCI.get(d.name, ("",))[0] != f:
+                        log("annuncio %s (segnale %s): %s" % (d.name, rssi, f))
+                    ANNUNCI[d.name] = (f, time.time())
+            for k in list(riposo):             # non si vede da 2 scansioni: si e' spento, al prossimo risveglio si ricollega
+                if k in visti: riposo[k][1] = 0
+                else:
+                    riposo[k][1] += 1
+                    if riposo[k][1] >= 2: riposo.pop(k)
+            for name, d in visti.items():
+                if name in tasks or len(tasks) >= max_erg:
+                    continue
+                if name in riposo and time.time() - riposo[name][0] < 300:
+                    continue                   # appena staccato e ancora acceso: gli si lascia il tempo di spegnersi
+                e = race.ergs.get(name)
+                if e and time.time() < getattr(e, "pausa_fino", 0):
+                    continue                   # cadeva subito dopo ogni collegamento: in pausa qualche minuto
+                scelta = usabili
+                if e and getattr(e, "cadute", 0) and len(usabili) > 1:
+                    scelta = [a for a in usabili if a != getattr(e, "ultimo_ad", None)] or usabili   # appena caduto: l'altro
+                carico = list(where.values())
+                ad = min(scelta, key=lambda a: carico.count(a))   # adattatore meno carico
+                where[name] = ad
+                # con l'adattatore che ha fatto la ricerca si usa l'oggetto trovato; con un altro si passa l'indirizzo,
+                # cosi' BlueZ cerca l'erg attraverso quell'adattatore (come nella v10)
+                tasks[name] = asyncio.create_task(erg_task(d if ad == ad0 else d.address, ad, race.erg(name), lock, cfg))
+        await asyncio.sleep(8)
+
+# ------------------------------------------------------------------ simulazione (prova senza erg)
+async def simulate(n, race):
+    def p31(t, m, ws, dist): return struct.pack("<I", int(t * 100))[:3] + struct.pack("<I", int(m * 10))[:3] + bytes([0, 0, ws, 1, 0]) + bytes(3) + struct.pack("<I", dist)[:3] + bytes([0x80, 110])
+    def p32(t, v, spm): pace = int(50000 / v) if v > 0 else 0; return struct.pack("<I", int(t * 100))[:3] + struct.pack("<HBBHH", int(v * 1000), spm, 255, pace, pace) + bytes(6)
+    def p33(t, cal): return struct.pack("<I", int(t * 100))[:3] + bytes([0]) + struct.pack("<HH", 200, int(cal)) + bytes(12)
+    ergs = [race.erg("PM5 43000000%d" % (i + 1)) for i in range(n)]
+    for e in ergs: e.connected = True
+    while True:
+        mode, goal = race.goal()
+        dist = goal if mode == "meters" and goal > 0 else 300
+        for e in ergs: e.on31(p31(0, 0, 0, dist))
+        await asyncio.sleep(4)
+        st = [{"t0": time.time() + random.random() * 1.5, "v": 4.3 + random.random() * 0.9, "m": 0.0, "end": None} for _ in ergs]
+        last = time.time()
+        while not all(s["end"] for s in st):
+            await asyncio.sleep(0.25)
+            now = time.time(); dt = now - last; last = now
+            for e, s in zip(ergs, st):
+                if now < s["t0"] or s["end"]: continue
+                s["v"] = max(3.8, min(5.6, s["v"] + (random.random() - .5) * .08)); s["m"] += s["v"] * dt
+                t = now - s["t0"]
+                if s["m"] >= dist: s["m"] = dist; s["end"] = t
+                e.on31(p31(t, s["m"], 10 if s["end"] else 1, dist)); e.on32(p32(t, s["v"], 30)); e.on33(p33(t, s["m"] / 15))
+        await asyncio.sleep(6)
+        for e in ergs[::2]: e.on31(p31(0, 0, 0, dist))    # meta' degli atleti torna al menu: i risultati devono restare
+        await asyncio.sleep(45 if race.heat else 6)
+
+# ------------------------------------------------------------------ app GrossBox (cloud)
+class CloudError(Exception):
+    def __init__(self, msg, codice=""):
+        super().__init__(msg); self.codice = codice or ""
+
+def ip_locale():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80)); ip = s.getsockname()[0]; s.close()
+        return ip
+    except Exception:
+        return ""
+
+def aggiorna(versione):
+    """Scarica la nuova versione da grossbox.app/erg/pi/ e riparte (come porta.py)."""
+    nuovi = []
+    try:
+        for remoto, locale in FILE_AGGIORNATI:
+            with urllib.request.urlopen(AGGIORNA_URL + remoto + "?v=%d" % versione, timeout=30) as r:
+                dati = r.read()
+            if remoto.endswith(".txt") and ("VERSIONE = %d " % versione).encode() not in dati:
+                raise RuntimeError("versione %d non ancora pubblicata" % versione)
+            if len(dati) < 1000:
+                raise RuntimeError("%s troppo corto" % remoto)
+            nuovi.append((os.path.join(HERE, locale), dati))
+    except Exception as e:
+        log("aggiornamento non riuscito:", e); return
+    for percorso, dati in nuovi:
+        with open(percorso + ".nuovo", "wb") as f:
+            f.write(dati)
+    for percorso, _ in nuovi:
+        os.replace(percorso + ".nuovo", percorso)
+    log("aggiornato alla versione %d: riparto" % versione)
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+def ripara_pagine():
+    """Dalla v3 le pagine del Raspberry stanno su grossbox.app/erg/pi/ (in erg/ ci sono quelle per le TV cloud):
+    al primo avvio dopo l'aggiornamento si scaricano da li' le pagine giuste per la TV in sala."""
+    segno = os.path.join(HERE, ".pagine_v%d" % VERSIONE)
+    if os.path.exists(segno):
+        return
+    try:
+        for remoto, locale in FILE_AGGIORNATI[1:]:
+            with urllib.request.urlopen(AGGIORNA_URL + remoto + "?v=%d" % VERSIONE, timeout=30) as r:
+                dati = r.read()
+            if len(dati) < 1000:
+                raise RuntimeError("%s troppo corto" % remoto)
+            with open(os.path.join(HERE, locale) + ".nuovo", "wb") as f:
+                f.write(dati)
+            os.replace(os.path.join(HERE, locale) + ".nuovo", os.path.join(HERE, locale))
+        open(segno, "w").close()
+        log("pagine della TV aggiornate da", AGGIORNA_URL)
+    except Exception as e:
+        log("pagine della TV non aggiornate (riprovo al prossimo avvio):", e)
+
+# ------------------------------------------------------------------ diagnostica a distanza
+# L'admin dall'app chiede una delle voci qui sotto (solo queste: niente comandi liberi); il Raspberry la riceve con la
+# sincronizzazione e manda la risposta alla chiamata dopo. Per vedere log e Bluetooth senza entrare in SSH.
+def _cmd(args, timeout=20):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout or "").strip() or (r.stderr or "").strip()
+    except Exception as e:
+        return "(%s non disponibile: %s)" % (args[0], e)
+
+def _ping(host):
+    out = _cmd(["ping", "-c", "10", "-i", "0.3", "-W", "2", host], timeout=25)
+    righe = [l for l in out.splitlines() if "packet loss" in l or "rtt" in l or "non disponibile" in l]
+    return " | ".join(righe) or out[-200:]
+
+def _conn_wifi():
+    for l in _cmd(["nmcli", "-t", "-f", "NAME,DEVICE", "con", "show", "--active"]).splitlines():
+        if l.endswith(":wlan0"): return l[:-len(":wlan0")].replace("\\:", ":")
+    return ""
+
+def risparmio_wifi():
+    con = _conn_wifi()
+    return "scheda: %s | connessione %s: %s (2 = spento, 3 = acceso, 0 = predefinito)" % (
+        _cmd(["iw", "dev", "wlan0", "get", "power_save"]) or "?", con or "?",
+        _cmd(["nmcli", "-g", "802-11-wireless.powersave", "con", "show", con]) if con else "?")
+
+def spegni_risparmio_wifi():
+    """Risparmio energetico del Wi-Fi spento (fa salire i tempi in rete locale): sulla connessione salvata e subito."""
+    con = _conn_wifi()
+    if not con: return "connessione Wi-Fi attiva non trovata"
+    righe = ["prima: " + risparmio_wifi()]
+    r1 = _cmd(["nmcli", "con", "mod", con, "802-11-wireless.powersave", "2"])
+    righe.append("salvato nella connessione: " + (r1 or "ok"))
+    r2 = _cmd(["nmcli", "dev", "reapply", "wlan0"], timeout=30)
+    righe.append("applicato subito: " + (r2 or "ok"))
+    if "rror" in r2 and "rror" not in r1:
+        righe.append("riconnessione del Wi-Fi: " + (_cmd(["nmcli", "con", "up", con], timeout=40) or "ok"))
+    time.sleep(3)
+    righe.append("dopo: " + risparmio_wifi())
+    log("diagnostica: risparmio energetico del Wi-Fi spento")
+    return "\n".join(righe)
+
+def diagnostica_rete():
+    """Wi-Fi, indirizzo e DHCP, ping al router e a Internet, DNS, chiamate all'app delle ultime ore."""
+    gw = ""
+    for l in _cmd(["ip", "route"]).splitlines():
+        if l.startswith("default"):
+            p = l.split()
+            if "via" in p: gw = p[p.index("via") + 1]
+            break
+    righe = ["GrossErg versione %d su %s (%s)" % (VERSIONE, socket.gethostname(), ip_locale()), "",
+             "Wi-Fi:", _cmd(["iw", "dev", "wlan0", "link"]) or "(nessun dato)", "",
+             "risparmio energetico Wi-Fi: " + risparmio_wifi(), "",
+             "reti viste (in uso con *):", _cmd(["nmcli", "-t", "-f", "IN-USE,SSID,BSSID,CHAN,SIGNAL,RATE", "dev", "wifi", "list", "--rescan", "no"]), "",
+             "indirizzo, DNS e DHCP:", _cmd(["nmcli", "-f", "IP4,DHCP4", "dev", "show", "wlan0"]), "",
+             "ping router %s: %s" % (gw or "?", _ping(gw) if gw else "router non trovato"),
+             "ping 1.1.1.1: %s" % _ping("1.1.1.1"),
+             "DNS www.asdgrossbox.com: %s" % (_cmd(["getent", "hosts", "www.asdgrossbox.com"]).splitlines() or ["non risolto"])[0], "",
+             "chiamate all'app:", RETE.riassunto(), "",
+             "eventi di rete nelle ultime 24 ore (NetworkManager):",
+             _cmd(["journalctl", "-u", "NetworkManager", "--since", "-24h", "--no-pager", "-o", "short", "-g",
+                   "dhcp4|state change|disconnect|deauth|reason|lease|CTRL-EVENT"], timeout=20)[-6000:] or "(nessuno o non leggibile)"]
+    return "\n".join(righe)
+
+def diagnostica(tipo, race):
+    collegati = {k for k, e in race.ergs.items() if e.connected}
+    if tipo == "stato":
+        temp = ""
+        try:
+            with open("/sys/class/thermal/thermal_zone0/temp") as f:
+                temp = "%.1f °C" % (int(f.read().strip()) / 1000)
+        except Exception:
+            pass
+        righe = ["GrossErg versione %d su %s (%s)" % (VERSIONE, socket.gethostname(), ip_locale()),
+                 "acceso da: " + _cmd(["uptime", "-p"]), "temperatura: " + (temp or "?"),
+                 "servizi: grosserg " + _cmd(["systemctl", "is-active", "grosserg"]) + ", bluetooth " + _cmd(["systemctl", "is-active", "bluetooth"]),
+                 "fase: %s, spegnimento monitor: %s" % (race.phase, ("%d min" % (race.riposo_sec // 60)) if race.riposo_sec else "no"),
+                 "erg collegati (%d): %s" % (len(collegati), ", ".join(sorted("%s n.%s" % (k, race.ergs[k].lane) for k in collegati)) or "nessuno"),
+                 "", "memoria:", _cmd(["free", "-m"]), "", "disco:", _cmd(["df", "-h", "/"])]
+        return "\n".join(righe)
+    if tipo == "log":
+        return _cmd(["journalctl", "-u", "grosserg", "-n", "150", "--no-pager", "-o", "cat"])
+    if tipo == "bluetooth":
+        righe = ["adattatori:"]
+        for a in adattatori_bt() or ["hci0"]:
+            righe.append("  %s: %s" % (a, _cmd(["busctl", "get-property", "org.bluez", "/org/bluez/" + a, "org.bluez.Adapter1", "Powered"])))
+        righe.append("erg nella memoria Bluetooth:")
+        try:
+            for p, (n, c) in sorted(bluez_pm5().items(), key=lambda x: x[1][0]):
+                righe.append("  %s %s %s%s" % (n, p.split("/")[3], "collegato" if c else "non collegato",
+                                               " (letto da GrossErg)" if n in collegati else (" (APPESO)" if c else "")))
+        except Exception as e:
+            righe.append("  lettura non riuscita: %r" % e)
+        righe.append("ultimi annunci Bluetooth visti:")
+        for n, (f, t) in sorted(ANNUNCI.items()):
+            righe.append("  %s, %d s fa: %s" % (n, time.time() - t, f))
+        return "\n".join(righe)
+    if tipo == "pulisci":
+        n = pulisci_memoria_bt(collegati)
+        return "memoria Bluetooth pulita: %d erg cancellati" % n if n >= 0 else "pulizia non riuscita (vedi log)"
+    if tipo == "libera":
+        return "erg appesi liberati: %d" % libera_pm5(collegati)
+    if tipo == "rete":
+        return diagnostica_rete()
+    if tipo == "wifi":
+        return spegni_risparmio_wifi()
+    if tipo == "riavvia":
+        return "GrossErg riparte adesso"
+    raise ValueError("voce di diagnostica sconosciuta: %s" % tipo)
+
+class RegistroRete:
+    """Chiamate all'app delle ultime ore: quante, quanto lente, quali errori (per la diagnostica "rete")."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ok_t, self.err_t = [], []          # (ora, durata) delle riuscite, (ora, tipo, finale) degli errori
+        self.recuperi = 0
+
+    def _taglia(self):
+        lim = time.time() - 6 * 3600
+        self.ok_t = [x for x in self.ok_t if x[0] > lim][-20000:]
+        self.err_t = [x for x in self.err_t if x[0] > lim][-500:]
+
+    def ok(self, durata):
+        with self.lock:
+            self.ok_t.append((time.time(), durata)); self._taglia()
+
+    def errore(self, msg, finale=False):
+        tipo = msg
+        for k in ("Connection reset", "timed out", "Timeout", "name resolution", "Network is unreachable", "handshake", "Gateway", "refused"):
+            if k in msg: tipo = k; break
+        with self.lock:
+            self.err_t.append((time.time(), tipo[:60], finale)); self._taglia()
+        if not finale:
+            log("chiamata all'app non riuscita (%s): riprovo subito" % tipo[:60])
+
+    def recuperata(self):
+        with self.lock:
+            self.recuperi += 1
+        log("secondo tentativo riuscito")
+
+    def riassunto(self):
+        with self.lock:
+            ok_t, err_t, rec = list(self.ok_t), list(self.err_t), self.recuperi
+        ora = time.time(); righe = []
+        for ore in (1, 6):
+            o = [d for t, d in ok_t if t > ora - ore * 3600]
+            e = [x for x in err_t if x[0] > ora - ore * 3600]
+            lente = sum(1 for d in o if d > 3)
+            media = (sum(o) / len(o)) if o else 0
+            righe.append("ultime %d ore: %d chiamate riuscite (media %.2f s, max %.1f s, oltre 3 s: %d), errori %d (%d persi dopo il secondo tentativo)"
+                         % (ore, len(o), media, max(o) if o else 0, lente, len(e), sum(1 for x in e if x[2])))
+        righe.append("secondi tentativi riusciti da quando GrossErg e' acceso: %d" % rec)
+        if err_t:
+            righe.append("ultimi errori:")
+            for t, tipo, fin in err_t[-25:]:
+                righe.append("  %s %s%s" % (time.strftime("%d/%m %H:%M:%S", time.localtime(t)), tipo, " (perso)" if fin else " (recuperato al 2o tentativo)" ))
+        return "\n".join(righe)
+
+RETE = RegistroRete()
+
+class Cloud:
+    def __init__(self, cfg, race):
+        self.cfg, self.race = cfg, race
+        self.stato, self.codice, self.errore = "offline", "", ""
+        self.ack = None                # (batteria, azzeramento) i cui risultati l'app ha già ricevuto
+        self.veloce = False            # Erg view accesa sulla WOD TV: i dati vanno all'app piu' spesso
+        self.agg_tentato = 0
+        self._ultimo_errore = ""
+        self.diag_risposta = None      # risposta della diagnostica a distanza, da mandare con la prossima sincronizzazione
+        self.diag_in_corso = False
+        self._compiti = set()          # lavori in sottofondo (diagnostica): tenuti qui finche' non finiscono
+
+    def _call1(self, dati, timeout):
+        req = urllib.request.Request(API, data=json.dumps(dati).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.URLError as e:
+            raise RuntimeError("app non raggiungibile (%s)" % getattr(e, "reason", e))
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise RuntimeError("app: %s %s" % (e.__class__.__name__, e))
+
+    def call(self, dati, timeout=12):
+        # errori di rete passeggeri (connessione interrotta, timeout, DNS): un secondo tentativo subito, poi l'errore
+        t0 = time.time()
+        try:
+            d = self._call1(dati, timeout)
+        except RuntimeError as e:
+            RETE.errore(str(e))
+            time.sleep(1)
+            try:
+                d = self._call1(dati, timeout)
+                RETE.recuperata()
+            except RuntimeError as e2:
+                RETE.errore(str(e2), finale=True)
+                raise
+        RETE.ok(time.time() - t0)
+        if not d.get("ok"):
+            raise CloudError(d.get("errore") or "errore", d.get("codice"))
+        return d
+
+    async def acall(self, dati, timeout=12):
+        return await asyncio.to_thread(self.call, dati, timeout)
+
+    def err(self, msg):
+        self.stato, self.errore = "offline", msg
+        if msg != self._ultimo_errore:
+            log(msg); self._ultimo_errore = msg
+
+    async def run(self):
+        while True:
+            try:
+                if not self.cfg["cloud"].get("chiave"):
+                    await self.abbina()
+                else:
+                    await self.sync()
+                    self._ultimo_errore = ""
+            except CloudError as e:
+                if e.codice == "CHIAVE" or "Chiave non valida" in str(e):
+                    log("l'app non riconosce piu' questo Raspberry: nuovo abbinamento")
+                    self.cfg["cloud"]["chiave"] = ""; save_cloud(self.cfg)
+                    self.race.cloud_vista = None
+                else:
+                    self.err("app: %s" % e)
+                await asyncio.sleep(5)
+            except Exception as e:
+                self.err(str(e))
+                await asyncio.sleep(5)
+            # con l'Erg view accesa sulla WOD TV i dati partono ogni mezzo secondo, durante una gara ogni 1,5 s, se no ogni 3 s
+            await asyncio.sleep(0.5 if self.veloce else (1.5 if self.race.phase == "running" else 3))
+
+    async def abbina(self):
+        lettere = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        codice = "".join(secrets.choice(lettere) for _ in range(6))
+        while True:
+            try:
+                await self.acall({"azione": "ergAbbina", "codice": codice, "nome": socket.gethostname()})
+                break
+            except CloudError as e:
+                if "30 secondi" not in str(e): raise
+                await asyncio.sleep(30)
+        self.stato, self.codice, self.errore = "da abbinare", codice, ""
+        self.race.abbina = codice
+        log("=" * 52)
+        log("  ABBINA GROSSERG: app GrossBox -> GrossCompetition -> gara")
+        log("  -> scheda Rower, scrivi il codice   %s %s   (15 minuti)" % (codice[:3], codice[3:]))
+        log("=" * 52)
+        fine = time.time() + 15 * 60
+        try:
+            while time.time() < fine:
+                await asyncio.sleep(4)
+                try:
+                    r = await self.acall({"azione": "ergAbbina", "codice": codice})
+                except CloudError as e:
+                    if "scaduto" in str(e): break
+                    continue
+                except Exception:
+                    continue
+                if r.get("stato") == "confermato" and r.get("chiave"):
+                    self.cfg["cloud"]["chiave"] = r["chiave"]; save_cloud(self.cfg)
+                    self.stato = "collegato"
+                    log("abbinato all'app GrossBox")
+                    return
+            log("codice scaduto: ne creo uno nuovo")
+        finally:
+            self.codice = ""; self.race.abbina = ""
+
+    def applica_corsie(self, corsie):
+        """Numeri degli erg decisi nell'app (legati al numero di serie): valgono anche per gli erg spenti."""
+        R, ergs = self.race, self.cfg["ergs"]
+        for k, n in corsie.items():
+            try:
+                n = int(n)
+            except (TypeError, ValueError):
+                continue
+            if not 1 <= n <= 99: continue
+            ergs.setdefault(str(k), {"lane": n, "name": ""})["lane"] = n
+            if k in R.ergs: R.ergs[k].lane = n
+        usati = set()
+        for k in sorted(ergs, key=lambda k: (k not in corsie, k)):      # un erg che l'app non conosce non può avere un numero già usato
+            n = int(ergs[k].get("lane", 0) or 0)
+            if n in usati or not 1 <= n <= 99:
+                n = next(x for x in range(1, 100) if x not in usati)
+                ergs[k]["lane"] = n
+                if k in R.ergs: R.ergs[k].lane = n
+            usati.add(n)
+        save_cfg(self.cfg)
+        log("numeri degli erg dall'app:", ", ".join("%s=%s" % (k, v["lane"]) for k, v in sorted(ergs.items(), key=lambda x: x[1]["lane"])))
+
+    async def esegui_diag(self, dg):
+        tipo = str(dg.get("tipo") or "")
+        try:
+            testo, ok = await asyncio.wait_for(asyncio.to_thread(diagnostica, tipo, self.race), 120), True
+        except asyncio.TimeoutError:
+            testo, ok = "tempo scaduto (piu' di 2 minuti)", False
+        except Exception as e:
+            testo, ok = "errore: %r" % e, False
+        log("diagnostica dall'app:", tipo, "fatta" if ok else "non riuscita")
+        self.diag_risposta = {"id": dg["id"], "tipo": tipo, "ok": ok, "testo": str(testo)[-30000:]}
+        self.diag_in_corso = False
+
+    async def sync(self):
+        R = self.race
+        last = R.last or {}
+        heat = R.heat
+        dati = {"azione": "ergSync", "chiave": self.cfg["cloud"]["chiave"], "versione": VERSIONE, "ip": ip_locale(),
+                "porta": int(self.cfg["port"]), "fase": R.phase, "batteriaId": heat["id"] if heat else "",
+                "vista": (last.get("display") or {}).get("view", "classifica"), "accent": self.cfg["display"].get("accent", ""),
+                "info": last.get("race_info") or {}, "righe": (last.get("race_data") or {}).get("data") or [],
+                "ergs": [{"lane": int(v.get("lane", 0) or 0), "id": k, "connesso": bool(k in R.ergs and R.ergs[k].connected)}
+                         for k, v in self.cfg["ergs"].items()],
+                "corsieRev": int(self.cfg["cloud"].get("corsie_rev") or 0)}
+        if self.cfg["cloud"].get("corsie_locali"):
+            dati["corsieLocali"] = {k: int(v.get("lane", 0) or 0) for k, v in self.cfg["ergs"].items()}
+        if self.diag_risposta:
+            dati["diag"] = self.diag_risposta
+        mark = (heat["id"], R.reset_gen) if heat else None
+        if mark and R.phase == "done" and self.ack != mark:
+            dati["risultati"] = R.results(); dati["risultatiBatteria"] = heat["id"]
+        r = await self.acall(dati)
+        self.stato, self.errore = "collegato", ""
+        if "risultati" in dati and r.get("risultatiRicevuti") == heat["id"]:
+            self.ack = mark
+            log("risultati della batteria mandati all'app")
+        if "diag" in dati:
+            inviata, self.diag_risposta = dati["diag"], None
+            if inviata.get("tipo") == "riavvia" and inviata.get("ok"):
+                log("riavvio chiesto dalla diagnostica dell'app")
+                sys.stdout.flush()
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+        dg = r.get("diag")
+        if isinstance(dg, dict) and dg.get("id") and dg["id"] != self.cfg["cloud"].get("diag") and not self.diag_in_corso:
+            self.cfg["cloud"]["diag"] = dg["id"]; save_cloud(self.cfg)
+            self.diag_in_corso = True
+            c = asyncio.create_task(self.esegui_diag(dg))
+            self._compiti.add(c); c.add_done_callback(self._compiti.discard)
+        R.cloud_vista = r.get("vista") or "auto"
+        ag = r.get("aggiunte")
+        nuove = {}
+        if isinstance(ag, dict):
+            for k, v in ag.items():
+                if str(k).isdigit() and isinstance(v, dict):
+                    try: nuove[int(k)] = {"m": float(v.get("m") or 0), "cal": float(v.get("cal") or 0)}
+                    except (TypeError, ValueError): pass
+        if nuove != R.aggiunte:
+            R.aggiunte = nuove
+            log("aggiunte a mano dall'app:", ", ".join("erg %d %+.0f m %+.0f cal" % (k, v["m"], v["cal"]) for k, v in sorted(nuove.items())) or "nessuna")
+        if isinstance(r.get("tipi"), dict):
+            R.tipi = {int(k): str(v) for k, v in r["tipi"].items() if str(k).isdigit()}
+        x2 = bool(r.get("bikeX2"))
+        if x2 != R.bike_x2:
+            R.bike_x2 = x2
+            log("Bike x2 dall'app:", "attivo (traguardo della bike doppio a metri)" if x2 else "spento")
+        self.veloce = bool(r.get("veloce"))
+        rp = r.get("riposo")
+        if isinstance(rp, dict):                   # spegnimento dei monitor: minuti e acceso/spento dall'app
+            nuovo = 0 if rp.get("attivo") is False else max(60, min(3600, int(rp.get("minuti") or 4) * 60))
+            if nuovo != R.riposo_sec:
+                R.riposo_sec = nuovo
+                log("spegnimento automatico dei monitor:", ("dopo %d minuti" % (nuovo // 60)) if nuovo else "disattivato")
+        R.cloud_stile = r.get("stile") or None
+        if "corsieLocali" in dati and r.get("corsieLocaliOk"):
+            self.cfg["cloud"].pop("corsie_locali", None); save_cloud(self.cfg)
+        rev = int(r.get("corsieRev") or 0)
+        if isinstance(r.get("corsie"), dict) and rev and rev != int(self.cfg["cloud"].get("corsie_rev") or 0):
+            self.applica_corsie(r["corsie"])
+            self.cfg["cloud"]["corsie_rev"] = rev; save_cloud(self.cfg)
+        b = r.get("batteria")
+        nuova = False
+        if b and (not R.heat or b.get("id") != R.heat.get("id")):
+            R.set_heat(b); nuova = True
+        elif not b and R.heat:
+            R.set_heat(None); nuova = True
+        c = r.get("comando") or {}
+        if c.get("id") and c["id"] != self.cfg["cloud"].get("comando"):
+            self.cfg["cloud"]["comando"] = c["id"]; save_cloud(self.cfg)
+            if c.get("tipo") == "reset" and not nuova:
+                R.reset()
+            elif c.get("tipo") == "pulisci":
+                R.pulisci_vista()
+        v = int(r.get("versione") or 0)
+        if v > VERSIONE and time.time() - self.agg_tentato > 3600:
+            self.agg_tentato = time.time()
+            log("nuova versione %d disponibile: aggiorno" % v)
+            await asyncio.to_thread(aggiorna, v)
+
+# ------------------------------------------------------------------ WOD TV in rete locale
+# La TV del box apre http://<ip-raspberry>:8080/wodtv90 (o /wodtv, anche in HDMI: http://localhost:8080/wodtv90): il Raspberry
+# scarica dal sito la stessa pagina della WOD TV (l'HTML dell'elemento della pagina /wodtv90), la adatta e la serve. Gli erg si leggono da /api/erg
+# qui accanto (niente giro su Internet); timer, WOD e iscritti arrivano dall'app come sul sito.
+TV_STATO = {}                          # pagina -> (quando, html)
+TV_RIFAI_SEC = 120                     # la copia si rinfresca al massimo ogni 2 minuti (e a ogni "Aggiorna TV" dopo 2 minuti)
+
+TV_REGIA = r"""<script>
+/* GrossErg: questa pagina gira sul Raspberry. Fa quello che sul sito fa la pagina Wix intorno alla TV:
+   stato del timer (ogni secondo), ora del server, WOD e iscritti alla prossima classe, mandati alla TV come messaggi. */
+(function(){
+  var API = 'https://www.asdgrossbox.com/_functions/gbapp';
+  var post = function(m){ window.postMessage(m, '*'); };
+  var call = function(azione, extra){ var b = { azione: azione }; for (var k in (extra || {})) b[k] = extra[k];
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b), cache: 'no-store' }).then(function(r){ return r.json(); }); };
+  var migliore = null, attuale = null, inLettura = false, eraFermo = false, firma = '', ultimaData = null;
+  var oraServer = function(){ return Date.now() + (migliore ? migliore.off : 0); };
+  var fermo = function(s){ return s && s.status === 'running' && oraServer() < s.startAt + (s.pausedMs || 0); };
+  function mostra(s){
+    if (s) { if (attuale && (s.v || 0) < (attuale.v || 0)) return; attuale = s; }
+    if (!attuale) return;
+    var st = attuale;
+    if (fermo(attuale)) { st = {}; for (var k in attuale) st[k] = attuale[k]; st.startAt = oraServer() - (attuale.pausedMs || 0); }
+    var m = { tipo: 'stato', stato: st };
+    if (migliore) m.offset = migliore.off;
+    post(m);
+  }
+  setInterval(function(){ var f = fermo(attuale); if (f || eraFermo) mostra(); eraFermo = f; }, 100);
+  function misuraOra(){ var t0 = Date.now();
+    return call('tvLive', { solo: 'ora' }).then(function(r){ var t1 = Date.now(), rtt = t1 - t0, off = r.ora - (t0 + t1) / 2;
+      if (!migliore || rtt <= migliore.rtt || t1 - migliore.t > 300000) migliore = { rtt: rtt, off: off, t: t1 }; }).catch(function(){}); }
+  function aggiornaTV(){ call('tvLive', { tv: 1 }).then(function(r){ if (r && r.tv) post({ tipo: 'tv', dati: r.tv }); else post({ tipo: 'erroreTV' }); }).catch(function(){ post({ tipo: 'erroreTV' }); }); }
+  function aggiorna(){
+    if (inLettura) return; inLettura = true;
+    call('tvLive').then(function(r){
+      if (r && r.stato) { mostra(r.stato); var k = (r.stato.data || '') + '|' + (r.stato.dataDel || ''); if (k !== ultimaData) { if (ultimaData !== null) aggiornaTV(); ultimaData = k; } }
+    }).catch(function(){ post({ tipo: 'errore' }); }).then(function(){ inLettura = false; });
+  }
+  function aggiornaIscritti(tutto){
+    call('tvIscritti', { firma: tutto ? '' : firma }).then(function(r){ if (!r || !r.ok || r.uguale) return; firma = r.firma || ''; post({ tipo: 'iscritti', classi: r.classi || [] }); }).catch(function(){});
+  }
+  window.addEventListener('message', function(e){ if (e.data && e.data.tipo === 'pronto') { aggiorna(); aggiornaTV(); aggiornaIscritti(true); } });
+  (function sinc(n){ if (n <= 0) { aggiorna(); return; } misuraOra().then(function(){ sinc(n - 1); }); })(5);
+  aggiornaTV();
+  setInterval(aggiorna, 1000);
+  setInterval(misuraOra, 30000);
+  setInterval(aggiornaTV, 60000);
+  aggiornaIscritti();
+  setInterval(aggiornaIscritti, 60000);
+})();
+</script>"""
+
+def adatta_tv(html):
+    """La pagina del sito, adattata per girare sul Raspberry. Ritorna (html, avvisi)."""
+    avvisi = []
+    def cambia(vecchio, nuovo, tutti=False):
+        nonlocal html
+        n = html.count(vecchio)
+        if not n or (n > 1 and not tutti):
+            avvisi.append("punto non trovato: " + vecchio[:50]); return
+        html = html.replace(vecchio, nuovo)
+    # Erg view: dati degli erg dal Raspberry, ogni 0,3 s
+    cambia("fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'ergTv' }), cache: 'no-store' })",
+           "fetch('/api/erg', { cache: 'no-store' })")
+    cambia("giro = setInterval(leggi, 500);", "giro = setInterval(leggi, 300);")
+    # "Aggiorna TV": si ricarica questa pagina (non quella del sito)
+    cambia("'https://www.asdgrossbox.com/' + (/90/.test(document.title) ? 'wodtv90' : 'wodtv')", "location.origin + location.pathname", tutti=True)
+    i = html.lower().rfind("</body>")
+    html = (html[:i] + TV_REGIA + "\n" + html[i:]) if i >= 0 else html + TV_REGIA
+    return html, avvisi
+
+def scarica_tv(nome):
+    """Indirizzo dell'HTML della TV sul sito (lo tiene l'app: lo comunica la TV quando si apre) -> HTML adattato."""
+    req = urllib.request.Request(API, data=json.dumps({"azione": "tvHtml"}).encode("utf-8"),
+                                 headers={"Content-Type": "text/plain;charset=utf-8", "User-Agent": "GrossErg/%d" % VERSIONE})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        url = ((json.loads(r.read().decode("utf-8")) or {}).get("pagine") or {}).get(nome) or ""
+    if not url.startswith("https://www-asdgrossbox-com.filesusr.com/html/"):
+        raise RuntimeError("l'app non conosce ancora l'indirizzo della TV /%s: apri una volta www.asdgrossbox.com/%s" % (nome, nome))
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 GrossErg"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        html = r.read().decode("utf-8", "replace")
+    if len(html) < 5000 or 'id="stage"' not in html:
+        raise RuntimeError("HTML della TV non valido (%d caratteri)" % len(html))
+    html, avvisi = adatta_tv(html)
+    for a in avvisi: log("WOD TV locale /%s: %s" % (nome, a))
+    return html
+
+TV_IN_AGGIORNAMENTO = set()
+
+def rinnova_tv(nome):
+    """Riscarica la TV dal sito e la mette da parte (gira in sottofondo: la TV intanto ha gia' la copia salvata)."""
+    try:
+        html = scarica_tv(nome)
+        with open(WODTV_PATH % nome + ".nuovo", "w", encoding="utf-8") as f:
+            f.write(html)
+        os.replace(WODTV_PATH % nome + ".nuovo", WODTV_PATH % nome)
+        TV_STATO[nome] = (time.time(), html)
+        log("WOD TV locale /%s aggiornata dal sito" % nome)
+    except Exception as e:
+        log("WOD TV locale /%s non aggiornata:" % nome, e)
+        q, h = TV_STATO.get(nome, (0, None))
+        if h: TV_STATO[nome] = (time.time() - TV_RIFAI_SEC + 60, h)   # si riprova tra un minuto
+    finally:
+        TV_IN_AGGIORNAMENTO.discard(nome)
+
+def pagina_tv(nome):
+    quando, html = TV_STATO.get(nome, (0, None))
+    if not html and os.path.exists(WODTV_PATH % nome):        # copia salvata (anche senza Internet)
+        try:
+            with open(WODTV_PATH % nome, encoding="utf-8") as f:
+                html = f.read()
+            quando = os.path.getmtime(WODTV_PATH % nome)
+        except Exception:
+            html = None
+    if html and time.time() - quando > TV_RIFAI_SEC:
+        # c'e' gia' una copia: si aspetta l'aggiornamento dal sito al massimo 6 secondi, poi si mostra la copia
+        # e l'aggiornamento continua in sottofondo (senza Internet la TV non resta ferma ad aspettare)
+        TV_STATO[nome] = (quando, html)
+        if nome not in TV_IN_AGGIORNAMENTO:
+            TV_IN_AGGIORNAMENTO.add(nome)
+            th = threading.Thread(target=rinnova_tv, args=(nome,), daemon=True)
+            th.start(); th.join(6)
+        return TV_STATO.get(nome, (0, html))[1].encode("utf-8")
+    if not html:
+        try:
+            html = scarica_tv(nome); quando = time.time()
+            with open(WODTV_PATH % nome + ".nuovo", "w", encoding="utf-8") as f:
+                f.write(html)
+            os.replace(WODTV_PATH % nome + ".nuovo", WODTV_PATH % nome)
+            log("WOD TV locale /%s aggiornata dal sito" % nome)
+        except Exception as e:
+            log("WOD TV locale /%s non aggiornata:" % nome, e)
+            if not html:
+                return ("<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='15'>"
+                        "<body style='background:#000;color:#fff;font:32px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
+                        "WOD TV in preparazione&hellip; (%s)</body>" % str(e)[:120]).encode("utf-8")
+        TV_STATO[nome] = (quando, html)
+    return html.encode("utf-8")
+
+# ------------------------------------------------------------------ main
+async def main():
+    ap = argparse.ArgumentParser(description="GrossErg BLE bridge")
+    ap.add_argument("--simulate", type=int, default=0, metavar="N", help="simula N erg senza Bluetooth")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--senza-cloud", action="store_true", help="non collegarti all'app GrossBox (solo TV locale)")
+    a = ap.parse_args()
+    cfg = load_cfg()
+    if not os.path.exists(LOGO_PATH):                    # vecchia installazione: logo dentro grosserg.html
+        try:
+            with open(HTML_PATH, encoding="utf-8") as f:
+                h = f.read()
+            i = h.find("data:image/png;base64,")
+            if i >= 0:
+                i += 22
+                with open(LOGO_PATH, "wb") as f:
+                    f.write(base64.b64decode(h[i:h.find("'", i)]))
+        except Exception as e:
+            log("logo non estratto:", e)
+    if a.port: cfg["port"] = a.port
+    if not os.path.exists(CFG_PATH) and not a.simulate: save_cfg(cfg)
+    race = Race(cfg)
+    srv = Server(int(cfg["port"]), cfg, race)
+    await srv.start()
+    if a.simulate:
+        cfg["ergs"] = {}; globals()["save_cfg"] = lambda c: None
+        asyncio.create_task(simulate(a.simulate, race))
+    else:
+        try:
+            import bleak  # noqa
+        except ImportError:
+            sys.exit("Manca la libreria 'bleak':  pip install bleak   (oppure prova con --simulate 8)")
+        asyncio.create_task(ble_manager(cfg, race))
+    if not a.senza_cloud:
+        await asyncio.get_running_loop().run_in_executor(None, ripara_pagine)
+        srv.cloud = Cloud(cfg, race)
+        asyncio.create_task(srv.cloud.run())
+    log("GrossErg versione %d" % VERSIONE)
+    while True:
+        srv.broadcast(race.con_aggiunte(race.tick()))
+        await asyncio.sleep(0.4)
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

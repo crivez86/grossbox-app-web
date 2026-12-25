@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; base-uri 'self'">
+<script>
+// app iPhone con i file dentro (indirizzo interno capacitor://): se si arriva qui dal sito (ritorno da Nexi), si torna ai file dell'app
+// solo nella 1.0.6 e successive (hanno il plugin Filesystem): nelle versioni che caricano il sito WEBVIEW_SERVER_URL è comunque capacitor://
+try { var W = window.WEBVIEW_SERVER_URL, CP = window.Capacitor; if (W && /^capacitor:/.test(W) && location.origin !== W && CP && CP.isPluginAvailable && CP.isPluginAvailable("Filesystem")) location.replace(W + "/index.html" + location.search); } catch (e) {}
+// app con i file dentro (GB_LOCALE = versione di questi file): passa alla versione scaricata da aggiorna.js,
+// oppure torna ai file dentro l'app se la versione scaricata non riesce ad aprirsi (2 tentativi)
+(function () {
+  try {
+    var V = window.GB_LOCALE, C = window.Capacitor, L = window.localStorage;
+    if (!V || !C || typeof C.nativePromise !== "function") return;
+    var pr = L.getItem("gbAggPronto"), pe = L.getItem("gbAggPercorso");
+    var cambia = function (path) { return C.nativePromise("WebView", "setServerBasePath", { path: path }).then(function () { return C.nativePromise("WebView", "persistServerBasePath", {}); }).catch(function () {}); };
+    if (window.GB_BUNDLE_V) {
+      C.nativePromise("WebView", "getServerBasePath", {}).then(function (r) { if (r && r.path) L.setItem("gbBase", r.path); }).catch(function () {});
+      // versione scaricata con un'altra versione dell'app (aggiornata da App Store): non si usa più
+      if (pr && L.getItem("gbAggSotto") !== window.GB_BUNDLE_V) { L.removeItem("gbAggPronto"); L.removeItem("gbAggPercorso"); return; }
+    }
+    if (pr && pe && pr !== V && pr !== L.getItem("gbAggNo")) { L.setItem("gbAggAvvii", "0"); cambia(pe); return; }
+    if (pr === V && L.getItem("gbAggOk") !== V) {
+      var n = +(L.getItem("gbAggAvvii") || 0) + 1;
+      L.setItem("gbAggAvvii", String(n));
+      if (n > 2 && L.getItem("gbBase")) { L.setItem("gbAggNo", V); L.removeItem("gbAggPronto"); L.removeItem("gbAggPercorso"); cambia(L.getItem("gbBase")); }
+    }
+  } catch (e) {}
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>GrossBox App</title>
+<meta name="description" content="App di GrossBox (ASD Grossfit, Rubano): prenota le classi, gestisci abbonamento, certificato e pagamenti.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0c0c0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GrossBox">
+<meta property="og:title" content="GrossBox App">
+<meta property="og:description" content="Prenota le classi e gestisci il tuo abbonamento GrossBox.">
+<meta property="og:image" content="https://static.wixstatic.com/media/0313be_3bb97fa966334e46b0d06ce1a28ca69c~mv2.png/v1/fill/w_600,h_600,al_c,q_85/GrossNew.png">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=favicon">
+<link rel="apple-touch-icon" href="https://www.asdgrossbox.com/_functions/gbappIcona?tipo=apple">
+<link rel="preconnect" href="https://www.asdgrossbox.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261224i">
+<style id="avvioCss">
+/* apertura animata: logo che "colpisce" con due tagli di luce a X, onda arancione e riflesso */
+#avvio{position:fixed;inset:0;z-index:9999;background:#0c0c0c;overflow:hidden;transition:opacity .4s ease,visibility .4s}
+#avvio.via{opacity:0;visibility:hidden}
+.av-scena{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.av-x i{position:absolute;left:50%;top:50%;width:70vmax;height:5px;margin:-2.5px 0 0 -35vmax;border-radius:3px;opacity:0;
+  background:linear-gradient(90deg,transparent,#fd7205 30%,#ffd19e 50%,#fd7205 70%,transparent);box-shadow:0 0 22px 2px rgba(253,114,5,.75)}
+.av-x i:nth-child(1){animation:avTaglioA .55s .05s cubic-bezier(.3,.7,.2,1) forwards}
+.av-x i:nth-child(2){animation:avTaglioB .55s .2s cubic-bezier(.3,.7,.2,1) forwards}
+@keyframes avTaglioA{0%{opacity:1;transform:rotate(36deg) translateX(-110vmax)}75%{opacity:1}100%{opacity:0;transform:rotate(36deg) translateX(110vmax)}}
+@keyframes avTaglioB{0%{opacity:1;transform:rotate(-36deg) translateX(110vmax)}75%{opacity:1}100%{opacity:0;transform:rotate(-36deg) translateX(-110vmax)}}
+.av-onda{position:absolute;left:50%;top:50%;width:130vmin;height:130vmin;margin:-65vmin 0 0 -65vmin;border-radius:50%;opacity:0;transform:scale(.25);
+  background:radial-gradient(circle,rgba(253,114,5,.5) 0,rgba(253,114,5,.16) 34%,transparent 64%);
+  animation:avOnda .9s .74s ease-out forwards,avRespira 1.8s 1.64s ease-in-out infinite alternate}
+@keyframes avOnda{0%{opacity:0;transform:scale(.25)}25%{opacity:1}100%{opacity:.45;transform:scale(1)}}
+@keyframes avRespira{from{opacity:.45;transform:scale(1)}to{opacity:.25;transform:scale(.9)}}
+.av-anello{position:absolute;left:50%;top:50%;width:40vmin;height:40vmin;margin:-20vmin 0 0 -20vmin;border-radius:50%;border:3px solid #fd7205;opacity:0;
+  animation:avAnello .7s .74s ease-out forwards}
+@keyframes avAnello{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(2.6)}}
+.av-logo{position:relative;width:min(80vw,360px);opacity:0;animation:avColpo .5s .44s cubic-bezier(.2,.9,.3,1.25) forwards}
+.av-logo img{display:block;width:100%;height:auto;-webkit-user-drag:none;user-select:none}
+.av-luce{position:absolute;inset:0;filter:brightness(2.3) saturate(.5);opacity:.85;
+  clip-path:polygon(-44% 0,-18% 0,-48% 100%,-74% 100%);animation:avLuce .75s 1.02s ease-in-out forwards}
+@keyframes avColpo{0%{opacity:0;transform:scale(1.9);filter:blur(10px)}55%{opacity:1;filter:blur(0)}100%{opacity:1;transform:scale(1);filter:blur(0)}}
+@keyframes avLuce{to{clip-path:polygon(136% 0,162% 0,132% 100%,106% 100%)}}
+.av-scena{animation:avScossa .3s .82s linear}
+@keyframes avScossa{20%{transform:translate(-5px,3px)}40%{transform:translate(4px,-4px)}60%{transform:translate(-3px,2px)}80%{transform:translate(2px,-1px)}}
+#avvio.via .av-logo{transform:scale(1.08);transition:transform .4s ease}
+/* Natale (28/11 - 6/1): solo l'immagine natalizia del logo, a tutto schermo su nero */
+#avvio.natale{background:#000}
+#avvio.natale .av-scena,#avvio.natale .av-barra{display:none}
+.av-natale{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity .3s}
+.av-natale.si{opacity:1}
+#avvio.natale.via .av-natale{transform:scale(1.04);transition:transform .4s ease}
+.av-barra{position:absolute;left:50%;bottom:calc(16vh + var(--sab, env(safe-area-inset-bottom,0px)));width:120px;height:3px;margin-left:-60px;border-radius:2px;
+  background:rgba(255,255,255,.12);overflow:hidden;opacity:0;transition:opacity .3s}
+#avvio.attesa .av-barra{opacity:1}
+.av-barra i{position:absolute;top:0;left:-40%;width:40%;height:100%;border-radius:2px;background:#fd7205;animation:avBarra 1s ease-in-out infinite}
+@keyframes avBarra{to{left:100%}}
+@media (prefers-reduced-motion:reduce){
+  .av-x,.av-luce,.av-anello{display:none}
+  .av-scena{animation:none}
+  .av-logo{animation:avComparsa .35s forwards}
+  .av-onda{animation:none;opacity:.35;transform:none}
+  @keyframes avComparsa{to{opacity:1}}
+}
+</style>
+<noscript><style>#avvio{display:none}</style></noscript>
+</head>
+<body>
+<div id="avvio" aria-hidden="true"><div class="av-scena">
+  <div class="av-onda"></div><div class="av-anello"></div>
+  <div class="av-x"><i></i><i></i></div>
+  <div class="av-logo"><img alt="" decoding="async"><img class="av-luce" alt="" decoding="async"></div>
+</div><div class="av-barra"><i></i></div></div>
+<script>
+// apertura animata: resta finché l'app non ha disegnato la prima schermata (minimo 1,6 s, a Natale 2 s; massimo 8 s)
+(function () {
+  var av = document.getElementById("avvio");
+  if (!av) return;
+  var src = "https://static.wixstatic.com/media/ece36a_42a19fcd89194e52be0920e7838d6aeb~mv2.png/v1/fit/w_900,h_900,q_90,enc_auto/logo.png";
+  try { var s = JSON.parse(localStorage.getItem("gb_logo_url") || "{}"); if (s && s.logo) src = s.logo.replace(/w_\d+,h_\d+/, "w_900,h_900"); } catch (e) {}
+  var im = av.getElementsByTagName("img");
+  for (var i = 0; i < im.length; i++) im[i].src = src;
+  // app Android a tutto schermo con WebView che non dà i margini (env() = 0, es. Xiaomi): se la pagina copre tutto lo schermo
+  // e non c'è margine, si lascia spazio ai tasti di navigazione (48 px) e alla barra di stato (24 px)
+  try {
+    var CA = window.Capacitor;
+    if (CA && typeof CA.getPlatform === "function" && CA.getPlatform() === "android") {
+      var margini = function () {
+        var r = document.documentElement, p = document.createElement("div");
+        p.style.cssText = "position:fixed;visibility:hidden;padding-top:var(--sat);padding-bottom:var(--sab)";
+        r.style.removeProperty("--sat-min"); r.style.removeProperty("--sab-min");
+        document.body.appendChild(p);
+        var cs = getComputedStyle(p), top = parseFloat(cs.paddingTop) || 0, giu = parseFloat(cs.paddingBottom) || 0;
+        p.remove();
+        var pieno = window.innerHeight >= (screen.height || 0) - 4;
+        if (pieno && giu < 1) r.style.setProperty("--sab-min", "48px");
+        if (pieno && top < 1) r.style.setProperty("--sat-min", "24px");
+      };
+      margini();
+      window.addEventListener("resize", function () { setTimeout(margini, 200); });
+      setTimeout(margini, 1500);
+    }
+  } catch (e) {}
+  // nell'app iPhone/Android: via subito la schermata fissa di avvio, così l'animazione si vede tutta
+  try { var C = window.Capacitor; if (C && C.Plugins && C.Plugins.SplashScreen) C.Plugins.SplashScreen.hide({ fadeOutDuration: 150 }); } catch (e) {}
+  var t0 = Date.now(), MIN = 1600, pronto = false, chiuso = false;
+  // Natale (dal 28/11 al 6/1): l'immagine natalizia del logo a tutto schermo su nero
+  var d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate();
+  var IMG_NATALE = "https://static.wixstatic.com/media/0313be_9cd2d2da7ee2443e93fb7a741b37a49c~mv2.jpeg/v1/fit/w_1080,h_1920,q_85,enc_auto/natale.jpg";
+  if (md >= 1128 || md <= 106) {
+    av.classList.add("natale");
+    var nat = new Image(); nat.className = "av-natale"; nat.alt = ""; nat.decoding = "async";
+    nat.onload = function () { nat.className = "av-natale si"; };
+    // se l'immagine non arriva entro 1,5 s si torna all'apertura normale col logo
+    nat.onerror = function () { av.classList.remove("natale"); };
+    setTimeout(function () { if (!nat.complete || !nat.naturalWidth) av.classList.remove("natale"); }, 1500);
+    nat.src = IMG_NATALE;
+    av.appendChild(nat);
+    MIN = 2000;
+  }
+  function chiudi() { if (chiuso) return; chiuso = true; av.classList.add("via"); setTimeout(function () { if (av.parentNode) av.parentNode.removeChild(av); }, 450); }
+  function forse() { if (!pronto || chiuso) return; var r = MIN - (Date.now() - t0); if (r > 0) setTimeout(chiudi, r); else chiudi(); }
+  window.gbAvvioPronto = function () { pronto = true; forse(); };
+  setTimeout(function () { if (!chiuso) av.classList.add("attesa"); }, MIN + 200);
+  setTimeout(function () { pronto = true; forse(); }, 8000);
+})();
+</script>
+<header class="top" id="top"></header>
+<main id="app"><div class="carica"><div class="spinner" role="status" aria-label="Caricamento"></div></div></main>
+<script>
+// la prima schermata vera (non la rotella di caricamento) chiude l'apertura animata
+(function () {
+  var app = document.getElementById("app");
+  if (!app || !window.gbAvvioPronto) return;
+  var ob = new MutationObserver(function () {
+    var f = app.firstElementChild;
+    if (f && !(f.classList && f.classList.contains("carica"))) { ob.disconnect(); window.gbAvvioPronto(); }
+  });
+  ob.observe(app, { childList: true });
+})();
+</script>
+<nav class="nav" id="nav" hidden aria-label="Menu principale"></nav>
+<div id="toast" aria-live="polite"></div>
+<noscript><p style="padding:20px">Per usare l'app GrossBox attiva JavaScript nel browser.</p></noscript>
+<script type="module" src="/app.js?v=20261224i"></script>
+</body>
+</html>

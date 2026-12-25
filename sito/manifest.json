@@ -1,0 +1,15 @@
+{
+  "name": "GrossBox App",
+  "short_name": "GrossBox",
+  "description": "Prenota le classi e gestisci il tuo abbonamento GrossBox",
+  "lang": "it",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c0c0c",
+  "theme_color": "#0c0c0c",
+  "icons": [
+    { "src": "https://www.asdgrossbox.com/_functions/gbappIcona?tipo=i192", "sizes": "192x192", "type": "image/png" },
+    { "src": "https://www.asdgrossbox.com/_functions/gbappIcona?tipo=i512", "sizes": "512x512", "type": "image/png" }
+  ]
+}
