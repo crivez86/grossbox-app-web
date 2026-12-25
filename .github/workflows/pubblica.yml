@@ -47,7 +47,7 @@ jobs:
               f = pathlib.Path("sito") / p[0]
               b = f.read_bytes()
               if f.suffix == ".html":
-                  b = re.sub(rb'<script id="wix-site-script"[\s\S]*?</script>\n?', b"", b, count=1)
+                  b = re.sub(rb'<script id="wix-site-script"[\s\S]*?</script>', b"", b, count=1)
                   f.write_bytes(b)
               if len(b) != int(p[1]):
                   errori.append(f"{p[0]}: {len(b)} invece di {p[1]}")
