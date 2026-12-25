@@ -1,0 +1,75 @@
+# Pubblica i file dell'app GrossBox (cartella sito/) su GitHub Pages, cioè su www.grossbox.app.
+# A ogni pubblicazione mette in tutti i file la stessa versione nuova (?v=AAAAMMGGnnn), come si faceva a mano su Wix,
+# così telefoni e browser scaricano i file aggiornati.
+# "importa" (solo la prima volta): copia i file da www.grossbox.app (sito Wix) dentro sito/, togliendo lo script che Wix aggiunge alle pagine.
+name: Pubblica app
+on:
+  push:
+    branches: [main]
+    paths: ["sito/**"]
+  workflow_dispatch:
+    inputs:
+      importa:
+        description: "Copia prima i file da www.grossbox.app (solo la prima volta)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Importa da www.grossbox.app
+        if: ${{ inputs.importa }}
+        run: |
+          set -euo pipefail
+          rm -rf sito && mkdir sito
+          while read -r f n; do
+            [ -z "$f" ] && continue
+            mkdir -p "sito/$(dirname "$f")"
+            curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "https://www.grossbox.app/$f?nc=$(date +%s)" -o "sito/$f"
+          done < elenco.txt
+          python3 - <<'PY'
+          import re, pathlib
+          errori = []
+          for riga in open("elenco.txt"):
+              p = riga.split()
+              if len(p) != 2: continue
+              f = pathlib.Path("sito") / p[0]
+              b = f.read_bytes()
+              if f.suffix == ".html":
+                  b = re.sub(rb'<script id="wix-site-script"[\s\S]*?</script>\n?', b"", b, count=1)
+                  f.write_bytes(b)
+              if len(b) != int(p[1]):
+                  errori.append(f"{p[0]}: {len(b)} invece di {p[1]}")
+          print("\n".join(errori) or "tutti i file hanno la misura giusta")
+          if errori: raise SystemExit(1)
+          PY
+          git config user.name "GrossBox"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sito
+          git commit -m "Importa i file da www.grossbox.app"
+          git push
+      - name: Versione nuova nei file
+        run: |
+          set -euo pipefail
+          V="$(TZ=Europe/Rome date +%Y%m%d)$(printf '%03d' $(( GITHUB_RUN_NUMBER % 1000 )))"
+          rm -rf _site && cp -r sito _site
+          find _site -type f \( -name '*.js' -o -name '*.html' -o -name '*.css' \) -print0 | xargs -0 sed -i -E "s/([?&]v=)20[0-9]{6}[a-z0-9]{0,3}/\1$V/g"
+          echo "Versione $V"
+          grep -o 'app\.js?v=[0-9a-z]*' _site/index.html | head -1
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: dep
+        uses: actions/deploy-pages@v4
