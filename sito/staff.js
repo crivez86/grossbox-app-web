@@ -22,9 +22,14 @@ const METODI = ["Contanti", "POS", "Bonifico", "PayPal", "Stripe"];
 const waNum = (t) => { let n = String(t || "").replace(/[^\d+]/g, "").replace(/^\+/, "").replace(/^00/, ""); if (/^3\d{8,9}$/.test(n)) n = "39" + n; return n; };
 
 // ── Palinsesto: classi del giorno (con appello) e la settimana tipo ──
-const schedePalinsesto = (attiva) => `<div class="seg" role="group" aria-label="Vista del palinsesto">
-  <button class="btn sm ${attiva === "oggi" ? "pri" : ""}" style="flex:1" data-act="vai" data-to="oggi" aria-pressed="${attiva === "oggi"}">Classi</button>
-  ${puo("modPalinsesto") ? `<button class="btn sm ${attiva === "gestPalinsesto" ? "pri" : ""}" style="flex:1" data-act="vai" data-to="gestPalinsesto" aria-pressed="${attiva === "gestPalinsesto"}">Settimana tipo</button>` : ""}</div>`;
+// 26/12/2026: tre viste. Calendario = i giorni veri con gli iscritti; Settimana tipo = le classi che si ripetono; Ferie = coach assenti e box chiuso
+const VISTE_PAL = [["oggi", "Calendario"], ["gestPalinsesto", "Settimana tipo"], ["feriePalinsesto", "Ferie"]];
+const schedePalinsesto = (attiva) => (puo("modPalinsesto") ? `<div class="seg" role="group" aria-label="Vista del palinsesto">${VISTE_PAL.map(([k, n]) => `<button class="btn sm ${attiva === k ? "pri" : ""}" style="flex:1 1 auto;padding-left:8px;padding-right:8px" data-act="vai" data-to="${k}" aria-pressed="${attiva === k}">${n}</button>`).join("")}</div>` : "");
+// filtro del calendario: tutte le classi, solo quelle con il coach o solo gli OpenGym
+const FILTRI_PAL = [["", "Tutte"], ["coach", "Con coach"], ["og", "OpenGym"]];
+const nelFiltroPal = (c) => !S.cache.fPalTipo || (S.cache.fPalTipo === "og") === isOpenGym(c.tipo);
+const htmlFiltroPal = (classi) => (classi.some((c) => isOpenGym(c.tipo)) && classi.some((c) => !isOpenGym(c.tipo)) ? `<div class="seg" role="group" aria-label="Quali classi vedere">${FILTRI_PAL.map(([k, n]) => `<button class="btn sm ghost" style="flex:1;${(S.cache.fPalTipo || "") === k ? "border-color:var(--acc);color:var(--acc)" : ""}" data-act="filtroPal" data-f="${k}" aria-pressed="${(S.cache.fPalTipo || "") === k}">${n}</button>`).join("")}</div>` : "");
+azioni.filtroPal = (el) => { S.cache.fPalTipo = el.dataset.f; const y = window.scrollY; ridisegna(); window.scrollTo(0, y); };
 schermi.oggi = {
   titolo: "Palinsesto", tab: "oggi", chiaveGiorno: "sGiorno",
   carica: async () => {
@@ -40,9 +45,10 @@ schermi.oggi = {
     const pal = S.cache.sPal.giorni;
     const g = pal.find((x) => x.data === S.cache.sGiorno) || pal[3];
     return `${htmlDaApprovare()}${schedePalinsesto("oggi")}${g.data === oggi() ? htmlAlBoxScheda() : ""}${htmlNavSettimanaStaff()}<div class="giorni">${pal.map((x) => `<button class="giorno" data-act="sGiorno" data-d="${x.data}" aria-pressed="${x.data === g.data}"><small>${x.data === oggi() ? "Oggi" : giornoBreve(x.data)}</small><b>${numGiorno(x.data)}</b></button>`).join("")}</div>
-      <h3>${h(giornoLungo(g.data))}</h3>
+      <div class="riga tra"><h3>${h(giornoLungo(g.data))}</h3>${puo("modPalinsesto") && !g.chiusura && g.data >= oggi() ? `<button class="btn sm" data-act="classeUnGiorno" data-data="${g.data}">+ Classe</button>` : ""}</div>
+      ${g.chiusura ? "" : htmlFiltroPal(g.classi)}
       ${g.chiusura ? `<div class="avviso info">Box chiuso: ${h(g.chiusura)}</div>` : !g.classi.length ? '<p class="vuoto">Nessuna classe.</p>' :
-      `<div class="stack" style="gap:8px">${g.classi.map((c) => {
+      `<div class="stack" style="gap:8px">${(g.classi.some(nelFiltroPal) ? g.classi.filter(nelFiltroPal) : g.classi).map((c) => {
         const st = statoOraBox(c), pieno = c.prenotati >= c.posti;
         const kids = KIDS.test(c.tipo || "") && !c.annullata;
         if (c.annullata) return `<div class="classe annullata" role="button" tabindex="0" style="cursor:pointer" data-act="apriClasse" data-slot="${c.slotId}" data-data="${c.data}">
@@ -1178,38 +1184,93 @@ azioni.esportaCsv = () => {
 };
 
 // ── Gestione palinsesto ──
+const slotAttivi = () => S.cache.gp.slots.filter((s) => s.attivo !== false && (!s.al || s.al >= oggi()));
+const tipoSlot = (s) => S.cache.gp.tipi.find((t) => t._id === s.tipoId) || {};
+const nomeCoachGp = (id) => (id ? (S.cache.gp.coach.find((c) => c._id === id) || {}).nome || "—" : "Coach da assegnare");
+// si ripete ogni settimana (senza data di fine e già iniziata) oppure vale solo per un giorno o un periodo
+const slotFisso = (s) => !s.al && (!s.dal || s.dal <= oggi());
+const testoPosti = (s) => `${s.posti} posti${s.postiAttesa != null && s.postiAttesa !== "" ? ` + ${s.postiAttesa} in attesa` : ""}`;
+const testoValidita = (s) => (s.dal && s.dal === s.al ? `Solo ${giornoLungo(s.dal)}` : s.dal && s.dal > oggi() ? (s.al ? `Dal ${dataIt(s.dal)} al ${dataIt(s.al)}` : `Dal ${dataIt(s.dal)}`) : s.al ? `Fino al ${dataIt(s.al)}` : "");
+const rigaSlot = (s) => {
+  const t = tipoSlot(s), og = isOpenGym(t.nome), per = og ? [] : periodiVisibili(s), val = testoValidita(s);
+  // un periodo che copre tutta la classe (es. classe di un giorno) è semplicemente il suo coach
+  const suo = per.find((p) => s.al && p.dal <= (s.dal || p.dal) && (!p.al || p.al >= s.al));
+  return `<button class="el" data-act="modSlot" data-id="${s._id}">
+    <span class="ora" style="font-family:var(--display);font-size:24px;font-weight:700;min-width:62px">${h(s.ora)}</span>
+    <div class="cosa"><b style="color:${h(t.colore || "inherit")}">${h(t.nome || "?")}</b>
+      <span class="small muted">${og ? "" : `${h(nomeCoachGp(suo ? suo.coachId : s.coachId))} · `}${testoPosti(s)}</span>
+      ${per.filter((p) => p !== suo).map((p) => `<span class="small" style="color:var(--acc)">${h(nomeCoachGp(p.coachId))} ${testoPeriodo(p)}</span>`).join("")}
+      ${val ? `<span class="small" style="color:var(--acc)">${h(val)}</span>` : ""}</div>${icona("chev", "chev")}</button>`;
+};
+// gli OpenGym fissi con gli stessi posti stanno in una riga sola ("06:00 – 16:00 · ogni ora"): toccandola si aprono gli orari
+function htmlGruppiOpenGym(lista) {
+  const min = (o) => Number(o.slice(0, 2)) * 60 + Number(o.slice(3, 5));
+  const gruppi = [];
+  lista.forEach((s) => {
+    const k = `${s.tipoId}|${s.posti}|${s.postiAttesa ?? ""}`, u = gruppi[gruppi.length - 1];
+    if (u && u.k === k) u.l.push(s); else gruppi.push({ k, l: [s] });
+  });
+  return gruppi.map((g) => {
+    if (g.l.length < 3) return `<div class="lista">${g.l.map(rigaSlot).join("")}</div>`;
+    const passi = g.l.slice(1).map((s, i) => min(s.ora) - min(g.l[i].ora)), pari = passi.every((x) => x === passi[0]);
+    return `<details class="card convenzioni"><summary><b>${h(g.l[0].ora)} – ${h(g.l[g.l.length - 1].ora)}</b><span class="small muted">${g.l.length} orari${pari ? ` · ogni ${passi[0] === 60 ? "ora" : `${passi[0]} minuti`}` : ""} · ${testoPosti(g.l[0])}</span></summary><div class="lista">${g.l.map(rigaSlot).join("")}</div></details>`;
+  }).join("");
+}
 schermi.gestPalinsesto = {
   titolo: "Palinsesto", tab: "oggi",
   pronto: () => !!S.cache.gp,
   carica: async () => { S.cache.gp = await api("gestionePalinsesto"); },
   html: () => {
-    const g = S.cache.gp;
-    const tipo = (id) => g.tipi.find((t) => t._id === id) || {};
-    const coach = (id) => (g.coach.find((c) => c._id === id) || {}).nome || "—";
-    const attivi = g.slots.filter((s) => s.attivo !== false && (!s.al || s.al >= oggi()));
+    const g = S.cache.gp, attivi = slotAttivi();
     // giorno della settimana scelto (1 = lunedì … 7 = domenica): di base quello di oggi
     if (!S.cache.gpGiorno) S.cache.gpGiorno = new Date().getDay() || 7;
     const gs = S.cache.gpGiorno;
     const delGiorno = (d) => attivi.filter((s) => s.giorno === d).sort((a, b) => (a.ora < b.ora ? -1 : 1));
-    const qui = delGiorno(gs);
-    return `${schedePalinsesto("gestPalinsesto")}<div class="giorni">${[1, 2, 3, 4, 5, 6, 7].map((d) => { const n = delGiorno(d).length; return `<button class="giorno" data-act="gpGiorno" data-g="${d}" aria-pressed="${d === gs}"><b style="font-size:20px">${GIORNI[d].slice(0, 3)}</b><small>${n} ${n === 1 ? "classe" : "classi"}</small></button>`; }).join("")}</div>
-      <div class="riga tra"><h3>${GIORNI[gs]}</h3><button class="btn pri sm" data-act="modSlot" data-giorno="${gs}" ${g.tipi.length ? "" : "disabled"}>Aggiungi classe</button></div>
-      ${qui.length ? `<div class="lista">${qui.map((s) => `<button class="el" data-act="modSlot" data-id="${s._id}">
-          <span class="ora" style="font-family:var(--display);font-size:24px;font-weight:700;min-width:62px">${h(s.ora)}</span>
-          <div class="cosa"><b style="color:${h(tipo(s.tipoId).colore || "inherit")}">${h(tipo(s.tipoId).nome || "?")}</b><span class="small muted">${isOpenGym(tipo(s.tipoId).nome) ? "" : `${h(coach(s.coachId))}${periodiVisibili(s).map((p) => ` (${h(p.coachId ? coach(p.coachId) : "da assegnare")} ${testoPeriodo(p)})`).join("")} · `}${s.posti} posti${s.postiAttesa != null && s.postiAttesa !== "" ? ` + ${s.postiAttesa} in coda` : ""}${s.dal && s.dal > oggi() ? ` · dal ${dataIt(s.dal)}` : ""}${s.al ? ` · fino al ${dataIt(s.al)}` : ""}</span></div>${icona("chev", "chev")}</button>`).join("")}</div>` : '<p class="vuoto">Nessuna classe.</p>'}
-      ${g.periodi ? `<div class="card"><div class="riga tra"><h3>Sostituzioni</h3><button class="btn sm" data-act="modSostituzione">Sostituisci coach</button></div><p class="small muted">Per ferie o assenze: tutte le classi di un coach passano a un altro per il periodo che scegli. Per una sola classe apri la classe e usa "Coach per periodo".</p></div>` : ""}
-      <div class="card"><div class="riga tra"><h3>Tipi di classe</h3><button class="btn sm" data-act="modTipo">Nuovo</button></div>
-      ${g.tipi.length ? `<div class="riga">${g.tipi.map((t) => `<button class="badge" style="border:1px solid ${h(t.colore)};cursor:pointer" data-act="modTipo" data-id="${t._id}">${h(t.nome)} · ${t.durata}′ · ${t.posti} posti${t.postiAttesa != null && t.postiAttesa !== "" ? ` + ${t.postiAttesa} in coda` : ""}</button>`).join("")}</div>` : '<p class="muted small">Crea prima i tipi di classe (es. WOD, Skill, Open Box).</p>'}</div>
-      <div class="card"><div class="riga tra"><h3>Festivi e chiusure</h3><button class="btn sm" data-act="modChiusura">Aggiungi</button></div>
-        ${g.chiusure.length ? `<div class="lista">${g.chiusure.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(giornoLungo(c.data))}</b><span class="small muted">${h(c.nota || "")}</span></div><button class="btn sm bad" data-act="delChiusura" data-d="${c.data}">Togli</button></div>`).join("")}</div>` : '<p class="small muted">Nessuna chiusura in programma.</p>'}</div>`;
+    const conCoach = (s) => !isOpenGym(tipoSlot(s).nome);
+    const qui = delGiorno(gs), fissi = qui.filter(slotFisso), guidate = fissi.filter(conCoach), og = fissi.filter((s) => !conCoach(s)), speciali = qui.filter((s) => !slotFisso(s));
+    return `${schedePalinsesto("gestPalinsesto")}
+      <p class="small muted" style="margin:0">Le classi che si ripetono <b>ogni settimana</b>. Per cambiare una sola data usa il Calendario.</p>
+      <div class="giorni">${[1, 2, 3, 4, 5, 6, 7].map((d) => { const n = delGiorno(d).filter((s) => slotFisso(s) && conCoach(s)).length; return `<button class="giorno" data-act="gpGiorno" data-g="${d}" aria-pressed="${d === gs}"><b style="font-size:20px">${GIORNI[d].slice(0, 3)}</b><small>${n} ${n === 1 ? "classe" : "classi"}</small></button>`; }).join("")}</div>
+      <div class="riga tra"><h3>Ogni ${GIORNI[gs].toLowerCase()}</h3><button class="btn pri sm" data-act="modSlot" data-giorno="${gs}" ${g.tipi.length ? "" : "disabled"}>+ Classe</button></div>
+      ${guidate.length ? `<div class="lista">${guidate.map(rigaSlot).join("")}</div>` : '<p class="vuoto">Nessuna classe con coach.</p>'}
+      ${og.length ? `<h3>OpenGym</h3>${htmlGruppiOpenGym(og)}` : ""}
+      ${speciali.length ? `<h3>Solo per un giorno o un periodo</h3><div class="lista">${speciali.map(rigaSlot).join("")}</div>` : ""}
+      <div class="riga tra" style="margin-top:12px"><h3>Tipi di classe</h3><button class="btn sm" data-act="modTipo">+ Tipo</button></div>
+      ${g.tipi.length ? `<details class="card convenzioni"><summary><b>${g.tipi.length} tipi</b><span class="small muted">Nome, colore, durata e posti di partenza</span></summary><div class="lista">${g.tipi.map((t) => `<button class="el" data-act="modTipo" data-id="${t._id}"><span aria-hidden="true" style="width:12px;height:12px;border-radius:50%;flex:none;background:${h(t.colore)}"></span><div class="cosa"><b>${h(t.nome)}</b><span class="small muted">${t.durata} minuti · ${testoPosti(t)}</span></div>${icona("chev", "chev")}</button>`).join("")}</div></details>` : '<p class="muted small">Crea prima i tipi di classe (es. WOD, Skill, Open Box).</p>'}`;
   },
+};
+// ── Ferie: coach assenti (sostituzioni) e giorni di chiusura del box ──
+schermi.feriePalinsesto = {
+  titolo: "Palinsesto", tab: "oggi",
+  pronto: () => !!S.cache.gp,
+  carica: async () => { S.cache.gp = await api("gestionePalinsesto"); },
+  html: () => {
+    const g = S.cache.gp, gruppi = {};
+    slotAttivi().filter((s) => !isOpenGym(tipoSlot(s).nome)).forEach((s) => periodiVisibili(s).forEach((p) => {
+      if (p.coachId === (s.coachId || "") || (s.dal && s.dal === s.al)) return; // una classe di un giorno con il suo coach non è una sostituzione
+      const k = `${s.coachId}|${p.coachId}|${p.dal}|${p.al || ""}`;
+      (gruppi[k] = gruppi[k] || { da: s.coachId, p, l: [] }).l.push(s);
+    }));
+    const sost = Object.values(gruppi).sort((a, b) => (a.p.dal < b.p.dal ? -1 : 1));
+    const chiusure = g.chiusure.slice().sort((a, b) => (a.data < b.data ? -1 : 1));
+    return `${schedePalinsesto("feriePalinsesto")}
+      <p class="small muted" style="margin:0">Coach assenti e giorni in cui il box è chiuso.</p>
+      ${g.periodi ? `<div class="riga tra"><h3>Coach assenti</h3><button class="btn pri sm" data-act="modSostituzione">+ Assenza</button></div>
+      ${sost.length ? `<div class="lista">${sost.map((x) => `<button class="el" ${x.l.length === 1 ? `data-act="modSlot" data-id="${x.l[0]._id}"` : 'data-act="vediSostituzione"'} data-k="${h(x.l.map((s) => s._id).join(","))}"><div class="cosa"><b>${h(nomeCoachGp(x.da))} → ${h(nomeCoachGp(x.p.coachId))}</b><span class="small muted">${testoPeriodo(x.p)} · ${x.l.length === 1 ? `${h(tipoSlot(x.l[0]).nome)} di ${GIORNI[x.l[0].giorno].toLowerCase()} ${h(x.l[0].ora)}` : `${x.l.length} classi`}</span></div>${icona("chev", "chev")}</button>`).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuna assenza in programma.</p>'}` : ""}
+      <div class="riga tra" style="margin-top:12px"><h3>Box chiuso</h3><button class="btn pri sm" data-act="modChiusura">+ Chiusura</button></div>
+      ${chiusure.length ? `<div class="lista">${chiusure.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(giornoLungo(c.data))}</b><span class="small muted">${h(c.nota || "")}</span></div><button class="btn sm bad" data-act="delChiusura" data-d="${c.data}">Togli</button></div>`).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuna chiusura in programma.</p>'}`;
+  },
+};
+azioni.vediSostituzione = (el) => {
+  const l = el.dataset.k.split(",").map((id) => S.cache.gp.slots.find((s) => s._id === id)).filter(Boolean).sort((a, b) => a.giorno - b.giorno || (a.ora < b.ora ? -1 : 1));
+  popup({ titolo: "Classi della sostituzione", corpo: `<p class="small muted" style="margin:0 0 8px">Per cambiarla o toglierla in una classe, toccala.</p><div class="lista">${l.map((s) => `<button class="el" data-act="modSlot" data-id="${s._id}"><div class="cosa"><b>${GIORNI[s.giorno]} ${h(s.ora)}</b><span class="small muted">${h(tipoSlot(s).nome)}</span></div>${icona("chev", "chev")}</button>`).join("")}</div>` });
 };
 // periodi con un coach diverso (ferie, sostituzioni) ancora in corso o futuri
 const periodiVisibili = (s) => (Array.isArray(s.coachPeriodi) ? s.coachPeriodi : []).filter((p) => !p.al || p.al >= oggi());
 const testoPeriodo = (p) => (p.al ? (p.al === p.dal ? `il ${dataIt(p.dal)}` : `dal ${dataIt(p.dal)} al ${dataIt(p.al)}`) : `dal ${dataIt(p.dal)}`);
 const opzioniCoach = (sel, vuoto) => `${vuoto ? `<option value="">${vuoto}</option>` : ""}${S.cache.gp.coach.map((c) => `<option value="${c._id}" ${sel === c._id ? "selected" : ""}>${h(c.nome)}</option>`).join("")}`;
 azioni.modSostituzione = () => {
-  popup({ titolo: "Sostituisci coach", corpo: `<form class="form" data-form="sostituisciCoach">
+  popup({ titolo: "Coach assente", corpo: `<form class="form" data-form="sostituisciCoach">
     <label class="campo">Coach assente<select name="da" required>${opzioniCoach("", "Scegli…")}</select></label>
     <label class="campo">Le sue classi le fa<select name="a">${opzioniCoach("", "Da assegnare")}</select></label>
     <div class="date2 fondo"><label class="campo">Dal<input type="date" name="dal" value="${oggi()}" required></label><label class="campo">Al<input type="date" name="al"></label></div>
@@ -1221,7 +1282,7 @@ moduliInvio.sostituisciCoach = async (f, d) => {
   if (!d.da) throw new Error("Scegli il coach assente.");
   if (d.da === d.a) throw new Error("Scegli un coach diverso.");
   const r = await api("sostituisciCoach", { da: d.da, a: d.a, dal: d.dal, al: d.al });
-  chiudiPopup(); toast(r.classi ? `Sostituzione applicata a ${r.classi} ${r.classi === 1 ? "classe" : "classi"}` : "Nessuna classe di quel coach nel periodo"); vai("gestPalinsesto");
+  chiudiPopup(); toast(r.classi ? `Sostituzione applicata a ${r.classi} ${r.classi === 1 ? "classe" : "classi"}` : "Nessuna classe di quel coach nel periodo"); tornaAlPalinsesto();
 };
 function htmlPeriodiSlot() {
   const lista = S.cache.gpPer || [];
@@ -1254,52 +1315,94 @@ azioni.modTipo = (el) => {
 };
 moduliInvio.salvaTipo = async (f, d) => { await api("salvaTipo", { dati: { ...d, _id: d._id || undefined } }); chiudiPopup(); vai("gestPalinsesto"); };
 azioni.gpGiorno = (el) => { S.cache.gpGiorno = Number(el.dataset.g); ridisegna(); };
-azioni.modSlot = (el) => {
+// dal Calendario: una classe in più solo per quella data (evento, festa, recupero)
+azioni.classeUnGiorno = (el) => esegui(el, async () => {
+  S.cache.gp = await api("gestionePalinsesto");
+  apriModuloSlot({ giorno: new Date(`${el.dataset.data}T12:00:00`).getDay() || 7, ora: "18:30", posti: "", dal: el.dataset.data, al: el.dataset.data });
+});
+azioni.modSlot = (el) => apriModuloSlot((el.dataset.id && S.cache.gp.slots.find((x) => x._id === el.dataset.id)) || { giorno: Number(el.dataset.giorno) || 1, ora: "18:30", posti: "" });
+function apriModuloSlot(s) {
   const g = S.cache.gp;
-  const s = (el.dataset.id && g.slots.find((x) => x._id === el.dataset.id)) || { giorno: Number(el.dataset.giorno) || 1, ora: "18:30", posti: "" };
   S.cache.gpPer = periodiVisibili(s).map((p) => ({ ...p }));
+  const og = isOpenGym((g.tipi.find((t) => t._id === s.tipoId) || g.tipi[0] || {}).nome);
+  const ripete = s.dal && s.dal === s.al ? "giorno" : slotFisso(s) ? "sempre" : "periodo";
+  const futura = !s.dal || s.dal > oggi();
   popup({ titolo: s._id ? "Modifica classe" : "Nuova classe", full: true, corpo: `<form class="form" data-form="salvaSlot"><input type="hidden" name="_id" value="${h(s._id || "")}">
-    <label class="campo">Giorno<select name="giorno">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${s.giorno === d ? "selected" : ""}>${GIORNI[d]}</option>`).join("")}</select></label>
-    <label class="campo">Ora di inizio<input type="time" name="ora" value="${h(s.ora)}" required></label>
     <label class="campo">Tipo<select name="tipoId">${g.tipi.map((t) => `<option value="${t._id}" ${s.tipoId === t._id ? "selected" : ""}>${h(t.nome)}</option>`).join("")}</select></label>
-    <label class="campo" id="campoCoachSlot" ${isOpenGym((g.tipi.find((t) => t._id === s.tipoId) || g.tipi[0] || {}).nome) ? "hidden" : ""}>Coach<select name="coachId"><option value="">Da assegnare</option>${g.coach.map((c) => `<option value="${c._id}" ${s.coachId === c._id ? "selected" : ""}>${h(c.nome)}</option>`).join("")}</select></label>
-    ${g.periodi ? `<div class="card" id="campoPeriodiSlot" style="gap:8px" ${isOpenGym((g.tipi.find((t) => t._id === s.tipoId) || g.tipi[0] || {}).nome) ? "hidden" : ""}><h3>Coach per periodo</h3><p class="small muted">Per ferie o sostituzioni: nei giorni del periodo la classe la fa un altro coach, poi torna quello fisso.</p>
-      <div id="periodiSlot">${htmlPeriodiSlot()}</div>
-      <label class="campo">Coach<select name="pCoach">${opzioniCoach("", "Da assegnare")}</select></label>
-      <div class="date2 fondo"><label class="campo">Dal<input type="date" name="pDal"></label><label class="campo">Al<input type="date" name="pAl"></label></div>
-      <p class="small muted" style="margin:0">Lascia «Al» vuoto se vale sempre.</p>
-      <button class="btn full" type="button" data-act="aggiungiPeriodo">Aggiungi periodo</button></div>` : ""}
-    <div class="date2 fondo"><label class="campo">Posti <small>(vuoto = del tipo)</small><input type="number" name="posti" value="${h(s.posti || "")}" min="1"></label><label class="campo">In coda <small>(vuoto = del tipo)</small><input type="number" name="postiAttesa" value="${h(s.postiAttesa ?? "")}" min="0"></label></div>
-    <div class="date2 fondo"><label class="campo">Valida dal<input type="date" name="dal" value="${h(s.dal || "")}"></label><label class="campo">Fino al<input type="date" name="al" value="${h(s.al || "")}"></label></div>
+    <label class="campo" id="campoCoachSlot" ${og ? "hidden" : ""}>Coach<select name="coachId"><option value="">Da assegnare</option>${g.coach.map((c) => `<option value="${c._id}" ${s.coachId === c._id ? "selected" : ""}>${h(c.nome)}</option>`).join("")}</select></label>
+    <div class="date2 fondo"><label class="campo">Ora di inizio<input type="time" name="ora" value="${h(s.ora)}" required></label><label class="campo">Posti<input type="number" name="posti" value="${h(s.posti || "")}" min="1" inputmode="numeric" placeholder="come il tipo"></label></div>
+    <label class="campo">Quando c'è<select name="ripete"><option value="sempre" ${ripete === "sempre" ? "selected" : ""}>Ogni settimana</option><option value="giorno" ${ripete === "giorno" ? "selected" : ""}>Solo un giorno</option><option value="periodo" ${ripete === "periodo" ? "selected" : ""}>Ogni settimana, ma solo in un periodo</option></select></label>
+    <label class="campo" data-r="giorno">Data<input type="date" name="unica" value="${h(ripete === "giorno" ? s.dal : "")}"></label>
+    ${s._id ? `<label class="campo" data-r="sempre periodo">Giorno<select name="giorno">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${s.giorno === d ? "selected" : ""}>${GIORNI[d]}</option>`).join("")}</select></label>`
+    : `<div class="campo" data-r="sempre periodo"><span>Giorni</span><div class="riga" style="gap:6px 14px;flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<label class="check"><input type="checkbox" name="g${d}" ${s.giorno === d ? "checked" : ""}><span>${GIORNI[d].slice(0, 3)}</span></label>`).join("")}</div></div>`}
+    <div class="date2 fondo" data-r="periodo"><label class="campo">Dal<input type="date" name="dal" value="${h(s.dal || "")}"></label><label class="campo">Al <small>(vuoto = senza fine)</small><input type="date" name="al" value="${h(s.al || "")}"></label></div>
+    <details class="card convenzioni"><summary><b>Altre opzioni</b><span class="small muted">Lista d'attesa${g.periodi ? ", coach diverso per un periodo" : ""}</span></summary>
+      <label class="campo">Posti in lista d'attesa <small>(vuoto = come il tipo, 0 = nessuna)</small><input type="number" name="postiAttesa" value="${h(s.postiAttesa ?? "")}" min="0" inputmode="numeric"></label>
+      ${g.periodi ? `<div class="stack" id="campoPeriodiSlot" style="gap:8px" ${og ? "hidden" : ""}><h3>Coach diverso per un periodo</h3><p class="small muted" style="margin:0">In quei giorni la classe la fa un altro coach, poi torna quello fisso. Se un coach manca in tutte le sue classi usa Ferie → Assenza.</p>
+        <div id="periodiSlot">${htmlPeriodiSlot()}</div>
+        <label class="campo">Coach<select name="pCoach">${opzioniCoach("", "Da assegnare")}</select></label>
+        <div class="date2 fondo"><label class="campo">Dal<input type="date" name="pDal"></label><label class="campo">Al <small>(vuoto = sempre)</small><input type="date" name="pAl"></label></div>
+        <button class="btn full" type="button" data-act="aggiungiPeriodo">Aggiungi periodo</button></div>` : ""}</details>
+    <p class="small muted" id="riassuntoSlot" style="margin:0"></p>
     <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button>
     ${s._id ? `<button class="btn bad full" type="button" data-act="delSlot" data-id="${s._id}">Togli dal palinsesto</button>` : ""}</form>` });
-  // OpenGym: niente coach (il campo sparisce appena si sceglie quel tipo)
-  const selTipo = document.querySelector('form[data-form="salvaSlot"] select[name="tipoId"]');
-  const campoCoach = document.getElementById("campoCoachSlot");
-  const campoPer = document.getElementById("campoPeriodiSlot");
-  if (selTipo && campoCoach) selTipo.addEventListener("change", () => { campoCoach.hidden = isOpenGym(selTipo.options[selTipo.selectedIndex].text); if (campoPer) campoPer.hidden = campoCoach.hidden; });
-};
+  const f = document.querySelector('form[data-form="salvaSlot"]');
+  // si vedono solo i campi che servono, e una frase dice che cosa succede salvando
+  const aggiorna = () => {
+    const r = f.ripete.value, senza = isOpenGym(f.tipoId.options[f.tipoId.selectedIndex].text);
+    f.querySelectorAll("[data-r]").forEach((x) => { x.hidden = !x.dataset.r.split(" ").includes(r); });
+    document.getElementById("campoCoachSlot").hidden = senza;
+    const per = document.getElementById("campoPeriodiSlot");
+    if (per) per.hidden = senza;
+    const giorni = s._id ? [Number(f.giorno.value)] : [1, 2, 3, 4, 5, 6, 7].filter((d) => f[`g${d}`].checked);
+    const elenco = giorni.map((d) => GIORNI[d].toLowerCase()).join(", ");
+    document.getElementById("riassuntoSlot").textContent = r === "giorno" ? (f.unica.value ? `Vale solo ${giornoLungo(f.unica.value)}.` : "Scegli la data.")
+      : !elenco ? "Scegli almeno un giorno."
+      : `${s._id ? "La modifica vale per" : "La classe ci sarà"} ogni ${elenco}${r === "periodo" ? `${f.dal.value ? ` dal ${dataIt(f.dal.value)}` : ""}${f.al.value ? ` al ${dataIt(f.al.value)}` : ""}` : futura && s._id ? "" : s._id ? ". Per una sola data usa il Calendario" : ", da oggi in poi"}.`;
+  };
+  f.addEventListener("change", aggiorna);
+  aggiorna();
+}
 moduliInvio.salvaSlot = async (f, d) => {
   const og = isOpenGym((S.cache.gp.tipi.find((t) => t._id === d.tipoId) || {}).nome);
   if (og) d.coachId = "";
+  const vecchio = S.cache.gp.slots.find((x) => x._id === d._id) || {};
+  let giorni = d._id ? [Number(d.giorno)] : [1, 2, 3, 4, 5, 6, 7].filter((x) => d[`g${x}`]);
+  let dal = d.dal || "", al = d.al || "";
+  if (d.ripete === "giorno") {
+    if (!d.unica) throw new Error("Scegli la data.");
+    giorni = [new Date(`${d.unica}T12:00:00`).getDay() || 7]; dal = d.unica; al = d.unica;
+  } else if (d.ripete === "sempre") {
+    // una classe già in corso tiene la sua data di inizio; una nuova parte da oggi (i giorni passati e i compensi non cambiano)
+    dal = d._id ? (vecchio.dal && vecchio.dal <= oggi() ? vecchio.dal : "") : oggi(); al = "";
+  } else {
+    if (!dal && !al) throw new Error("Scegli le date del periodo.");
+    if (dal && al && al < dal) throw new Error("La fine del periodo è prima dell'inizio.");
+    if (!dal && !d._id) dal = oggi();
+  }
+  if (!giorni.length) throw new Error("Scegli almeno un giorno.");
   // un periodo compilato ma non ancora aggiunto si aggiunge da solo
   if (S.cache.gp.periodi && d.pDal) { if (d.pAl && d.pAl < d.pDal) throw new Error("La fine del periodo è prima dell'inizio."); S.cache.gpPer.push({ coachId: d.pCoach, dal: d.pDal, al: d.pAl }); }
-  const { pCoach, pDal, pAl, ...dati } = d;
+  const dati = { _id: d._id || undefined, tipoId: d.tipoId, coachId: d.coachId, ora: d.ora, posti: d.posti, postiAttesa: d.postiAttesa, dal, al };
   if (S.cache.gp.periodi) {
     // si tengono anche i periodi già finiti (il server toglie quelli vecchi di oltre 2 mesi)
-    const vecchio = S.cache.gp.slots.find((x) => x._id === d._id) || {};
     const finiti = (Array.isArray(vecchio.coachPeriodi) ? vecchio.coachPeriodi : []).filter((p) => p.al && p.al < oggi());
     dati.coachPeriodi = og ? [] : [...finiti, ...(S.cache.gpPer || [])];
   }
-  await api("salvaSlot", { dati: { ...dati, _id: d._id || undefined } }); chiudiPopup(); toast("Palinsesto aggiornato"); vai("gestPalinsesto"); };
+  for (const giorno of giorni) await api("salvaSlot", { dati: { ...dati, giorno } });
+  chiudiPopup(); toast(giorni.length > 1 ? `${giorni.length} classi aggiunte` : "Palinsesto aggiornato");
+  tornaAlPalinsesto();
+};
+// si resta nella vista da cui si è partiti, con i dati nuovi
+function tornaAlPalinsesto() { S.cache.gp = null; if (S.schermo === "oggi") S.cache.sPal = null; vai(["oggi", "feriePalinsesto"].includes(S.schermo) ? S.schermo : "gestPalinsesto"); }
 azioni.delSlot = async (el) => {
   const id = el.dataset.id;
   if (!(await conferma("Togliere la classe?", "Da oggi non sarà più prenotabile. Lo storico resta.", "Togli", true))) return;
-  await esegui(null, async () => { await api("eliminaSlot", { id }); vai("gestPalinsesto"); });
+  await esegui(null, async () => { await api("eliminaSlot", { id }); tornaAlPalinsesto(); });
 };
-azioni.modChiusura = () => popup({ titolo: "Chiusura", corpo: `<form class="form" data-form="salvaChiusura"><label class="campo">Data<input type="date" name="data" required min="${oggi()}"></label><label class="campo">Nota<input type="text" name="nota" placeholder="es. Natale"></label><p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button></form>` });
-moduliInvio.salvaChiusura = async (f, d) => { await api("salvaChiusura", d); chiudiPopup(); vai("gestPalinsesto"); };
-azioni.delChiusura = (el) => esegui(el, async () => { await api("salvaChiusura", { data: el.dataset.d, elimina: true }); vai("gestPalinsesto"); });
+azioni.modChiusura = () => popup({ titolo: "Box chiuso", corpo: `<form class="form" data-form="salvaChiusura"><label class="campo">Data<input type="date" name="data" required min="${oggi()}"></label><label class="campo">Nota<input type="text" name="nota" placeholder="es. Natale"></label><p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button></form>` });
+moduliInvio.salvaChiusura = async (f, d) => { await api("salvaChiusura", d); chiudiPopup(); tornaAlPalinsesto(); };
+azioni.delChiusura = (el) => esegui(el, async () => { await api("salvaChiusura", { data: el.dataset.d, elimina: true }); tornaAlPalinsesto(); });
 
 // ── Altro ──
 // voci di Altro in ordine alfabetico, con la ricerca (titolo e descrizione, senza accenti)
