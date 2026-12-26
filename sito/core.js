@@ -451,12 +451,15 @@ export function leggero(html) {
     return q + b;
   });
 }
+// nuova grafica in prova (nuova.js): S.nuova c'è solo per chi è abilitato; per tutti gli altri queste chiamate non fanno nulla
+const nuova = (cosa, ...a) => { try { return S.nuova ? S.nuova[cosa](...a) : undefined; } catch (e) { console.error(e); return undefined; } };
 export async function render() {
   const id = ++renderId;
   if (S.schermo !== "timer") orientamentoLibero(false);
   const def = schermi[S.schermo] || schermi.home;
   const main = document.getElementById("app");
   salvaGiorni();
+  nuova("prima", main);
   disegnaChrome(def);
   // schermata già aperta prima (def.pronto: i suoi dati sono in memoria): si disegna subito con quelli
   // e si aggiorna in sottofondo; si ridisegna solo se qualcosa è cambiato (e non mentre si scrive)
@@ -469,6 +472,7 @@ export async function render() {
       main.innerHTML = leggero(h0);
       aggiornaAltezzaTop();
       ripristinaGiorni();
+      nuova("dopo", main);
       if (def.dopo) def.dopo(S.params);
       Promise.resolve().then(() => def.carica(S.params)).then(() => {
         if (id !== renderId) return;
@@ -504,6 +508,7 @@ export async function render() {
   main.innerHTML = leggero(html);
   aggiornaAltezzaTop();
   ripristinaGiorni();
+  nuova("dopo", main);
   if (def.dopo) def.dopo(S.params);
 }
 // altezza della barra in alto: serve alla striscia dei giorni per restare fissata subito sotto
@@ -516,8 +521,11 @@ export function ridisegna() {
   let html;
   try { html = def.html(S.params); } catch (e) { console.error(e); return; } // resta quello che si vede
   salvaGiorni();
-  document.getElementById("app").innerHTML = leggero(html);
+  const main = document.getElementById("app");
+  nuova("prima", main);
+  main.innerHTML = leggero(html);
   ripristinaGiorni();
+  nuova("dopo", main);
   if (def.dopo) def.dopo(S.params);
 }
 azioni.ricarica = () => render();
@@ -594,6 +602,7 @@ function disegnaChrome(def) {
   const top = document.getElementById("top");
   const nav = document.getElementById("nav");
   const u = S.utente;
+  if (nuova("attiva")) { if (nuova("chrome", def, navCorrente, top, nav)) return; } else nuova("spegni");
   top.innerHTML = `${def.indietro ? `<button class="chiudi" data-act="vai" data-to="${h(def.indietro)}" aria-label="Indietro">${icona("back")}</button>` : `<img src="${LOGO_PICCOLO}" alt="GrossBox" width="58" height="36">`}
     <div class="titolo">${h(def.titolo || "")}</div>
     ${u ? `<div class="chi">${h(u.nome)}<br><span class="tiny">${h(S.area === "staff" ? RUOLI[u.ruolo] : "Utente")}</span></div>` : ""}`;
@@ -693,10 +702,10 @@ azioni.apriPorta = async (el) => {
   const metti = (t) => { if (testo && document.body.contains(el)) testo.textContent = t; };
   el.classList.add("inCorso"); vibra("LIGHT");
   try {
-    metti("Controllo la posizione…");
+    metti("Controllo la posizione…"); nuova("porta", "posizione");
     let pos = await posizioneTelefono();
     if (pos.acc > 100) { try { const p2 = await posizioneTelefono(); if (p2.acc < pos.acc) pos = p2; } catch (e) { /* tengo la prima */ } }
-    metti("Apro la porta…");
+    metti("Apro la porta…"); nuova("porta", "apro");
     const { id } = await api("apriPorta", pos);
     const fine = Date.now() + 15000;
     let stato = "ATTESA", errore = "";
@@ -707,13 +716,13 @@ azioni.apriPorta = async (el) => {
       stato = r.stato; errore = r.errore || "";
       if (!["ATTESA", "INVIATO"].includes(stato)) break;
     }
-    if (stato === "APERTA") { vibra("HEAVY"); metti("Porta aperta"); toast("Porta aperta: entra pure!"); await attendi(2500); }
+    if (stato === "APERTA") { vibra("HEAVY"); metti("Porta aperta"); if (!nuova("porta", "aperta")) toast("Porta aperta: entra pure!"); await attendi(2500); }
     else if (stato === "ERRORE") throw new Error(`La porta non si è aperta${errore ? ` (${errore})` : ""}: entra con il codice o il QR.`);
     else throw new Error("La porta non ha risposto: entra con il codice o il QR.");
   } catch (e) {
     toast(e.message, true);
   } finally {
-    el.classList.remove("inCorso"); metti("Apri la porta");
+    el.classList.remove("inCorso"); metti("Apri la porta"); nuova("porta", "fine");
   }
 };
 

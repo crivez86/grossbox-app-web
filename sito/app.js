@@ -72,6 +72,19 @@ async function cercaRinnovo() {
   } catch (e) { /* senza rete resta l'avviso normale */ }
 }
 
+// ── nuova Home in prova (nuova.js): la carica solo l'account abilitato, riconosciuto dall'impronta del suo id ──
+function impronta(s) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const x of s) { const c = x.charCodeAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+S.perProva = (u) => !!(u && u._id) && impronta(`gb${u._id}`) === "1dpa7io8n0l";
+async function caricaNuova() {
+  if (S.nuova || !S.perProva(S.utente)) return;
+  try { await import("/nuova.js?v=20261224i"); } catch (e) { console.warn("Nuova Home", e); } // se non si carica resta l'app di sempre
+}
 S.rifaiNav = () => impostaArea();
 export function impostaArea() {
   const u = S.utente;
@@ -92,6 +105,12 @@ export function impostaArea() {
     if (av.certificatoScaduto || av.tesseramentoScaduto) voce("profilo").pallino = true;
     // competizione nuova non ancora aperta dall'utente
     if (av.gareNuove) { const v = voce("altroSocio") || voce("gare"); if (v) v.pallino = true; }
+    if (S.nuova && S.nuova.attiva()) {
+      const v = S.nuova.voci(), da = voce("altroSocio"), a = v.find((x) => x.id === "altroSocio");
+      if (da && da.pallino) a.pallino = true;
+      impostaNav(v); S.home = "homeSocio";
+      return;
+    }
     impostaNav(nav);
     S.home = u && u.soloGare ? "gare" : "palinsesto";
   }
@@ -171,6 +190,7 @@ function mostraAvvisoRata(x, tentativo = 0) {
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.utente) setTimeout(() => mostraAvvisoRata(), 1500); });
 async function prosegui() {
+  await caricaNuova();
   if (S.area === "staff" && isStaff(S.utente)) await caricaStaff();
   if (S.area !== "staff") await cercaRinnovo();
   impostaArea();

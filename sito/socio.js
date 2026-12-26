@@ -34,13 +34,15 @@ schermi.palinsesto = {
 // banner del certificato medico: si chiude con la X e ricompare a ogni apertura dell'app (solo in memoria)
 let bannerCertChiuso = false;
 azioni.chiudiBannerCert = () => { bannerCertChiuso = true; ridisegna(); };
-function htmlAvvisiSocio() {
+// senzaCert: la nuova Home (prova) mostra il certificato con un suo riquadro
+export function htmlAvvisiSocio(senzaCert) {
   const av = S.avvisi || {}, u = S.utente || {};
   let out = "";
   if (av.daApprovare) out += `<div class="avviso info"><div><b>Account in attesa di approvazione</b><br>Lo staff deve approvare la tua iscrizione: appena fatto potrai acquistare l'abbonamento e prenotare le classi.</div></div>`;
   const ra = av.rata;
   if (ra && (ra.bloccato || ra.scaduta || ra.scad <= addGiorni(oggi(), 3))) out += `<div class="avviso ${ra.bloccato ? "bad" : "warn"}"><div><b>${ra.bloccato ? "Rata non pagata: prenotazioni e ingresso bloccati" : ra.scaduta ? "Rata scaduta" : "Rata in scadenza"}</b><br>Rata ${ra.n}/${ra.tot} di ${euro(ra.cent)} · ${ra.scaduta ? "scaduta" : "scade"} il ${dataIt(ra.scad)}${!ra.bloccato && ra.scaduta && !ra.proroga ? `. Pagala entro il ${dataIt(addGiorni(ra.bloccoDal, -1))} per non bloccare prenotazioni e ingresso.` : ""}<br><button class="btn pri sm" data-act="pagaRata" data-id="${h(ra.abbonamentoId)}" style="margin-top:6px">Paga la rata</button></div></div>`;
   if (av.masterKey && av.abbonamentoScaduto) out += `<div class="avviso info"><div><b>Master key attiva</b><br>Lo staff ti ha abilitato a prenotare le classi ed entrare al box anche senza abbonamento attivo.</div></div>`;
+  if (senzaCert) return out;
   if (!bannerCertChiuso && av.certificatoScaduto && !av.certificatoInVerifica) {
     const testo = av.certificatoRifiutato ? `Il certificato medico che hai caricato non è stato accettato (${h(av.certificatoRifiutato)}): caricane uno nuovo.`
       : u.certScadenza ? "Il tuo certificato medico è scaduto: carica quello nuovo." : "Non hai ancora caricato il certificato medico: caricalo per allenarti.";
@@ -196,12 +198,14 @@ document.addEventListener("change", (e) => {
   // la settimana della data scelta, dal lunedì (o da oggi se è questa)
   caricaSettimanaPal(lunediDi(d), d).catch((err) => toast(err.message, true));
 });
+// schermate che mostrano le classi: palinsesto e nuova Home (prova)
+const conClassi = () => S.schermo === "palinsesto" || S.schermo === "homeSocio";
 async function ricaricaPalinsesto() {
   // resta sulla settimana che si sta guardando
   const dal = S.cache.palDal && S.cache.palDal > oggi() ? S.cache.palDal : oggi();
   S.cache.pal = await api("palinsesto", { dal, giorni: dal === oggi() ? 8 : 7 });
   S.cache.palDal = dal;
-  if (S.schermo === "palinsesto") ridisegna();
+  if (conClassi()) ridisegna();
 }
 azioni.prenota = (el) => { vibra(); return esegui(el, async () => {
   try {
@@ -215,7 +219,7 @@ azioni.prenota = (el) => { vibra(); return esegui(el, async () => {
       c.mia = { id: r.id, stato: r.stato, posizione: r.stato === "ATTESA" ? (c.attesa || 0) + 1 : 0 };
       if (r.stato === "ATTESA") c.attesa = (c.attesa || 0) + 1; else c.prenotati += 1;
       c.iscritti = (c.iscritti || []).concat([{ n: "", a: r.stato === "ATTESA" ? 1 : 0, io: 1 }]);
-      if (S.schermo === "palinsesto") ridisegna();
+      if (conClassi()) ridisegna();
     }
     ricaricaPalinsesto().catch(() => {});
   } catch (e) {
@@ -237,7 +241,8 @@ azioni.disdici = async (el) => {
       if (c.mia.stato === "ATTESA") c.attesa = Math.max(0, (c.attesa || 0) - 1); else c.prenotati = Math.max(0, c.prenotati - 1);
       c.mia = null; c.iscritti = (c.iscritti || []).filter((p) => !p.io);
     }));
-    if (S.schermo === "palinsesto") ridisegna();
+    if (S.cache.mie) S.cache.mie = S.cache.mie.filter((p) => p.id !== el.dataset.id);
+    if (conClassi()) ridisegna();
     ricaricaPalinsesto().catch(() => {});
   });
 };
@@ -780,7 +785,7 @@ schermi.altroSocio = {
   html: () => {
     const av = S.avvisi || {};
     const statoAbb = av.abbonamentoScaduto && av.prossimoAbbonamento ? `<span class="badge ok">Dal ${dataIt(av.prossimoAbbonamento.inizio)}</span>` : av.abbonamentoScaduto ? '<span class="badge bad">Scaduto</span>' : av.abbonamentoInScadenza ? '<span class="badge warn">In scadenza</span>' : "";
-    return `<div class="lista">
+    return `<div class="lista">${S.nuova ? S.nuova.righe() : ""}
       <button class="el" data-act="vai" data-to="abbonamento"><span class="elIco">${icona("card")}</span><div class="cosa"><b>Abbonamento</b><span class="small muted">Il tuo abbonamento, rinnovo e pagamenti</span></div>${statoAbb}${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="prenotazioni"><span class="elIco">${icona("check")}</span><div class="cosa"><b>Prenotazioni</b><span class="small muted">Le classi prenotate e lo storico</span></div>${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="distributore"><span class="elIco">${icona("distributore")}</span><div class="cosa"><b>Distributore</b><span class="small muted">Caffè, acqua, barrette: digiti il numero, paghi con l'app e il prodotto scende</span></div>${icona("chev", "chev")}</button>
@@ -997,7 +1002,7 @@ const TACCHE_RITMO = { due: [["0", 0], ["1", 1], ["2", 2], ["2+", 2.6]], open: [
 export const numRitmo = (v) => (v == null ? "–" : String(v).replace(".", ","));
 // meno di 3 settimane di dati (giorni con abbonamento attivo da quando ci sono le presenze): la barra del socio resta grigia
 const GIORNI_PIENI = 21;
-const raccolta = (r) => r.zona === "nuovo" || (r.giorniCoperti || 0) < GIORNI_PIENI;
+export const raccolta = (r) => r.zona === "nuovo" || (r.giorniCoperti || 0) < GIORNI_PIENI;
 export function barraRitmo(r, mini, grigia) {
   const z = ZONE_RITMO[r.tipo] || ZONE_RITMO.open, tot = z[z.length - 1][1], v = r.media == null ? 0 : r.media;
   return `<div class="rBarra${mini ? " mini" : ""}${grigia ? " grigia" : ""}">${z.map(([a, b, c]) => `<i class="z-${c}${c === r.zona && !grigia ? " on" : ""}" style="flex:${b - a}"></i>`).join("")}${r.media == null || grigia ? "" : `<div class="p" style="left:${Math.min(97, Math.max(3, (v / tot) * 100))}%"></div>`}</div>`
@@ -1017,7 +1022,7 @@ export function messaggioRitmo(r) {
 }
 const ETICHETTE_SETT = ["3 sett. fa", "2 sett. fa", "1 sett. fa", "Questa"];
 // messaggio mentre si raccolgono i dati
-function messaggioRaccolta(r) {
+export function messaggioRaccolta(r) {
   const mancano = Math.max(1, GIORNI_PIENI - (r.giorniCoperti || 0));
   return { ico: "⏳", t: "Stiamo raccogliendo i dati", st: `Il tuo ritmo sarà pronto dopo 3 settimane di allenamenti registrati: mancano circa ${mancano} ${mancano === 1 ? "giorno" : "giorni"}.` };
 }
