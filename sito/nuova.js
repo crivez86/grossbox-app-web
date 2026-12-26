@@ -1,7 +1,7 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO_PICCOLO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api } from "/core.js?v=20261224i";
+import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api } from "/core.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
@@ -21,13 +21,19 @@ const VOCI_SOCIO = [
 const VOCI_STAFF = [
   { id: "cockpit", nome: "Cockpit", icona: "cockpit" },
   { id: "oggi", nome: "Palinsesto", icona: "cal" },
-  { id: "porta", nome: "Porta", icona: "porta" },
+  { id: "wod", nome: "WOD", icona: "wod" },
+  { id: "wodtv", nome: "WOD TV", icona: "tv" },
+  { id: "pt", nome: "PT", icona: "pt" },
   { id: "soci", nome: "Utenti", icona: "users" },
   { id: "altro", nome: "Altro", icona: "more" },
 ];
-const vociOra = () => (staff() ? VOCI_STAFF : VOCI_SOCIO);
-// WOD, WOD TV e PT dello staff stanno in Altro: lì si accende la voce del menu
-const tabOra = (def) => (def.tab && staff() && !VOCI_STAFF.some((v) => v.id === def.tab) ? "altro" : def.tab);
+// Porta c'è solo a ridosso di una classe prenotata (o mentre sta aprendo)
+// allo staff le voci secondo gli accessi decisi dall'admin, con le stesse regole del menu di sempre (app.js, navStaff)
+const ACCESSO = { cockpit: ["cockpit", true], wod: ["wod", false], wodtv: ["wod", false], pt: ["pt", true], soci: ["utenti", true] };
+const vociStaff = () => { const u = S.utente, p = u.permessi || {}; return VOCI_STAFF.filter((v) => { const a = ACCESSO[v.id]; return !a || u.ruolo === "admin" || (typeof p[a[0]] === "boolean" ? p[a[0]] : a[1] || u.ruolo !== "segreteria"); }); };
+const vociOra = () => (staff() ? vociStaff() : portaOra() || statoPorta ? VOCI_SOCIO : VOCI_SOCIO.filter((v) => v.id !== "porta"));
+// le schermate che non hanno una voce loro (Cassa…) accendono Altro
+const tabOra = (def) => (def.tab && staff() && !vociStaff().some((v) => v.id === def.tab) ? "altro" : def.tab);
 const svg = (d, l = 24) => `<svg aria-hidden="true" width="${l}" height="${l}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const I_CASA = '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>';
 const I_CAMPANA = '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>';
@@ -186,7 +192,11 @@ function htmlSettimana(scelto) {
   return `<section class="nhSett" data-noswipe data-g="${scelto}" data-p="${lunedi(scelto) > l ? 1 : 0}" aria-label="La tua settimana">${sett(l, "Questa settimana")}${sett(addGiorni(l, 7), "La prossima settimana")}</section>`;
 }
 const sigla = (n) => String(n || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).map((x) => [...x][0] || "").join("").slice(0, 2).toUpperCase() || "?";
-const vicina = (c) => { const m = minutiA(c); return m <= 45 && !finita(c); };
+const vicina = (c) => { const m = minutiA(c); return m <= 30 && !finita(c); };
+// da 30 minuti prima dell'inizio a 30 minuti dopo la fine di una classe (o personal) prenotata; la lista d'attesa non conta
+const VALE = ["PRENOTATO", "PRESENTE"];
+const inOrario = (c) => { const m = minutiA(c); return m <= 30 && m + (Number(c.durata) || 60) + 30 >= 0; };
+const portaOra = () => ((S.cache.pal || {}).giorni || []).some((g) => g.classi.some((c) => c.mia && VALE.includes(c.mia.stato) && inOrario(c))) || (S.cache.mie || []).some((p) => VALE.includes(p.stato) && inOrario(p));
 // l'arco sta tutto nella parte del cerchio che si vede (il resto esce dalla scheda): anche un solo iscritto si nota
 function svgAnello(n, posti) {
   const GIRO = 477.5, ARCO = GIRO * 236 / 360, quota = posti ? Math.min(1, n / posti) : 0;
@@ -315,7 +325,10 @@ document.addEventListener("visibilitychange", () => {
   const v = numeroVai();
   schermi.cockpit.carica().then(() => { if (numeroVai() === v && cockpitVivo()) { const y = window.scrollY; ridisegna(); window.scrollTo(0, y); } }).catch(() => { /* resta quello che si vede */ });
 });
-setInterval(() => { seCambiata(); classeCockpit(); }, 30000);
+// il pulsante della porta compare e sparisce da solo, su qualsiasi schermata
+const portaMenu = () => { const n = document.getElementById("nav"); if (attiva() && !staff() && n && !n.hidden && n.querySelector(".nhInd") && !!n.querySelector(".nhPorta") !== vociOra().some((v) => v.id === "porta")) ridisegnaChrome(); };
+setInterval(() => { seCambiata(); classeCockpit(); portaMenu(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") portaMenu(); });
 
 // ── porta: il pulsante tondo in basso; arancione quando sta per iniziare la tua classe, verde solo quando la porta risponde ──
 const finto = document.createElement("button"); finto.innerHTML = "<span></span>";
@@ -323,7 +336,7 @@ azioni.nhPorta = () => azioni.apriPorta(finto);
 let statoPorta = "";
 function porta(stato) {
   statoPorta = stato === "fine" ? "" : stato;
-  segnaPorta();
+  portaMenu(); segnaPorta();
   if (stato !== "aperta") return false;
   const p = document.createElement("div");
   p.className = "nhAperta"; p.setAttribute("role", "status"); p.innerHTML = `${svg(I_OK)}<span>Porta aperta</span>`;
@@ -332,9 +345,8 @@ function porta(stato) {
 }
 function segnaPorta() {
   const b = document.querySelector("#nav .nhPorta");
-  const c = attiva() && !staff() ? mieProssime()[0] : null;
   if (b) {
-    b.classList.toggle("vicino", !!(c && c.stato !== "ATTESA" && vicina(c)));
+    b.classList.toggle("vicino", portaOra());
     b.classList.toggle("va", statoPorta === "posizione" || statoPorta === "apro");
     b.classList.toggle("ok", statoPorta === "aperta");
     b.querySelector("em").textContent = statoPorta === "posizione" ? "Dove sei…" : statoPorta === "apro" ? "Apro…" : statoPorta === "aperta" ? "Aperta" : "Porta";
@@ -428,7 +440,7 @@ function preparaGiorni() {
 // ── area staff: stesse schermate, vestite con il nuovo formato (staff.js si carica solo quando serve) ──
 let staffVestito = false;
 const puoStaff = (k) => S.utente.ruolo === "admin" || !!(S.utente.permessi && S.utente.permessi[k]);
-const scorciatoie = () => [["wodtv", "WOD TV", "tv", "wod"], ["wod", "WOD", "wod", "wod"], ["pt", "PT", "pt", "pt"], ["cassa", "Cassa", "euro", "cassa"]].filter((x) => puoStaff(x[3]));
+const scorciatoie = () => [["wod", "WOD", "wod", "wod"], ["pt", "PT", "pt", "pt"], ["cassa", "Cassa", "euro", "cassa"]].filter((x) => puoStaff(x[3]));
 const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="vai" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
 function htmlClasseStaff() {
   const pal = (S.cache.ckPal || {}).giorni || [];
@@ -463,6 +475,24 @@ function svgEntrate(testo, quota, passo) {
   const xt = x0 + Math.min(1, passo / tot) * (larg - 9), fine = passo > .6;
   return `<div class="nhGiri" aria-hidden="true"><svg width="100%" viewBox="0 0 326 76">${sp}<path d="M${xt.toFixed(1)} 63v11" stroke="#f4f4f2" stroke-width="2"/><text x="${(fine ? xt - 6 : xt + 6).toFixed(1)}" y="74" text-anchor="${fine ? "end" : "start"}" fill="#d0d0cc" font-family="Barlow, sans-serif" font-weight="600" font-size="12">${testo}</text></svg>${ac ? `<div class="nhScopri"><div><svg width="100%" viewBox="0 0 326 76">${ac}</svg></div></div>` : ""}</div>`;
 }
+// entrate del mese, un totale solo: gli incassi dell'app (sempre aggiornati) più tutto il resto scritto nel gestionale
+// (Wellhub, quote a mano, eventi). Le ricevute arrivano nel gestionale solo aprendo Contabilità: contandole dall'app il totale non resta indietro
+// spese vere: la media delle uscite del gestionale negli ultimi 3 mesi chiusi. Copertura e autonomia si misurano su quelle,
+// non sulla stima di affitto, bollette e compensi
+function spesaVera(k) {
+  const l = ((k && k.margine && k.margine.mesi) || []).filter((x) => !x.inCorso && x.U > 0).slice(-3);
+  if (l.length < 3) return;
+  k.spesaVera = Math.round(l.reduce((t, x) => t + x.U, 0) / l.length);
+  if (k.cassa && k.cassa.totale != null) k.cassa.mesi = k.cassa.totale / k.spesaVera;
+}
+function unisciEntrate(c, k) {
+  spesaVera(k);
+  const bu = c && c.budget;
+  if (!bu || !bu.ok || typeof bu.entrateAltre !== "number" || typeof c.incassoMeseCent !== "number") return;
+  bu.entrateMese = bu.entrateAltre + c.incassoMeseCent;
+  const mg = k && k.margine, m = mg && (mg.mesi || []).find((x) => x.inCorso);
+  if (m && mg.anno && m.mese === c.oggi.slice(0, 7)) { mg.anno.E += bu.entrateMese - m.E; m.E = bu.entrateMese; }
+}
 function htmlEntrate(c) {
   if (!(c.vede || {}).incassi) return "";
   const bu = c.budget || {}, o = oggi(), giorni = new Date(Date.UTC(Number(o.slice(0, 4)), Number(o.slice(5, 7)), 0)).getUTCDate(), passo = Number(o.slice(8, 10)) / giorni;
@@ -470,9 +500,9 @@ function htmlEntrate(c) {
   const q = meta ? val / meta : 0, saldo = bu.ok ? bu.entrateMese - bu.usciteMese : null;
   const admin = S.utente.ruolo === "admin";
   return `<${admin ? 'button type="button" data-act="ckApri" data-to="contabilita"' : "div"} class="nhC nhEntr" aria-label="Entrate del mese ${eurI(val)}${meta ? `, ${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}` : ""}">
-    <span class="nhEntrT"><span>Entrate del mese</span>${meta ? `<span class="nhPill ${q >= passo ? "ok" : q >= passo * .8 ? "warn" : "bad"}">${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}</span>` : ""}</span>
+    <span class="nhEntrT"><span>Entrate del mese${bu.ok ? "" : " (solo app)"}</span>${meta ? `<span class="nhPill ${q >= passo ? "ok" : q >= passo * .8 ? "warn" : "bad"}">${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}</span>` : ""}</span>
     <b class="nhGrosso">${eurI(val)}</b>${meta ? svgEntrate(conBudget ? "ritmo di oggi" : "oggi", q, conBudget ? passo : 1) : ""}
-    <span class="nhEntrB"><span><small>Uscite</small><b>${bu.ok ? eurI(bu.usciteMese) : "—"}</b></span><span><small>Saldo</small><b class="${saldo === null ? "" : saldo < 0 ? "giu" : "su"}">${saldo === null ? "—" : eurI(saldo)}</b></span><span><small>Incassi in app</small><b>${eurI(c.incassoMeseCent)}</b></span></span></${admin ? "button" : "div"}>`;
+    <span class="nhEntrB"><span><small>Uscite</small><b>${bu.ok ? eurI(bu.usciteMese) : "—"}</b></span><span><small>Saldo</small><b class="${saldo === null ? "" : saldo < 0 ? "giu" : "su"}">${saldo === null ? "—" : eurI(saldo)}</b></span></span></${admin ? "button" : "div"}>`;
 }
 // andamento: linea con area, l'ultimo punto (settimana in corso) è vuoto
 function svgAndamento(sett, col) {
@@ -484,9 +514,9 @@ function svgAndamento(sett, col) {
 }
 function htmlNumeri(c) {
   if (!(c.vede || {}).soci) return "";
-  const apri = puoStaff("statistiche");
-  return `<div class="nhDue"><${apri ? 'button type="button" data-act="ckApri" data-to="statistiche"' : "div"} class="nhC nhNumero"><span>Abbonati</span><b class="nhGrosso">${c.attivi}</b>${svgAndamento(c.attiviSett || [], "#fd7205")}<small>${c.scadenze7} in scadenza in 7 giorni</small></${apri ? "button" : "div"}>
-    <div class="nhC nhNumero"><span>Presenze del mese</span><b class="nhGrosso">${c.presenzeMese}</b>${svgAndamento(c.settimane || [], "#ffc23d")}<small>${confronto(c.presenzeMese, c.presenzePrec) || `${c.nuoviMese} nuovi iscritti`}${confronto(c.presenzeMese, c.presenzePrec) ? " sul mese scorso" : " nel mese"}</small></div></div>`;
+  const apri = puoStaff("statistiche"), soci = typeof c.soci === "number", conf = confronto(c.presenzeMese, c.presenzePrec), gg = Number(String(c.oggi || oggi()).slice(8, 10));
+  return `<div class="nhDue"><${apri ? 'button type="button" data-act="ckApri" data-to="statistiche"' : "div"} class="nhC nhNumero"><span>Soci abbonati</span><b class="nhGrosso">${soci ? c.soci : c.attivi}</b>${svgAndamento((soci ? c.sociSett : c.attiviSett) || [], "#fd7205")}<small>${soci ? c.sociScadenze7 : c.scadenze7} in scadenza in 7 giorni</small></${apri ? "button" : "div"}>
+    <div class="nhC nhNumero"><span>Presenze del mese</span><b class="nhGrosso">${c.presenzeMese}</b>${svgAndamento(c.settimane || [], "#ffc23d")}<small>${conf ? `${conf} sul mese scorso` : `in media ${Math.round(c.presenzeMese / Math.max(1, gg))} al giorno`}</small></div></div>`;
 }
 // quadranti della salute del box: arco colorato, verde / giallo / rosso con le stesse soglie delle schede sotto
 function svgQuadrante(q, col) {
@@ -496,13 +526,16 @@ function htmlSalute(k) {
   if (!k || !k.mrr) return "";
   const V = "#3ccf74", G = "#ffc23d", R = "#ff5d52", v = [], pc = (x) => `${(Math.round(x * 1000) / 10).toString().replace(".", ",")}%`;
   const mg = k.margine && k.margine.anno && k.margine.anno.E ? (k.margine.anno.E - k.margine.anno.U) / k.margine.anno.E : null, ch = k.churnMedio, ca = k.cassa && k.cassa.mesi != null ? k.cassa.mesi : null;
-  const spese = k.cassa && k.cassa.uscitaMese ? k.mrr.cent / k.cassa.uscitaMese : null;
+  const uscita = k.spesaVera || (k.cassa && k.cassa.uscitaMese), spese = uscita ? k.mrr.cent / uscita : null;
+  const mese = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString("it-IT", { month: "long" }), chiusi = k.mesiChurn || [], ora = (k.serie || []).find((x) => x.inCorso);
   v.push(["Ricorrente", `${migl(k.mrr.cent)} €`, spese === null ? "al mese" : `copre il ${Math.round(spese * 100)}% delle spese`, spese === null ? 1 : spese / 1.5, spese === null ? "#fd7205" : spese >= 1 ? V : spese >= .8 ? G : R]);
-  if (ch != null) v.push(["Abbandoni", pc(ch), "soci persi al mese", ch / .12, ch > .08 ? R : ch > .05 ? G : V]);
+  if (ch != null) v.push(["Abbandoni", pc(ch), chiusi.length === 1 ? `soci persi a ${mese(chiusi[0])}` : "soci persi al mese", ch / .12, ch > .08 ? R : ch > .05 ? G : V]);
   if (mg !== null) v.push(["Margine", pc(mg), `nel ${k.oggi.slice(0, 4)}`, Math.max(.02, mg / .4), mg < 0 ? R : mg < .1 ? G : V]);
   if (ca !== null) v.push(["Cassa", (Math.round(ca * 10) / 10).toString().replace(".", ","), "mesi di autonomia", ca / 6, ca < 2 ? R : ca < 4 ? G : V]);
-  return `<section class="nhC nhSalute" aria-label="Salute del box"><h2>Salute del box</h2><div>${v.map(([n, x, s, q, col]) => `<div class="nhQuad">${svgQuadrante(q, col)}<b>${x}</b><span>${n}</span><small>${s}</small></div>`).join("")}</div></section>`;
+  return `<section class="nhC nhSalute" aria-label="Salute del box"><h2>Salute del box</h2><div>${v.map(([n, x, s, q, col]) => `<div class="nhQuad">${svgQuadrante(q, col)}<b>${x}</b><span>${n}</span><small>${s}</small></div>`).join("")}</div>${ora && ora.attivi ? `<p class="nhOraM">${maiusc(mese(ora.mese))} finora: <b>${ora.nuovi}</b> ${ora.nuovi === 1 ? "nuovo socio" : "nuovi soci"} · <b>${ora.persi}</b> su ${ora.attivi} non ${ora.persi === 1 ? "ha" : "hanno"} ancora rinnovato</p>` : ""}</section>`;
 }
+// la pillola apre l'elenco con gli stessi 30 giorni del suo numero
+azioni.nhRicontatta = (el) => { S.cache.ricGiorni = 30; S.cache.ric = null; azioni.ckApri(el); };
 function htmlDaFare(c) {
   const v = c.vede || {}, p = [], rate = (c.rateScadute || 0) + (((S.cache.rateAp || {}).lista) || []).length, cassa = puoStaff("cassa");
   const n = alBoxN();
@@ -512,16 +545,35 @@ function htmlDaFare(c) {
   if (S.richiesteNuove) p.push(`<button type="button" class="warn" data-act="vai" data-to="richiesteSito"><b>${S.richiesteNuove}</b> dal sito</button>`);
   if (v.rate && rate) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${rate}</b> ${rate === 1 ? "rata scaduta" : "rate scadute"}</button>`);
   if (v.rate && c.contrattiFermi) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${c.contrattiFermi}</b> ${c.contrattiFermi === 1 ? "addebito fermo" : "addebiti fermi"}</button>`);
-  if (v.ricontatti && c.scaduti30) p.push(`<button type="button" class="warn" ${cassa ? 'data-act="ckApri" data-to="ricontatti"' : "disabled"}><b>${c.scaduti30}</b> da ricontattare</button>`);
+  if (v.ricontatti && c.scaduti30) p.push(`<button type="button" class="warn" ${cassa ? 'data-act="nhRicontatta" data-to="ricontatti"' : "disabled"}><b>${c.scaduti30}</b> da ricontattare</button>`);
   if (v.compleanni) (c.compleanni || []).forEach((u) => p.push(`<button type="button" class="festa" ${puoStaff("utenti") ? `data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"` : "disabled"}>🎂 <b>${h(u.nome)}</b>${u.anni ? ` ${h(u.anni)}` : ""}</button>`));
   return `<div class="nhFare" data-noswipe role="group" aria-label="Da fare oggi">${p.join("")}</div>`;
+}
+// nei dettagli via il riquadro dei soli incassi dell'app (le entrate sono già tutte nel totale) e autonomia di cassa sulle spese vere
+function senzaIncassiApp(html) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  const k = S.cache.kpi;
+  if (k && k.spesaVera) t.content.querySelectorAll(".stack.small .riga").forEach((x) => {
+    const sp = x.querySelector("span"); if (!sp || sp.textContent !== "Uscite di un mese") return;
+    sp.textContent = "Spese fisse stimate";
+    x.insertAdjacentHTML("afterend", `<div class="riga tra"><span>Uscite vere, media ultimi 3 mesi</span><b>${eurI(k.spesaVera)}</b></div>`);
+    const info = x.closest(".card").querySelector(".infoTesto"); if (info) info.textContent = "Per quanti mesi il box pagherebbe le sue spese se da domani non entrasse più niente: cassa disponibile diviso la media delle uscite vere del gestionale negli ultimi 3 mesi chiusi. Sopra, per confronto, le spese fisse stimate.";
+  });
+  t.content.querySelectorAll(".kpi > div").forEach((x) => { const l = x.querySelector(".small.muted"); if (!l) return;
+    if (/^Incassi del mese/.test(l.textContent)) { x.remove(); return; }
+    if (l.textContent === "Abbonati attivi") l.textContent = "Abbonati, con staff e ingressi singoli";
+    // se un mese fa non c'era quasi niente il confronto non dice nulla
+    const q = x.querySelector(".tiny.muted"), pc = q && /^[▲▼] (\d+)% sullo stesso periodo/.exec(q.textContent);
+    if (pc && Number(pc[1]) > 300) q.textContent = "un mese fa l'app era appena partita";
+  });
+  return t.innerHTML;
 }
 function htmlCockpitNuovo(vecchio) {
   const c = S.cache.crusc || {}, pz = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
   const ora = new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
   return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlClasseStaff)}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => htmlNumeri(c))}${pz(() => htmlSalute(S.cache.kpi))}
     <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
-    ${S.cache.ckDett ? vecchio : ""}`;
+    ${S.cache.ckDett ? senzaIncassiApp(vecchio) : ""}`;
 }
 azioni.nhDettagli = () => { S.cache.ckDett = !S.cache.ckDett; vibra(); ridisegna(); };
 function vestiStaff() {
@@ -534,6 +586,7 @@ function vestiStaff() {
       if (!attiva()) return o.carica(...a);
       const [p] = await Promise.all([leggi("palinsesto", { dal: oggi(), giorni: 8 }), o.carica(...a)]);
       if (p) S.cache.ckPal = p;
+      unisciEntrate(S.cache.crusc, S.cache.kpi);
       cockpitIl = Date.now();
       contaAlBox();
     };
@@ -564,7 +617,7 @@ function vestiStaff() {
   vesti("altro", (d, o) => {
     d.html = (...a) => {
       if (!permesso()) return o.html(...a);
-      return `${attiva() ? htmlScorciatoie() : ""}<div class="lista">${righe()}</div>${o.html(...a)}`;
+      return `<div class="lista">${righe()}</div>${o.html(...a)}`;
     };
   });
 }
@@ -582,7 +635,7 @@ function chrome(def, voci, top, nav) {
   if (!f) { f = document.createElement("div"); f.id = "nhFondo"; f.innerHTML = FONDO; b.insertBefore(f, b.firstChild); }
   dataInAlto = oggi();
   const n = daLeggere(), pal = !st && (av.certificatoScaduto || av.tesseramentoScaduto);
-  const sin = def.indietro ? `<button type="button" class="nhTondo" data-act="vai" data-to="${h(def.indietro)}" aria-label="Indietro">${icona("back")}</button>` : `<img src="${LOGO_PICCOLO}" alt="GrossBox" width="58" height="36">`;
+  const sin = def.indietro ? `<button type="button" class="nhTondo" data-act="vai" data-to="${h(def.indietro)}" aria-label="Indietro">${icona("back")}</button>` : `<img src="${LOGO}" alt="GrossBox" width="90" height="56">`;
   const tit = `<b>${casa ? `Ciao ${h(u.alias || u.nome)}` : h(def.titolo || "")}</b>${casa ? `<span>${st ? "Staff · " : ""}${h(maiusc(giornoLungo(oggi())))}</span>` : ""}`;
   const io = `${imgSicura(u.foto) ? `<img src="${imgSicura(u.foto)}" alt="">` : h(iniziali(u))}${pal ? "<i></i>" : ""}`;
   if (!top.querySelector(".nhSin")) {
@@ -598,12 +651,13 @@ function chrome(def, voci, top, nav) {
   top.querySelector(".nhVetro").setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); }
   nav.hidden = false; nav.classList.remove("fitta");
   // il menu si costruisce una volta sola: così l'indicatore scorre da una voce all'altra
-  if (!nav.querySelector(".nhInd") || nav.dataset.voci !== (st ? "staff" : "socio")) {
-    nav.dataset.voci = st ? "staff" : "socio";
-    nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${v.icona ? icona(v.icona) : svg(I_CASA)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
+  if (!nav.querySelector(".nhInd") || nav.dataset.voci !== VOCI.map((v) => v.id).join()) {
+    nav.dataset.voci = VOCI.map((v) => v.id).join();
+    nav.style.setProperty("--nhN", VOCI.length); nav.classList.toggle("nhTante", VOCI.length > 5);
+    nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : v.id === "wodtv" ? `<button type="button" class="nhTv" data-act="tab" data-to="wodtv"><i>${icona("tv")}</i><span class="pallino" hidden></span><em>${v.nome}</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${v.icona ? icona(v.id.startsWith("altro") && isStaff(u) && !u.soloGare ? "cambioArea" : v.icona) : svg(I_CASA)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
   }
   const qui = VOCI.findIndex((v) => v.id === tab), ind = nav.querySelector(".nhInd");
-  ind.classList.toggle("no", qui < 0);
+  ind.classList.toggle("no", qui < 0 || tab === "wodtv"); // il pulsante tondo si accende da solo
   if (qui >= 0) ind.style.transform = `translateX(${qui * 100}%)`;
   nav.querySelectorAll("button[data-to]").forEach((x) => {
     x.dataset.to === tab ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current");
@@ -613,6 +667,27 @@ function chrome(def, voci, top, nav) {
   segnaPorta(); scorsa();
   return true;
 }
+// staff: tenendo premuto Altro si passa dall'area staff all'area utente e viceversa (un tocco breve apre Altro come sempre)
+const TIENI = 480;
+let tieni = null, inghiotti = 0;
+const voceCambio = (t) => (attiva() && isStaff(S.utente) && !S.utente.soloGare && t && t.closest ? t.closest('#nav [data-to="altro"], #nav [data-to="altroSocio"]') : null);
+const lascia = () => { if (!tieni) return; clearTimeout(tieni.t); tieni.b.classList.remove("nhTieni"); tieni = null; };
+document.addEventListener("pointerdown", (e) => {
+  lascia(); inghiotti = 0;
+  const b = voceCambio(e.target);
+  if (!b || e.button > 0 || e.isPrimary === false) return;
+  b.classList.add("nhTieni");
+  tieni = { b, x: e.clientX, y: e.clientY, t: setTimeout(() => {
+    lascia(); inghiotti = Infinity; vibra("MEDIUM");
+    const area = staff() ? "socio" : "staff";
+    Promise.resolve(azioni.cambiaArea({ dataset: { area } })).then(() => toast(area === "staff" ? "Area staff" : "Area utente")).catch(() => {});
+  }, TIENI) };
+});
+// il tocco che finisce dopo il passaggio non deve premere anche la voce sotto il dito
+["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => { lascia(); if (inghiotti === Infinity) inghiotti = performance.now() + 450; }));
+document.addEventListener("pointermove", (e) => { if (tieni && Math.hypot(e.clientX - tieni.x, e.clientY - tieni.y) > 12) lascia(); }, { passive: true });
+document.addEventListener("click", (e) => { if (inghiotti && performance.now() < inghiotti && e.target.closest && e.target.closest("#nav")) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+document.addEventListener("contextmenu", (e) => { if (voceCambio(e.target)) e.preventDefault(); });
 function spegni() {
   const b = document.body;
   if (!b.classList.contains("nuova")) return;
@@ -628,7 +703,7 @@ window.addEventListener("scroll", () => { if (document.body.classList.contains("
 let finoA = 0;
 const quieto = () => { const m = attiva() ? finoA - performance.now() : 0; return m > 0 ? new Promise((ok) => setTimeout(ok, m)) : undefined; };
 let settX = null, vaiVisto = -1, entra = 0, daSchermo = "", daPosto = null;
-const posto = (s) => { const d = schermi[s] || {}; const V = vociOra(), i = V.findIndex((v) => v.id === (tabOra(d) || s)); return (i < 0 ? 5 : i) + (d.indietro ? 0.5 : 0); };
+const posto = (s) => { const d = schermi[s] || {}; const V = vociOra(), i = V.findIndex((v) => v.id === (tabOra(d) || s)); return (i < 0 ? V.length : i) + (d.indietro ? 0.5 : 0); };
 function prima(main) {
   vestiStaff();
   const o = main.querySelector(".nhOre"); if (o) S.cache.hOreX = `${o.dataset.g}|${o.scrollLeft}`;
@@ -657,7 +732,7 @@ function dopo(main) {
   if (!attiva()) { entra = 0; return; }
   const o = main.querySelector(".nhOre"); if (o && S.cache.hOreX) { const [g, x] = S.cache.hOreX.split("|"); if (g === o.dataset.g) o.scrollLeft = Number(x); }
   const w = main.querySelector(".nhSett"); if (w) w.scrollLeft = !entra && settX && settX.g === w.dataset.g ? settX.x : Number(w.dataset.p) * (w.clientWidth + 6);
-  segnaPorta();
+  portaMenu(); segnaPorta();
   if (S.schermo === "news") segnaLette();
   if (S.schermo === "homeSocio" || S.schermo === "news") { const c = document.querySelector("#top .nhVetro"), n = daLeggere(); if (c && c.isConnected && document.querySelector("#top .nhSin")) { metti(document.getElementById("top"), ".nhVetro", `${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}`); c.setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); } }
   if (S.schermo === "palinsesto" || S.schermo === "oggi") preparaGiorni();
@@ -701,8 +776,44 @@ function righe() {
   if (!permesso()) return "";
   const on = attiva();
   return `${on && isStaff(S.utente) && !staff() ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
-    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica (prova)</b><span class="small muted">Utente e staff: la vedi solo tu</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>`;
+    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica (prova)</b><span class="small muted">${S.titolare(S.utente) ? "Utente e staff: la vedi tu e i beta tester" : "Sei tra i primi a provarla: spegnila per tornare a quella di prima"}</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>${staff() && S.utente.ruolo === "admin" && S.titolare(S.utente) ? `
+    <button class="el" data-act="vai" data-to="betaTester"><span class="elIco">${icona("users")}</span><div class="cosa"><b>Beta tester</b><span class="small muted">Scegli chi vede la nuova grafica</span></div>${icona("chev", "chev")}</button>` : ""}`;
 }
+// ── beta tester: chi, oltre al titolare, vede la nuova grafica (Altro dello staff, solo il titolare) ──
+const semplice = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const nomeIntero = (u) => `${u.nome || ""} ${u.cognome || ""}`.trim();
+function htmlRisultatiBeta() {
+  const q = semplice(S.cache.betaCerca).trim(), dentro = new Set((S.cache.beta || []).map((u) => u._id));
+  if (q.length < 2) return '<p class="small muted" style="margin:0">Scrivi almeno 2 lettere del nome.</p>';
+  const l = (S.cache.betaUtenti || []).filter((u) => !dentro.has(u._id) && !S.titolare(u) && u.stato !== "DISATTIVO" && q.split(/\s+/).every((x) => semplice(nomeIntero(u)).includes(x)));
+  return l.length ? `<div class="lista">${l.slice(0, 12).map((u) => rigaBeta(u, true)).join("")}</div>${l.length > 12 ? `<p class="tiny muted" style="margin:0">Altri ${l.length - 12}: scrivi anche il cognome.</p>` : ""}` : '<p class="small muted" style="margin:0">Nessun utente da aggiungere con questo nome.</p>';
+}
+const rigaBeta = (u, piu) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeIntero(u))}</b><span class="small muted">${isStaff(u) ? "Staff: vede anche l'area staff nuova" : "Utente"}</span></div><button type="button" class="btn sm ${piu ? "pri" : ""}" data-act="nhBeta" data-id="${h(u._id)}" data-si="${piu ? 1 : 0}" aria-label="${piu ? "Aggiungi" : "Togli"} ${h(nomeIntero(u))}">${piu ? "Aggiungi" : "Togli"}</button></div>`;
+schermi.betaTester = {
+  titolo: "Beta tester", tab: "altro", indietro: "altro",
+  carica: async () => {
+    const [b, s] = await Promise.all([api("betaTester"), apiVeloce("soci")]);
+    S.cache.beta = b.utenti || []; S.cache.betaUtenti = s.soci || [];
+  },
+  html: () => {
+    const l = S.cache.beta || [];
+    return `<div class="card" style="gap:8px"><p style="margin:0">Chi aggiungi qui vede la nuova grafica <b>dalla prossima apertura dell'app</b> e può spegnerla da Altro. Tutti gli altri restano con quella di sempre.</p></div>
+      <div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Abilitati</h3><span class="badge ${l.length ? "ok" : ""}">${l.length}</span></div>
+        ${l.length ? `<div class="lista">${l.map((u) => rigaBeta(u, false)).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuno: per ora la vedi solo tu.</p>'}</div>
+      <div class="card" style="gap:10px"><label class="campo">Aggiungi un beta tester<input type="search" id="nhCercaBeta" placeholder="Nome o cognome" autocomplete="off" value="${h(S.cache.betaCerca || "")}"></label><div id="nhTrovati" aria-live="polite">${htmlRisultatiBeta()}</div></div>`;
+  },
+};
+document.addEventListener("input", (e) => { if (e.target.id !== "nhCercaBeta") return; S.cache.betaCerca = e.target.value; const d = document.getElementById("nhTrovati"); if (d) d.innerHTML = htmlRisultatiBeta(); });
+azioni.nhBeta = async (el) => {
+  if (el.disabled) return;
+  const si = el.dataset.si === "1"; el.disabled = true;
+  try {
+    const r = await api("betaTesterSegna", { id: el.dataset.id, si });
+    S.cache.beta = r.utenti || []; if (si) S.cache.betaCerca = "";
+    vibra(); toast(si ? "Aggiunto: la vede dalla prossima apertura" : "Tolto: torna alla grafica di sempre");
+    if (S.schermo === "betaTester") ridisegna();
+  } catch (e) { el.disabled = false; toast(e.message, true); }
+};
 azioni.nhInterruttore = () => {
   try { localStorage.setItem(CHIAVE, accesa() ? "0" : "1"); } catch (e) { toast("Non riesco a salvare la scelta su questo telefono", true); return; }
   if (S.rifaiNav) S.rifaiNav();
@@ -782,6 +893,7 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nhPren{position:relative;overflow:hidden;border-radius:28px;padding:14px 18px;color:#111;display:flex;flex-direction:column;gap:12px;background:linear-gradient(150deg,#f6a05b,#ec6c08 45%,#ef7010);${VETRO}}
 .nhAnello{position:absolute;top:-22px;right:-46px;transform:translateZ(0)}
 .nhSin{flex:none}
+body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;max-width:none;margin:-4px 0 -4px -4px;border-radius:0}
 .nhPrenT{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-right:118px}
 .nhQuando{font-weight:700}
 .nhOra{font:700 92px/.76 var(--display);letter-spacing:-.02em;padding:4px 0}
@@ -811,13 +923,18 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 body.nuova .nav{left:14px;right:14px;bottom:calc(var(--sab) + 12px);max-width:520px;margin:0 auto;height:68px;padding:6px;border:0;border-radius:34px;align-items:center;justify-content:stretch;background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.6) 42%,rgba(22,22,24,.66) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);${VETRO}}
 body.nuova .nav button{position:relative;flex:1 1 0;min-width:0;max-width:none;min-height:54px;padding:4px 0;border-radius:28px;color:#e2e2de;font-size:12px;gap:3px;transition:color .25s;justify-content:center}
 body.nuova .nav button[aria-current="page"]{color:#ffb06b}
-.nhInd{position:absolute;left:6px;top:7px;width:calc((100% - 12px)/5);height:54px;border-radius:28px;background:rgba(255,255,255,.17);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.15);transition:transform .25s cubic-bezier(.3,.8,.3,1),opacity .2s}
+.nhInd{position:absolute;left:6px;top:7px;width:calc((100% - 12px)/var(--nhN,5));height:54px;border-radius:28px;background:rgba(255,255,255,.17);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.15);transition:transform .25s cubic-bezier(.3,.8,.3,1),opacity .2s}
 .nhInd.no{opacity:0}
+body.nuova .nav button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+body.nuova .nav button::before{content:"";position:absolute;inset:0;border-radius:28px;background:#fd7205;opacity:0;transform:scale(.3);z-index:-1}
+body.nuova .nav button.nhTieni::before{opacity:.75;transform:none;transition:transform .36s ease-out .12s,opacity .3s linear .12s}
+body.nuova .nav.nhTante button{font-size:clamp(8.6px,2.75vw,12px);letter-spacing:-.01em}
 body.nuova .nav .pallino{top:6px;left:50%;margin:0 0 0 8px}
-body.nuova .nav .nhPorta{justify-content:flex-start;padding:0;gap:4px;color:#f4f4f2;font-weight:700}
-.nhPorta em{font-style:normal;white-space:nowrap}
-.nhPorta i{width:64px;height:64px;margin-top:-34px;border-radius:50%;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.92);color:#111;box-shadow:inset 0 2px 0 #fff,0 10px 24px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;transition:background .25s,box-shadow .25s}
-body.nuova .nhPorta i svg{width:28px;height:28px}
+body.nuova .nav :is(.nhPorta,.nhTv){justify-content:flex-start;padding:0;gap:4px;color:#f4f4f2;font-weight:700}
+.nhPorta em,.nhTv em{font-style:normal;white-space:nowrap}
+.nhPorta i,.nhTv i{width:64px;height:64px;margin-top:-34px;border-radius:50%;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.92);color:#111;box-shadow:inset 0 2px 0 #fff,0 10px 24px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;transition:background .25s,box-shadow .25s}
+body.nuova :is(.nhPorta,.nhTv) i svg{width:28px;height:28px}
+.nhTv[aria-current="page"] i{background:#fd7205;border-color:rgba(255,220,190,.9)}
 .nhPorta.vicino i{background:rgba(253,114,5,.94);border-color:rgba(255,220,190,.9);box-shadow:inset 0 2px 0 rgba(255,255,255,.75),0 0 0 6px rgba(253,114,5,.28),0 10px 28px rgba(253,114,5,.55)}
 .nhPorta.va i{animation:nhBatte .8s ease-in-out infinite alternate}
 .nhPorta.ok i{background:#3ccf74;border-color:#c9f5da;box-shadow:0 0 0 6px rgba(60,207,116,.3),0 10px 28px rgba(60,207,116,.5)}
@@ -862,7 +979,8 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhEntrT{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d0d0cc;font-weight:600;font-size:15px}
 .nhEntr .nhGrosso{font-size:66px;transform:skewX(-9deg);transform-origin:0 100%;color:#fd7205}
 .nhPill{border-radius:999px;padding:5px 11px;font-size:13px;font-weight:700;white-space:nowrap}.nhPill.ok{background:#10301c;color:#3ccf74}.nhPill.warn{background:#3a2d0b;color:#ffc23d}.nhPill.bad{background:#3a1412;color:#ff8a80}
-.nhEntrB{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:10px;border-top:1px solid #333;padding-top:10px}
+.nhEntrB{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid #333;padding-top:10px}
+.nhOraM{margin:14px 0 0;border-top:1px solid #333;padding-top:10px;font-size:14px;line-height:1.35;color:#d0d0cc}.nhOraM b{color:#f4f4f2}
 .nhEntrB small{display:block;font-size:12px;color:#b4b4b0}.nhEntrB b{font:700 22px/1.15 var(--display);white-space:nowrap}
 .nh .su,.nh em.su{color:#3ccf74}.nh .giu,.nh em.giu{color:#ff8a80}.nhCk em{font-style:normal;font-weight:700}
 .nhGiri svg{display:block}
@@ -875,7 +993,7 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhQuad b{font:700 27px/1 var(--display);margin-top:-24px;white-space:nowrap}.nhQuad span{font-weight:700;font-size:14px;margin-top:8px}.nhQuad small{font-size:12px;color:#b4b4b0}
 .nhTuttiDett{width:100%;min-height:62px;padding:10px 18px;display:flex;align-items:center;gap:12px;font-size:13px!important;line-height:1.35!important;color:#c4c4c0}.nhTuttiDett span{flex:1}.nhTuttiDett b{font-size:16px;color:#f4f4f2}.nhTuttiDett svg{width:20px;height:20px;transition:transform .2s;transform:rotate(90deg)}.nhTuttiDett[aria-expanded="true"] svg{transform:rotate(-90deg)}
 body.nhStaff .nhApri svg{width:24px;height:24px}
-@media (max-width:359px){.nhOra{font-size:76px}.nhTit b{font-size:21px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhWodT h2{font-size:24px}}
+@media (max-width:359px){body.nuova .top .nhSin img{width:62px}.nhOra{font-size:76px}.nhTit b{font-size:19px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhWodT h2{font-size:24px}}
 @media (max-width:319px){.nhSceltaT{flex-wrap:wrap}.nhOre b{font-size:28px}}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}
 `;

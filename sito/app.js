@@ -72,7 +72,7 @@ async function cercaRinnovo() {
   } catch (e) { /* senza rete resta l'avviso normale */ }
 }
 
-// ── nuova Home in prova (nuova.js): la carica solo l'account abilitato, riconosciuto dall'impronta del suo id ──
+// ── nuova Home in prova (nuova.js): la carica solo l'account del titolare (impronta del suo id) e i beta tester scelti da lui (utente.beta dal server) ──
 function impronta(s) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (const x of s) { const c = x.charCodeAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
@@ -80,7 +80,14 @@ function impronta(s) {
   b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
-S.perProva = (u) => !!(u && u._id) && impronta(`gb${u._id}`) === "1dpa7io8n0l";
+S.titolare = (u) => !!(u && u._id) && impronta(`gb${u._id}`) === "1dpa7io8n0l";
+// "beta" arriva solo con la risposta "me": le altre risposte con l'utente non lo hanno e non devono spegnere la prova
+let betaId = "";
+S.perProva = (u) => {
+  if (!u || !u._id) return false;
+  if (typeof u.beta === "boolean") betaId = u.beta ? u._id : betaId === u._id ? "" : betaId;
+  return S.titolare(u) || betaId === u._id;
+};
 async function caricaNuova() {
   if (S.nuova || !S.perProva(S.utente)) return;
   try { await import("/nuova.js?v=20261224i"); } catch (e) { console.warn("Nuova Home", e); } // se non si carica resta l'app di sempre
