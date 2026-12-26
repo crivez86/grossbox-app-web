@@ -196,6 +196,7 @@ async function aggiornaSilenzioso() {
   const rid = renderId;
   silenzioso = true;
   try { await def.carica(S.params); } catch (e) { return; } finally { silenzioso = false; }
+  await nuova("quieto");
   if (rid !== renderId) return;
   const y = window.scrollY;
   ridisegna();
@@ -474,7 +475,7 @@ export async function render() {
       ripristinaGiorni();
       nuova("dopo", main);
       if (def.dopo) def.dopo(S.params);
-      Promise.resolve().then(() => def.carica(S.params)).then(() => {
+      Promise.resolve().then(() => def.carica(S.params)).then(() => nuova("quieto")).then(() => {
         if (id !== renderId) return;
         let h1;
         try { h1 = def.html(S.params); } catch (e) { return; }

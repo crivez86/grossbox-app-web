@@ -36,7 +36,7 @@ schermi.oggi = {
     caricaFotoStaff();
     caricaAlBox();
     if (!S.cache.sGiorno) S.cache.sGiorno = oggi();
-    S.cache.sPal = await apiVeloce("palinsesto", palStaffArgs());
+    S.cache.sPal = await leggiPalStaff();
     S.cache.sScorri = true;
   },
   // con l'ora del box in primo piano la classe in corso, altrimenti la prossima
@@ -110,6 +110,8 @@ azioni.sGiorno = (el) => { S.cache.sGiorno = el.dataset.d; if (el.dataset.d === 
 // settimane del palinsesto staff: di base da 3 giorni fa a 7 giorni avanti; con ‹ › o 📅 una settimana da lunedì a domenica (anche passata)
 const lunediStaff = (d) => addGiorni(d, -((new Date(`${d}T12:00:00`).getDay() + 6) % 7));
 const dataBreveStaff = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { day: "numeric", month: "short" });
+// nella nuova grafica (prova) la striscia dei giorni si allunga scorrendo: qui si rileggono anche i giorni aggiunti
+const leggiPalStaff = async () => { const p = await apiVeloce("palinsesto", palStaffArgs()); return S.nuova ? S.nuova.allunga(p, S.cache.sPal, { staff: 1 }) : p; };
 function palStaffArgs() {
   return S.cache.sPalDal ? { dal: S.cache.sPalDal, giorni: 7, staff: 1 } : { dal: addGiorni(oggi(), -3), giorni: 11, staff: 1 };
 }
@@ -125,7 +127,8 @@ function htmlNavSettimanaStaff() {
 }
 async function caricaSettimanaStaff(dal, giorno) {
   S.cache.sPalDal = dal || null;
-  const pal = await apiVeloce("palinsesto", palStaffArgs());
+  if (S.nuova) S.cache.sPal = null;
+  const pal = await leggiPalStaff();
   S.cache.sPal = pal;
   S.cache.sGiorno = giorno && pal.giorni.some((g) => g.data === giorno) ? giorno
     : !dal ? oggi() : pal.giorni.some((g) => g.data === oggi()) ? oggi() : pal.giorni[0].data;
@@ -187,7 +190,7 @@ async function dopoModificaClasse() {
 async function aggiornaPalinsestoStaff() {
   if (S.schermo !== "oggi") return;
   try {
-    S.cache.sPal = await apiVeloce("palinsesto", palStaffArgs());
+    S.cache.sPal = await leggiPalStaff();
     if (S.schermo === "oggi" && !document.getElementById("velo")) { const y = window.scrollY; ridisegna(); window.scrollTo(0, y); }
   } catch (e) { /* restano i numeri di prima */ }
 }

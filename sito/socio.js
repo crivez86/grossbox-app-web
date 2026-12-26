@@ -106,7 +106,7 @@ function classeInCorso(c) {
   const ora = adessoBox();
   return ora >= `${c.data} ${c.ora}` && ora < `${c.data} ${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
-function htmlClasse(c) {
+export function htmlClasse(c) {
   const liberi = Math.max(0, c.posti - c.prenotati);
   const inCorso = classeInCorso(c);
   const codaPiena = !liberi && c.postiAttesa != null && c.attesa >= c.postiAttesa;
@@ -203,7 +203,8 @@ const conClassi = () => S.schermo === "palinsesto" || S.schermo === "homeSocio";
 async function ricaricaPalinsesto() {
   // resta sulla settimana che si sta guardando
   const dal = S.cache.palDal && S.cache.palDal > oggi() ? S.cache.palDal : oggi();
-  S.cache.pal = await api("palinsesto", { dal, giorni: dal === oggi() ? 8 : 7 });
+  const nuovo = await api("palinsesto", { dal, giorni: dal === oggi() ? 8 : 7 });
+  S.cache.pal = S.nuova ? await S.nuova.allunga(nuovo, S.cache.pal, {}) : nuovo;
   S.cache.palDal = dal;
   if (conClassi()) ridisegna();
 }

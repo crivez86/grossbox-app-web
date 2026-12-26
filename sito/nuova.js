@@ -1,22 +1,33 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO_PICCOLO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, conferma } from "/core.js?v=20261224i";
-import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo } from "/socio.js?v=20261224i";
+import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO_PICCOLO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api } from "/core.js?v=20261224i";
+import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
 const CHIAVE = "gbNuovaHome";
 const accesa = () => { try { return localStorage.getItem(CHIAVE) !== "0"; } catch (e) { return true; } };
 const permesso = () => !!(S.utente && !S.utente.soloGare && S.perProva && S.perProva(S.utente));
-const attiva = () => S.area === "socio" && permesso() && accesa();
+const staff = () => S.area === "staff" && isStaff(S.utente);
+const attiva = () => (S.area === "socio" || staff()) && permesso() && accesa();
 
-const VOCI = [
+const VOCI_SOCIO = [
   { id: "homeSocio", nome: "Home", icona: "" },
   { id: "palinsesto", nome: "Palinsesto", icona: "cal" },
   { id: "porta", nome: "Porta", icona: "porta" },
   { id: "wodSoci", nome: "WOD", icona: "wod" },
   { id: "altroSocio", nome: "Altro", icona: "more" },
 ];
+const VOCI_STAFF = [
+  { id: "cockpit", nome: "Cockpit", icona: "cockpit" },
+  { id: "oggi", nome: "Palinsesto", icona: "cal" },
+  { id: "porta", nome: "Porta", icona: "porta" },
+  { id: "soci", nome: "Utenti", icona: "users" },
+  { id: "altro", nome: "Altro", icona: "more" },
+];
+const vociOra = () => (staff() ? VOCI_STAFF : VOCI_SOCIO);
+// WOD, WOD TV e PT dello staff stanno in Altro: lì si accende la voce del menu
+const tabOra = (def) => (def.tab && staff() && !VOCI_STAFF.some((v) => v.id === def.tab) ? "altro" : def.tab);
 const svg = (d, l = 24) => `<svg aria-hidden="true" width="${l}" height="${l}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const I_CASA = '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>';
 const I_CAMPANA = '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>';
@@ -111,10 +122,10 @@ function svgRitmo(media, tipo, obiettivo) {
     const v = ((i + 0.5) / N) * tot, c = z.find(([t]) => v <= t)[1], alt = 12 + (i / (N - 1)) ** 1.5 * 50, x = x0 + i * passo;
     const d = `M${x.toFixed(1)} 66L${(x + alt * 0.28).toFixed(1)} ${(66 - alt).toFixed(1)}h${(passo - 3).toFixed(1)}L${(x + passo - 3).toFixed(1)} 66z`;
     spente += `<path d="${d}" fill="${c === "#ff5d52" ? "#4a1a16" : "#303030"}"/>`;
-    if (media != null && v <= media) { col = c; accese += `<path class="on" style="animation-delay:${80 + i * 26}ms" d="${d}" fill="${c}"/>`; }
+    if (media != null && v <= media) { col = c; accese += `<path d="${d}" fill="${c}"/>`; }
   }
   const xt = x0 + Math.min(1, obiettivo / tot) * N * passo, fine = xt > 235;
-  return `<svg aria-hidden="true" width="100%" viewBox="0 0 326 80"><text class="nhNum" data-v="${media == null ? "" : media}" x="8" y="66" transform="skewX(-9) translate(9 0)" fill="${col}" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="84" letter-spacing="-3">${numRitmo(media)}</text>${spente}${accese}<path d="M${xt.toFixed(1)} 70v9" stroke="#f4f4f2" stroke-width="2"/><text x="${(fine ? xt - 6 : xt + 6).toFixed(1)}" y="79" text-anchor="${fine ? "end" : "start"}" fill="#d0d0cc" font-family="Barlow, sans-serif" font-weight="600" font-size="12">obiettivo ${numRitmo(obiettivo)}</text></svg>`;
+  return `<div class="nhGiri" aria-hidden="true"><svg width="100%" viewBox="0 0 326 80"><text class="nhNum" data-v="${media == null ? "" : media}" x="8" y="66" transform="skewX(-9) translate(9 0)" fill="${col}" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="84" letter-spacing="-3">${numRitmo(media)}</text>${spente}<path d="M${xt.toFixed(1)} 70v9" stroke="#f4f4f2" stroke-width="2"/><text x="${(fine ? xt - 6 : xt + 6).toFixed(1)}" y="79" text-anchor="${fine ? "end" : "start"}" fill="#d0d0cc" font-family="Barlow, sans-serif" font-weight="600" font-size="12">obiettivo ${numRitmo(obiettivo)}</text></svg>${accese ? `<div class="nhScopri"><div><svg width="100%" viewBox="0 0 326 80">${accese}</svg></div></div>` : ""}</div>`;
 }
 function htmlContagiri() {
   const r = S.cache.ritmo;
@@ -176,11 +187,15 @@ function htmlSettimana(scelto) {
 }
 const sigla = (n) => String(n || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).map((x) => [...x][0] || "").join("").slice(0, 2).toUpperCase() || "?";
 const vicina = (c) => { const m = minutiA(c); return m <= 45 && !finita(c); };
+// l'arco sta tutto nella parte del cerchio che si vede (il resto esce dalla scheda): anche un solo iscritto si nota
+function svgAnello(n, posti) {
+  const GIRO = 477.5, ARCO = GIRO * 236 / 360, quota = posti ? Math.min(1, n / posti) : 0;
+  return posti ? `<svg class="nhAnello" role="img" aria-label="${n} iscritti su ${posti} posti" width="188" height="188" viewBox="0 0 188 188"><circle cx="94" cy="94" r="94" fill="#111" fill-opacity=".82"/><circle cx="94" cy="94" r="92.5" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/><g fill="none" stroke-width="13" stroke-linecap="round" transform="rotate(62 94 94)"><circle cx="94" cy="94" r="76" stroke="#4a4a4a" stroke-dasharray="${ARCO.toFixed(1)} ${GIRO}"/>${quota ? `<circle class="giro" cx="94" cy="94" r="76" stroke="#fff" stroke-dasharray="${(Math.max(quota, .035) * ARCO).toFixed(1)} ${GIRO}" style="--l:${(Math.max(quota, .035) * ARCO).toFixed(1)}"/>` : ""}</g><circle cx="94" cy="94" r="50" fill="none" stroke="#2e2e2e" stroke-width="2"/><text x="88" y="98" text-anchor="middle" fill="#f4f4f2" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="32">${n}/${posti}</text><text x="88" y="116" text-anchor="middle" fill="#c9c9c5" font-family="Barlow, sans-serif" font-weight="600" font-size="13">${n === 1 ? "iscritto" : "iscritti"}</text></svg>` : "";
+}
 function htmlPrenotata(c, poi) {
-  const attesa = c.stato === "ATTESA", posti = Number(c.posti) || 0, n = Number(c.prenotati) || 0, L = 477.5;
-  const quota = posti ? Math.min(1, n / posti) : 0;
+  const attesa = c.stato === "ATTESA", posti = Number(c.posti) || 0, n = Number(c.prenotati) || 0;
   const gente = (c.iscritti || []).filter((p) => !p.a && !p.io && p.n), dentro = gente.slice(0, 3), altri = n - dentro.length;
-  const anello = posti ? `<svg class="nhAnello" role="img" aria-label="${n} iscritti su ${posti} posti" width="188" height="188" viewBox="0 0 188 188"><circle cx="94" cy="94" r="94" fill="#111" fill-opacity=".82"/><circle cx="94" cy="94" r="92.5" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/><circle cx="94" cy="94" r="76" fill="none" stroke="#333" stroke-width="11"/>${quota ? `<circle class="giro" cx="94" cy="94" r="76" fill="none" stroke="#f4f4f2" stroke-width="11" stroke-linecap="round" stroke-dasharray="${(quota * L).toFixed(1)} ${L}" style="--l:${(quota * L).toFixed(1)}" transform="rotate(-90 94 94)"/>` : ""}<circle cx="94" cy="94" r="50" fill="none" stroke="#2e2e2e" stroke-width="2"/><text x="88" y="98" text-anchor="middle" fill="#f4f4f2" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="32">${n}/${posti}</text><text x="88" y="116" text-anchor="middle" fill="#c9c9c5" font-family="Barlow, sans-serif" font-weight="600" font-size="13">${n === 1 ? "iscritto" : "iscritti"}</text></svg>` : "";
+  const anello = svgAnello(n, posti);
   const facce = [...dentro.map((p) => sigla(p.n)), ...(altri > 0 ? [dentro.length ? `+${altri}` : String(altri)] : [])];
   const chi = c.soloLista || !n ? "<span></span>" : `<button type="button" class="nhChi" data-act="vediIscritti" data-slot="${h(c.slotId)}" data-data="${h(c.data)}" aria-label="Vedi chi è iscritto">${facce.map((f) => `<i>${h(f)}</i>`).join("")}<span>Chi c'è</span></button>`;
   const via = c.personal ? "" : `<button type="button" class="nhVia" data-act="disdici" data-id="${h(c.id)}" data-quando="${h(giornoLungo(c.data))} ${h(c.ora)}">${attesa ? "Esci dalla lista" : "Disdici"}</button>`;
@@ -259,7 +274,7 @@ schermi.homeSocio = {
     const g = giornoHome(), del = mieProssime().filter((p) => p.data === g);
     // un riquadro con dati sbagliati non deve far sparire tutta la Home
     const pezzo = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
-    return `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
+    return ultimoHtml = `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlNovita)}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
   },
 };
 azioni.nhGiorno = (el) => {
@@ -275,8 +290,9 @@ const ferma = () => !attiva() || S.schermo !== "homeSocio" || document.visibilit
 const seCambiata = () => {
   if (ferma()) return;
   if (dataInAlto !== oggi()) ridisegnaChrome(); // app rimasta aperta oltre la mezzanotte
+  const prima = ultimoHtml;
   let x; try { x = schermi.homeSocio.html(); } catch (e) { return; }
-  if (x !== ultimoHtml) ridisegna();
+  if (x !== prima) ridisegna();
 };
 // tornando nell'app dopo un po' si riprendono posti e prenotazioni aggiornati
 document.addEventListener("visibilitychange", () => {
@@ -284,7 +300,22 @@ document.addEventListener("visibilitychange", () => {
   const v = numeroVai();
   schermi.homeSocio.carica().then(() => { if (numeroVai() === v) seCambiata(); }).catch(() => { /* resta quello che si vede */ });
 });
-setInterval(seCambiata, 30000);
+// lo stesso nel Cockpit: la scheda della prossima classe segue l'orologio, e al rientro si riprendono i numeri
+let cockpitIl = 0;
+const cockpitVivo = () => attiva() && S.schermo === "cockpit" && document.visibilityState === "visible" && !document.getElementById("velo") && !!document.querySelector("#app .nhCk");
+function classeCockpit() {
+  if (!cockpitVivo()) return;
+  if (dataInAlto !== oggi()) ridisegnaChrome();
+  const c = document.querySelector('#app [data-k="staff"]'), t = document.createElement("template");
+  try { t.innerHTML = htmlClasseStaff(); } catch (e) { return; }
+  if (c && t.innerHTML !== c.outerHTML && t.content.firstElementChild && t.content.textContent !== c.textContent) c.replaceWith(t.content.firstElementChild);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!cockpitVivo() || Date.now() - cockpitIl < 60000) return;
+  const v = numeroVai();
+  schermi.cockpit.carica().then(() => { if (numeroVai() === v && cockpitVivo()) { const y = window.scrollY; ridisegna(); window.scrollTo(0, y); } }).catch(() => { /* resta quello che si vede */ });
+});
+setInterval(() => { seCambiata(); classeCockpit(); }, 30000);
 
 // ── porta: il pulsante tondo in basso; arancione quando sta per iniziare la tua classe, verde solo quando la porta risponde ──
 const finto = document.createElement("button"); finto.innerHTML = "<span></span>";
@@ -301,7 +332,7 @@ function porta(stato) {
 }
 function segnaPorta() {
   const b = document.querySelector("#nav .nhPorta");
-  const c = attiva() ? mieProssime()[0] : null;
+  const c = attiva() && !staff() ? mieProssime()[0] : null;
   if (b) {
     b.classList.toggle("vicino", !!(c && c.stato !== "ATTESA" && vicina(c)));
     b.classList.toggle("va", statoPorta === "posizione" || statoPorta === "apro");
@@ -309,7 +340,7 @@ function segnaPorta() {
     b.querySelector("em").textContent = statoPorta === "posizione" ? "Dove sei…" : statoPorta === "apro" ? "Apro…" : statoPorta === "aperta" ? "Aperta" : "Porta";
     b.querySelector("i").innerHTML = svg(statoPorta === "aperta" ? I_OK : I_PORTA, 28);
   }
-  const s = document.querySelector("#app .nhApri span");
+  const s = document.querySelector('#app .nhApri[data-act="nhPorta"] span');
   if (s) s.textContent = statoPorta === "posizione" ? "Controllo la posizione…" : statoPorta === "apro" ? "Apro la porta…" : statoPorta === "aperta" ? "Porta aperta" : "Apri la porta";
 }
 
@@ -319,31 +350,263 @@ const viste = () => { try { return JSON.parse(localStorage.getItem(CH_NEWS) || "
 const daLeggere = () => { const v = viste(), dal = addGiorni(oggi(), -14); return (S.cache.news || []).filter((n) => String(n.data || "").slice(0, 10) >= dal && !v.includes(n._id)).length; };
 const segnaLette = () => { try { localStorage.setItem(CH_NEWS, JSON.stringify((S.cache.news || []).slice(0, 60).map((n) => n._id))); } catch (e) { /* niente */ } };
 
+// una riga sola nella Home, solo finché c'è una news da leggere; poi resta la campanella
+function htmlNovita() {
+  const v = viste(), dal = addGiorni(oggi(), -14), nuove = (S.cache.news || []).filter((n) => String(n.data || "").slice(0, 10) >= dal && !v.includes(n._id));
+  if (!nuove.length) return "";
+  const n = nuove[0];
+  return `<button type="button" class="nhNovita" data-act="nhNews" data-id="${h(n._id)}" aria-label="News: ${h(n.titolo)}"><i></i><span>${h(n.titolo)}</span>${nuove.length > 1 ? `<small>+${nuove.length - 1}</small>` : ""}${icona("chev")}</button>`;
+}
+azioni.nhNews = (el) => {
+  const n = (S.cache.news || []).find((x) => x._id === el.dataset.id);
+  if (!n) return vai("news");
+  htmlNews([n]); // la registra per la finestra
+  azioni.apriNews({ dataset: { id: n._id } });
+  try { localStorage.setItem(CH_NEWS, JSON.stringify([...new Set([n._id, ...viste()])].slice(0, 80))); } catch (e) { /* niente */ }
+  ridisegna(); ridisegnaChrome();
+};
+
+// ── palinsesto: niente settimane, i giorni si allungano da soli scorrendo la striscia (fino a 5 settimane) ──
+const MAX_GIORNI = 36;
+const ultimoDi = (p) => p.giorni[p.giorni.length - 1].data;
+// rilegge dal server tanti giorni quanti se ne vedevano prima
+async function allunga(nuovo, vecchio, extra) {
+  if (!attiva() || !vecchio || !vecchio.giorni || !nuovo || !(nuovo.giorni || []).length || vecchio.giorni[0].data > nuovo.giorni[0].data) return nuovo;
+  const pagine = [];
+  for (let d = addGiorni(ultimoDi(nuovo), 1); d <= ultimoDi(vecchio) && pagine.length < 5; d = addGiorni(d, 7)) pagine.push(d);
+  const r = await Promise.all(pagine.map((dal) => apiVeloce("palinsesto", { dal, giorni: 7, ...extra }).catch(() => null)));
+  const giorni = [...nuovo.giorni];
+  for (const p of r) { if (!p || !p.giorni) break; giorni.push(...p.giorni); }
+  return { ...nuovo, giorni };
+}
+const bottoneGiorno = (d, scelto, act) => `<button class="giorno" data-act="${act}" data-d="${d}" aria-pressed="${d === scelto}"><small>${d === oggi() ? "Oggi" : numGiorno(d) === 1 ? h(giornoLungo(d).split(" ").pop()) : giornoBreve(d)}</small><b>${numGiorno(d)}</b></button>`;
+let allungando = false;
+async function altriGiorni() {
+  const st = S.schermo === "oggi", chiave = st ? "sPal" : "pal", pal = S.cache[chiave];
+  if (allungando || !attiva() || !["oggi", "palinsesto"].includes(S.schermo) || !pal || !pal.giorni.length || pal.giorni.length >= MAX_GIORNI) return;
+  allungando = true;
+  try {
+    const p = await apiVeloce("palinsesto", { dal: addGiorni(ultimoDi(pal), 1), giorni: 7, ...(st ? { staff: 1 } : {}) });
+    if (S.cache[chiave] !== pal || !p.giorni || !p.giorni.length || p.giorni[0].data !== addGiorni(ultimoDi(pal), 1)) return;
+    pal.giorni.push(...p.giorni);
+    const s = document.querySelector("#app .giorni");
+    if (s && S.schermo === (st ? "oggi" : "palinsesto")) s.insertAdjacentHTML("beforeend", p.giorni.map((g) => bottoneGiorno(g.data, "", st ? "sGiorno" : "scegliGiorno")).join(""));
+  } catch (e) { /* si riprova scorrendo ancora */ } finally { allungando = false; }
+}
+document.addEventListener("scroll", (e) => {
+  const s = e.target;
+  if (s && s.classList && s.classList.contains("giorni") && s.scrollLeft + s.clientWidth > s.scrollWidth - 260) altriGiorni();
+}, true);
+// dopo l'apertura, o scegliendo uno degli ultimi giorni, si preparano già i successivi
+function preparaGiorni() {
+  const pal = S.cache[S.schermo === "oggi" ? "sPal" : "pal"], sc = S.cache[S.schermo === "oggi" ? "sGiorno" : "giorno"];
+  if (!pal || !pal.giorni.length) return;
+  if (pal.giorni.length < 15 || sc >= addGiorni(ultimoDi(pal), -3)) setTimeout(altriGiorni, 700);
+}
+{
+  const P = schermi.palinsesto, prima = { carica: P.carica, html: P.html };
+  let aperto = -1;
+  P.carica = async (...a) => {
+    if (!attiva()) return prima.carica(...a);
+    const vecchio = S.cache.pal && S.cache.palDal === oggi() ? S.cache.pal : null, scelto = S.cache.giorno;
+    await prima.carica(...a);
+    S.cache.pal = await allunga(S.cache.pal, vecchio, {});
+    // dati aggiornati mentre si guarda: si resta sul giorno scelto
+    if (aperto === numeroVai() && scelto && S.cache.pal.giorni.some((g) => g.data === scelto)) { S.cache.giorno = scelto; S.cache.scorriPrima = false; }
+    aperto = numeroVai();
+  };
+  P.html = (...a) => {
+    if (!attiva()) return prima.html(...a);
+    const pal = S.cache.pal.giorni, g = pal.find((x) => x.data === S.cache.giorno) || pal[0], av = S.avvisi || {};
+    return `${htmlAvvisiSocio()}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey ? '<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>' : ""}
+      <div class="giorni" role="group" aria-label="Scegli il giorno">${pal.map((x) => bottoneGiorno(x.data, g.data, "scegliGiorno")).join("")}</div>
+      <h3>${h(giornoLungo(g.data))}</h3>
+      ${g.chiusura ? `<div class="avviso info">Box chiuso: ${h(g.chiusura)}</div>` : !g.classi.length ? '<p class="vuoto">Nessuna classe in programma.</p>' : `<div class="stack" style="gap:8px">${g.classi.map(htmlClasse).join("")}</div>`}`;
+  };
+}
+
+// ── area staff: stesse schermate, vestite con il nuovo formato (staff.js si carica solo quando serve) ──
+let staffVestito = false;
+const puoStaff = (k) => S.utente.ruolo === "admin" || !!(S.utente.permessi && S.utente.permessi[k]);
+const scorciatoie = () => [["wodtv", "WOD TV", "tv", "wod"], ["wod", "WOD", "wod", "wod"], ["pt", "PT", "pt", "pt"], ["cassa", "Cassa", "euro", "cassa"]].filter((x) => puoStaff(x[3]));
+const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="vai" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
+function htmlClasseStaff() {
+  const pal = (S.cache.ckPal || {}).giorni || [];
+  const c = pal.flatMap((g) => (g.chiusura ? [] : g.classi)).find((x) => !x.annullata && guidata(x) && !finita(x));
+  if (!c) return "";
+  const n = Number(c.prenotati) || 0, posti = Number(c.posti) || 0;
+  return `<section class="nhPosto nhPren" data-k="staff" aria-label="Prossima classe">${svgAnello(n, posti)}
+    <div class="nhPrenT"><span class="nhQuando">${h(quando(c))}</span><span class="nhOra">${h(c.ora)}</span><span class="nhTipo"><b>${h(c.tipo)}</b><br>${c.coach ? `con ${h(String(c.coach).split(" ")[0])}` : "Coach da assegnare"}${c.attesa ? ` · ${c.attesa} in attesa` : ""}</span></div>
+    <button type="button" class="nhApri" data-act="apriAppello" data-slot="${h(c.slotId)}" data-data="${h(c.data)}">${icona("users")}<span>Chi è iscritto</span></button></section>`;
+}
+const alBoxN = () => { const b = S.cache.alBox; return b && Array.isArray(b.persone) ? b.persone.length : null; };
+async function contaAlBox() {
+  try { S.cache.alBox = await api("alBox"); } catch (e) { return; }
+  const b = document.querySelector("#app .nhBox"), n = alBoxN();
+  if (b && S.schermo === "cockpit" && n !== null) { b.querySelector("b").textContent = n; b.hidden = false; }
+}
+// ── Cockpit ridisegnato: un colpo d'occhio, poi tutti i dettagli di prima in fondo ──
+const migl = (cent) => { const e = Math.round(Number(cent || 0) / 100), a = Math.abs(e); return a >= 1000 ? `${e < 0 ? "−" : ""}${(a >= 10000 ? Math.round(a / 1000) : (Math.round(a / 100) / 10).toFixed(1)).toString().replace(".", ",")}k` : `${e < 0 ? "−" : ""}${a}`; };
+const eurI = (cent) => { const e = Math.round(Number(cent || 0) / 100); return `${e < 0 ? "−" : ""}${Math.abs(e).toLocaleString("it-IT")} €`; };
+// confronto con il mese scorso: se allora c'era quasi niente la percentuale non dice nulla
+const confronto = (a, b) => { if (!b) return ""; const p = Math.round(((a - b) / b) * 100); return Math.abs(p) > 300 ? "" : `<em class="${p >= 0 ? "su" : "giu"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}%</em>`; };
+// contagiri delle entrate: barre fino al budget del mese, tacca dove si dovrebbe essere oggi
+function svgEntrate(testo, quota, passo) {
+  const N = 26, x0 = 4, larg = 322, p = larg / N, tot = 1.15;
+  let sp = "", ac = "";
+  for (let i = 0; i < N; i++) {
+    const v = ((i + 0.5) / N) * tot, c = v > 1 ? "#3ccf74" : v > .66 ? "#fd7205" : v > .33 ? "#ffc23d" : "#f4f4f2", alt = 14 + (i / (N - 1)) ** 1.4 * 44, x = x0 + i * p - i * .35;
+    const d = `M${x.toFixed(1)} 60L${(x + alt * .28).toFixed(1)} ${(60 - alt).toFixed(1)}h${(p - 4).toFixed(1)}L${(x + p - 4).toFixed(1)} 60z`;
+    sp += `<path d="${d}" fill="${v > 1 ? "#14371f" : "#303030"}"/>`;
+    if (v <= quota) ac += `<path d="${d}" fill="${c}"/>`;
+  }
+  const xt = x0 + Math.min(1, passo / tot) * (larg - 9), fine = passo > .6;
+  return `<div class="nhGiri" aria-hidden="true"><svg width="100%" viewBox="0 0 326 76">${sp}<path d="M${xt.toFixed(1)} 63v11" stroke="#f4f4f2" stroke-width="2"/><text x="${(fine ? xt - 6 : xt + 6).toFixed(1)}" y="74" text-anchor="${fine ? "end" : "start"}" fill="#d0d0cc" font-family="Barlow, sans-serif" font-weight="600" font-size="12">${testo}</text></svg>${ac ? `<div class="nhScopri"><div><svg width="100%" viewBox="0 0 326 76">${ac}</svg></div></div>` : ""}</div>`;
+}
+function htmlEntrate(c) {
+  if (!(c.vede || {}).incassi) return "";
+  const bu = c.budget || {}, o = oggi(), giorni = new Date(Date.UTC(Number(o.slice(0, 4)), Number(o.slice(5, 7)), 0)).getUTCDate(), passo = Number(o.slice(8, 10)) / giorni;
+  const conBudget = bu.ok && bu.entrate > 0, val = bu.ok ? bu.entrateMese : c.incassoMeseCent, meta = conBudget ? bu.entrate : c.incassoPrecCent * 4 > val ? c.incassoPrecCent : 0; // senza un vero mese scorso niente confronto
+  const q = meta ? val / meta : 0, saldo = bu.ok ? bu.entrateMese - bu.usciteMese : null;
+  const admin = S.utente.ruolo === "admin";
+  return `<${admin ? 'button type="button" data-act="ckApri" data-to="contabilita"' : "div"} class="nhC nhEntr" aria-label="Entrate del mese ${eurI(val)}${meta ? `, ${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}` : ""}">
+    <span class="nhEntrT"><span>Entrate del mese</span>${meta ? `<span class="nhPill ${q >= passo ? "ok" : q >= passo * .8 ? "warn" : "bad"}">${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}</span>` : ""}</span>
+    <b class="nhGrosso">${eurI(val)}</b>${meta ? svgEntrate(conBudget ? "ritmo di oggi" : "oggi", q, conBudget ? passo : 1) : ""}
+    <span class="nhEntrB"><span><small>Uscite</small><b>${bu.ok ? eurI(bu.usciteMese) : "—"}</b></span><span><small>Saldo</small><b class="${saldo === null ? "" : saldo < 0 ? "giu" : "su"}">${saldo === null ? "—" : eurI(saldo)}</b></span><span><small>Incassi in app</small><b>${eurI(c.incassoMeseCent)}</b></span></span></${admin ? "button" : "div"}>`;
+}
+// andamento: linea con area, l'ultimo punto (settimana in corso) è vuoto
+function svgAndamento(sett, col) {
+  const picco = Math.max(1, ...sett.map((x) => x.n)), da = sett.findIndex((x) => x.n >= picco * .25), s = da > 0 ? sett.slice(da) : sett;
+  if (s.length < 2) return "";
+  const min = Math.min(...s.map((x) => x.n)) * .8, X = (i) => 4 + (i / (s.length - 1)) * 132, Y = (n) => 40 - ((n - min) / Math.max(1, picco - min)) * 32;
+  const pt = s.map((x, i) => [X(i).toFixed(1), Y(x.n).toFixed(1)]), id = `nhg${col.slice(1)}`, inC = s[s.length - 1].inCorso, piene = inC ? pt.slice(0, -1) : pt, u = pt[pt.length - 1], pu = piene[piene.length - 1];
+  return `<svg class="nhAnd" aria-hidden="true" width="100%" viewBox="0 0 140 46"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".4"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="M${piene.map((x) => x.join(" ")).join("L")}L${pu[0]} 46L4 46z" fill="url(#${id})"/><path d="M${piene.map((x) => x.join(" ")).join("L")}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${inC ? `<path d="M${pu.join(" ")}L${u.join(" ")}" stroke="${col}" stroke-width="2" stroke-dasharray="3 4" opacity=".7"/>` : ""}<circle cx="${u[0]}" cy="${u[1]}" r="3.6" fill="${inC ? "#1a1a1d" : col}" stroke="${col}" stroke-width="2"/></svg>`;
+}
+function htmlNumeri(c) {
+  if (!(c.vede || {}).soci) return "";
+  const apri = puoStaff("statistiche");
+  return `<div class="nhDue"><${apri ? 'button type="button" data-act="ckApri" data-to="statistiche"' : "div"} class="nhC nhNumero"><span>Abbonati</span><b class="nhGrosso">${c.attivi}</b>${svgAndamento(c.attiviSett || [], "#fd7205")}<small>${c.scadenze7} in scadenza in 7 giorni</small></${apri ? "button" : "div"}>
+    <div class="nhC nhNumero"><span>Presenze del mese</span><b class="nhGrosso">${c.presenzeMese}</b>${svgAndamento(c.settimane || [], "#ffc23d")}<small>${confronto(c.presenzeMese, c.presenzePrec) || `${c.nuoviMese} nuovi iscritti`}${confronto(c.presenzeMese, c.presenzePrec) ? " sul mese scorso" : " nel mese"}</small></div></div>`;
+}
+// quadranti della salute del box: arco colorato, verde / giallo / rosso con le stesse soglie delle schede sotto
+function svgQuadrante(q, col) {
+  const L = 141.4; return `<svg aria-hidden="true" viewBox="0 0 110 62"><path d="M10 56A45 45 0 0 1 100 56" fill="none" stroke="#333" stroke-width="10" stroke-linecap="round"/>${q > 0 ? `<path class="giro" d="M10 56A45 45 0 0 1 100 56" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(Math.min(1, q) * L).toFixed(1)} ${L * 2}" style="--l:${(Math.min(1, q) * L).toFixed(1)}"/>` : ""}</svg>`;
+}
+function htmlSalute(k) {
+  if (!k || !k.mrr) return "";
+  const V = "#3ccf74", G = "#ffc23d", R = "#ff5d52", v = [], pc = (x) => `${(Math.round(x * 1000) / 10).toString().replace(".", ",")}%`;
+  const mg = k.margine && k.margine.anno && k.margine.anno.E ? (k.margine.anno.E - k.margine.anno.U) / k.margine.anno.E : null, ch = k.churnMedio, ca = k.cassa && k.cassa.mesi != null ? k.cassa.mesi : null;
+  const spese = k.cassa && k.cassa.uscitaMese ? k.mrr.cent / k.cassa.uscitaMese : null;
+  v.push(["Ricorrente", `${migl(k.mrr.cent)} €`, spese === null ? "al mese" : `copre il ${Math.round(spese * 100)}% delle spese`, spese === null ? 1 : spese / 1.5, spese === null ? "#fd7205" : spese >= 1 ? V : spese >= .8 ? G : R]);
+  if (ch != null) v.push(["Abbandoni", pc(ch), "soci persi al mese", ch / .12, ch > .08 ? R : ch > .05 ? G : V]);
+  if (mg !== null) v.push(["Margine", pc(mg), `nel ${k.oggi.slice(0, 4)}`, Math.max(.02, mg / .4), mg < 0 ? R : mg < .1 ? G : V]);
+  if (ca !== null) v.push(["Cassa", (Math.round(ca * 10) / 10).toString().replace(".", ","), "mesi di autonomia", ca / 6, ca < 2 ? R : ca < 4 ? G : V]);
+  return `<section class="nhC nhSalute" aria-label="Salute del box"><h2>Salute del box</h2><div>${v.map(([n, x, s, q, col]) => `<div class="nhQuad">${svgQuadrante(q, col)}<b>${x}</b><span>${n}</span><small>${s}</small></div>`).join("")}</div></section>`;
+}
+function htmlDaFare(c) {
+  const v = c.vede || {}, p = [], rate = (c.rateScadute || 0) + (((S.cache.rateAp || {}).lista) || []).length, cassa = puoStaff("cassa");
+  const n = alBoxN();
+  p.push(`<button type="button" class="nhBox" data-act="vai" data-to="alBox"${n === null ? " hidden" : ""}><i></i><b>${n === null ? "" : n}</b> al box</button>`);
+  if (puoStaff("modUtenti") && S.daApprovare) p.push(`<button type="button" class="warn" data-act="vai" data-to="daApprovare"><b>${S.daApprovare}</b> da approvare</button>`);
+  if (puoStaff("certificati") && S.certDaVerificare) p.push(`<button type="button" class="warn" data-act="vai" data-to="certVerifica"><b>${S.certDaVerificare}</b> ${S.certDaVerificare === 1 ? "certificato" : "certificati"}</button>`);
+  if (S.richiesteNuove) p.push(`<button type="button" class="warn" data-act="vai" data-to="richiesteSito"><b>${S.richiesteNuove}</b> dal sito</button>`);
+  if (v.rate && rate) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${rate}</b> ${rate === 1 ? "rata scaduta" : "rate scadute"}</button>`);
+  if (v.rate && c.contrattiFermi) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${c.contrattiFermi}</b> ${c.contrattiFermi === 1 ? "addebito fermo" : "addebiti fermi"}</button>`);
+  if (v.ricontatti && c.scaduti30) p.push(`<button type="button" class="warn" ${cassa ? 'data-act="ckApri" data-to="ricontatti"' : "disabled"}><b>${c.scaduti30}</b> da ricontattare</button>`);
+  if (v.compleanni) (c.compleanni || []).forEach((u) => p.push(`<button type="button" class="festa" ${puoStaff("utenti") ? `data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"` : "disabled"}>🎂 <b>${h(u.nome)}</b>${u.anni ? ` ${h(u.anni)}` : ""}</button>`));
+  return `<div class="nhFare" data-noswipe role="group" aria-label="Da fare oggi">${p.join("")}</div>`;
+}
+function htmlCockpitNuovo(vecchio) {
+  const c = S.cache.crusc || {}, pz = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
+  const ora = new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlClasseStaff)}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => htmlNumeri(c))}${pz(() => htmlSalute(S.cache.kpi))}
+    <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
+    ${S.cache.ckDett ? vecchio : ""}`;
+}
+azioni.nhDettagli = () => { S.cache.ckDett = !S.cache.ckDett; vibra(); ridisegna(); };
+function vestiStaff() {
+  if (staffVestito || !staff() || !schermi.cockpit || !schermi.oggi || !schermi.altro) return;
+  staffVestito = true;
+  const vesti = (nome, f) => { const d = schermi[nome], o = { carica: d.carica, html: d.html }; f(d, o); };
+  const sicuro = (fn, se) => { try { return fn(); } catch (e) { console.error(e); return se; } };
+  vesti("cockpit", (d, o) => {
+    d.carica = async (...a) => {
+      if (!attiva()) return o.carica(...a);
+      const [p] = await Promise.all([leggi("palinsesto", { dal: oggi(), giorni: 8 }), o.carica(...a)]);
+      if (p) S.cache.ckPal = p;
+      cockpitIl = Date.now();
+      contaAlBox();
+    };
+    d.html = (...a) => (attiva() ? sicuro(() => htmlCockpitNuovo(o.html(...a)), o.html(...a)) : o.html(...a));
+  });
+  vesti("oggi", (d, o) => {
+    d.html = (...a) => {
+      const html = o.html(...a);
+      if (!attiva()) return html;
+      return sicuro(() => {
+        const t = document.createElement("template"); t.innerHTML = html;
+        // via la riga delle settimane; il calendario per le date lontane (anche passate) va accanto al giorno
+        const freccia = t.content.querySelector('[data-act="sPalSettimana"]'), riga = freccia && freccia.parentElement;
+        const titolo = t.content.querySelector(".giorni + .riga");
+        if (riga && titolo) {
+          const cal = riga.querySelector("label"), torna = riga.querySelector('[data-act="sPalOggi"]');
+          const lato = document.createElement("div"); lato.className = "riga"; lato.style.gap = "8px";
+          if (torna) { torna.removeAttribute("style"); torna.className = "btn sm ghost"; lato.appendChild(torna); }
+          [...titolo.children].slice(1).forEach((x) => lato.appendChild(x));
+          if (cal) lato.appendChild(cal);
+          titolo.appendChild(lato); riga.remove();
+        }
+        t.content.querySelectorAll(".giorno").forEach((b) => { if (numGiorno(b.dataset.d) === 1) b.querySelector("small").textContent = giornoLungo(b.dataset.d).split(" ").pop(); });
+        return t.innerHTML;
+      }, html);
+    };
+  });
+  vesti("altro", (d, o) => {
+    d.html = (...a) => {
+      if (!permesso()) return o.html(...a);
+      return `${attiva() ? htmlScorciatoie() : ""}<div class="lista">${righe()}</div>${o.html(...a)}`;
+    };
+  });
+}
+
 // ── barra in alto e menu in basso ──
 const FONDO = `<svg aria-hidden="true" viewBox="0 0 390 896" preserveAspectRatio="xMidYMid slice"><g transform="translate(362 150)"><circle r="150" fill="#f06a00"/><circle r="120" fill="none" stroke="#9a3a00" stroke-width="11"/><circle r="63" fill="#9a3a00"/><circle r="24" fill="#101012"/></g><g transform="translate(20 470)"><circle r="190" fill="#5b5c63"/><circle r="152" fill="none" stroke="#34353a" stroke-width="13"/><circle r="80" fill="#34353a"/><circle r="30" fill="#101012"/></g><g transform="translate(330 860)"><circle r="150" fill="#a64700"/><circle r="120" fill="none" stroke="#642a00" stroke-width="11"/><circle r="63" fill="#642a00"/><circle r="24" fill="#101012"/></g></svg>`;
+let pezzi = {};
+const metti = (top, sel, html) => { if (pezzi[sel] !== html) { pezzi[sel] = html; top.querySelector(sel).innerHTML = html; } };
 function chrome(def, voci, top, nav) {
   if (def.nav === false || !voci.length) { spegni(); return false; }
-  const b = document.body, casa = S.schermo === "homeSocio", u = S.utente, av = S.avvisi || {};
+  const b = document.body, st = staff(), casa = S.schermo === (st ? "cockpit" : "homeSocio"), VOCI = vociOra(), tab = tabOra(def), u = S.utente, av = S.avvisi || {};
   stile();
-  b.classList.add("nuova"); b.classList.toggle("nhLite", LEGGERO); b.classList.toggle("nhCasa", casa); b.classList.remove("no-nav");
+  b.classList.add("nuova"); b.classList.toggle("nhLite", LEGGERO); b.classList.toggle("nhCasa", casa); b.classList.toggle("nhStaff", st); b.classList.remove("no-nav");
   let f = document.getElementById("nhFondo");
   if (!f) { f = document.createElement("div"); f.id = "nhFondo"; f.innerHTML = FONDO; b.insertBefore(f, b.firstChild); }
   dataInAlto = oggi();
-  const n = daLeggere(), pal = av.certificatoScaduto || av.tesseramentoScaduto;
-  top.innerHTML = `${def.indietro ? `<button type="button" class="nhTondo" data-act="vai" data-to="${h(def.indietro)}" aria-label="Indietro">${icona("back")}</button>` : `<img src="${LOGO_PICCOLO}" alt="GrossBox" width="58" height="36">`}
-    <div class="nhTit"><b>${casa ? `Ciao ${h(u.alias || u.nome)}` : h(def.titolo || "")}</b>${casa ? `<span>${h(maiusc(giornoLungo(oggi())))}</span>` : ""}</div>
-    <button type="button" class="nhTondo nhVetro" data-act="tab" data-to="news" aria-label="News${n ? `, ${n} da leggere` : ""}">${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}</button>
-    <button type="button" class="nhTondo nhIo" data-act="tab" data-to="profilo" aria-label="Profilo${pal ? ", c'è qualcosa da sistemare" : ""}">${imgSicura(u.foto) ? `<img src="${imgSicura(u.foto)}" alt="">` : h(iniziali(u))}${pal ? "<i></i>" : ""}</button>`;
+  const n = daLeggere(), pal = !st && (av.certificatoScaduto || av.tesseramentoScaduto);
+  const sin = def.indietro ? `<button type="button" class="nhTondo" data-act="vai" data-to="${h(def.indietro)}" aria-label="Indietro">${icona("back")}</button>` : `<img src="${LOGO_PICCOLO}" alt="GrossBox" width="58" height="36">`;
+  const tit = `<b>${casa ? `Ciao ${h(u.alias || u.nome)}` : h(def.titolo || "")}</b>${casa ? `<span>${st ? "Staff · " : ""}${h(maiusc(giornoLungo(oggi())))}</span>` : ""}`;
+  const io = `${imgSicura(u.foto) ? `<img src="${imgSicura(u.foto)}" alt="">` : h(iniziali(u))}${pal ? "<i></i>" : ""}`;
+  if (!top.querySelector(".nhSin")) {
+    top.innerHTML = `<div class="nhSin"></div><div class="nhTit"></div><button type="button" class="nhTondo nhVetro" data-act="tab" data-to="news"></button><button type="button" class="nhTondo nhIo" data-act="tab" data-to="profilo"></button>`;
+    pezzi = {};
+  }
+  metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); metti(top, ".nhIo", io);
+  const camp = top.querySelector(".nhVetro"), mio = top.querySelector(".nhIo");
+  // staff: al posto della campanella il passaggio all'area utente; le iniziali aprono Altro
+  if (st) { metti(top, ".nhVetro", icona("cambioArea")); camp.dataset.act = "cambiaArea"; camp.dataset.area = "socio"; camp.setAttribute("aria-label", "Passa all'area utente"); mio.dataset.to = "altro"; mio.setAttribute("aria-label", "Altro"); }
+  else { delete camp.dataset.area; camp.dataset.act = "tab"; mio.dataset.to = "profilo"; metti(top, ".nhVetro", `${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}`);
+  top.querySelector(".nhIo").setAttribute("aria-label", `Profilo${pal ? ", c'è qualcosa da sistemare" : ""}`);
+  top.querySelector(".nhVetro").setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); }
   nav.hidden = false; nav.classList.remove("fitta");
   // il menu si costruisce una volta sola: così l'indicatore scorre da una voce all'altra
-  if (!nav.querySelector(".nhInd")) {
+  if (!nav.querySelector(".nhInd") || nav.dataset.voci !== (st ? "staff" : "socio")) {
+    nav.dataset.voci = st ? "staff" : "socio";
     nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${v.icona ? icona(v.icona) : svg(I_CASA)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
   }
-  const qui = VOCI.findIndex((v) => v.id === def.tab), ind = nav.querySelector(".nhInd");
+  const qui = VOCI.findIndex((v) => v.id === tab), ind = nav.querySelector(".nhInd");
   ind.classList.toggle("no", qui < 0);
   if (qui >= 0) ind.style.transform = `translateX(${qui * 100}%)`;
   nav.querySelectorAll("button[data-to]").forEach((x) => {
-    x.dataset.to === def.tab ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current");
+    x.dataset.to === tab ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current");
     const v = voci.find((y) => y.id === x.dataset.to);
     x.querySelector(".pallino").hidden = !(v && v.pallino);
   });
@@ -353,7 +616,7 @@ function chrome(def, voci, top, nav) {
 function spegni() {
   const b = document.body;
   if (!b.classList.contains("nuova")) return;
-  b.classList.remove("nuova", "nhLite", "nhCasa", "nhScorsa");
+  b.classList.remove("nuova", "nhLite", "nhCasa", "nhScorsa", "nhStaff");
   const f = document.getElementById("nhFondo"); if (f) f.remove();
   const s = document.getElementById("nhScia"); if (s) s.remove();
 }
@@ -361,9 +624,13 @@ const scorsa = () => document.body.classList.toggle("nhScorsa", window.scrollY >
 window.addEventListener("scroll", () => { if (document.body.classList.contains("nuova")) scorsa(); }, { passive: true });
 
 // ── cambio schermata: quella vecchia esce, quella nuova entra dal lato giusto ──
+// mentre una schermata sta entrando i dati nuovi aspettano: ridisegnare a metà interromperebbe l'animazione
+let finoA = 0;
+const quieto = () => { const m = attiva() ? finoA - performance.now() : 0; return m > 0 ? new Promise((ok) => setTimeout(ok, m)) : undefined; };
 let settX = null, vaiVisto = -1, entra = 0, daSchermo = "", daPosto = null;
-const posto = (s) => { const d = schermi[s] || {}; const i = VOCI.findIndex((v) => v.id === (d.tab || s)); return (i < 0 ? 5 : i) + (d.indietro ? 0.5 : 0); };
+const posto = (s) => { const d = schermi[s] || {}; const V = vociOra(), i = V.findIndex((v) => v.id === (tabOra(d) || s)); return (i < 0 ? 5 : i) + (d.indietro ? 0.5 : 0); };
 function prima(main) {
+  vestiStaff();
   const o = main.querySelector(".nhOre"); if (o) S.cache.hOreX = `${o.dataset.g}|${o.scrollLeft}`;
   const w = main.querySelector(".nhSett"); if (w) settX = { g: w.dataset.g, x: w.scrollLeft };
   const k = main.querySelector(".nhPosto"); daPosto = k ? { k: k.dataset.k, r: (k.querySelector(".nhPri") || k).getBoundingClientRect() } : null;
@@ -376,7 +643,7 @@ function prima(main) {
   const vecchia = document.getElementById("nhScia"); if (vecchia) vecchia.remove();
   const r = main.getBoundingClientRect(), s = document.createElement("div");
   s.id = "nhScia"; s.inert = true; s.setAttribute("aria-hidden", "true"); s.className = main.className;
-  s.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;z-index:1`;
+  s.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${Math.max(0, window.innerHeight - r.top)}px;overflow:hidden;z-index:1;will-change:transform,opacity`;
   // spostando gli elementi le animazioni ripartirebbero e le strisce tornerebbero all'inizio: si tengono come sono
   main.querySelectorAll(".anima").forEach((x) => x.classList.remove("anima"));
   const strisce = [...main.querySelectorAll(".nhOre, .nhSett, .giorni")].map((x) => [x, x.scrollLeft]);
@@ -387,20 +654,20 @@ function prima(main) {
   a.onfinish = () => s.remove(); setTimeout(() => s.remove(), 400);
 }
 function dopo(main) {
-  if (S.schermo === "homeSocio") { try { ultimoHtml = schermi.homeSocio.html(); } catch (e) { ultimoHtml = ""; } }
   if (!attiva()) { entra = 0; return; }
   const o = main.querySelector(".nhOre"); if (o && S.cache.hOreX) { const [g, x] = S.cache.hOreX.split("|"); if (g === o.dataset.g) o.scrollLeft = Number(x); }
   const w = main.querySelector(".nhSett"); if (w) w.scrollLeft = !entra && settX && settX.g === w.dataset.g ? settX.x : Number(w.dataset.p) * (w.clientWidth + 6);
   segnaPorta();
   if (S.schermo === "news") segnaLette();
-  if (S.schermo === "homeSocio" || S.schermo === "news") { const c = document.querySelector("#top .nhVetro"), n = daLeggere(); if (c) { const i = c.querySelector("i"); if (i && !n) i.remove(); if (!i && n) c.insertAdjacentHTML("beforeend", "<i></i>"); c.setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); } }
+  if (S.schermo === "homeSocio" || S.schermo === "news") { const c = document.querySelector("#top .nhVetro"), n = daLeggere(); if (c && c.isConnected && document.querySelector("#top .nhSin")) { metti(document.getElementById("top"), ".nhVetro", `${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}`); c.setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); } }
+  if (S.schermo === "palinsesto" || S.schermo === "oggi") preparaGiorni();
   const calma = fermo();
   if (entra) {
     const v = entra === 2 ? 0 : entra; entra = 0;
     if (calma) return;
-    main.animate([{ opacity: 0, transform: v ? `translateX(${v * 36}px)` : "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 250, easing: "cubic-bezier(.2,.8,.2,1)" });
-    const nh = main.querySelector(".nh"); if (nh) { nh.classList.add("anima"); contaRitmo(nh); }
-    if (S.schermo === "altroSocio") main.querySelectorAll(".lista > *").forEach((x, i) => x.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 250, delay: 40 + i * 35, easing: "ease-out", fill: "backwards" }));
+    main.animate([{ opacity: 0, transform: v ? `translateX(${v * 36}px)` : "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 40, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)" });
+    const nh = main.querySelector(".nh"); finoA = performance.now() + (nh ? 950 : 420); if (nh) { nh.classList.add("anima"); contaRitmo(nh); }
+    if (S.schermo === "altroSocio" || S.schermo === "altro") [...main.querySelectorAll(".lista > *")].slice(0, 12).forEach((x, i) => x.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 250, delay: 70 + Math.min(i, 9) * 30, easing: "ease-out", fill: "backwards" }));
     return;
   }
   // il pulsante "Prenota" diventa la scheda della classe (si ridisegna solo dopo la conferma del server)
@@ -411,17 +678,19 @@ function dopo(main) {
   const r = k.getBoundingClientRect(), p = daPosto.r;
   if (k.dataset.k === "pren") {
     k.animate([{ transform: `translate(${p.left - r.left}px, ${p.top - r.top}px) scale(${p.width / r.width}, ${p.height / r.height})`, opacity: .7 }, { transform: "none", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" }).id = "nasce";
-    k.style.transformOrigin = "0 0"; k.classList.add("anima");
+    k.style.transformOrigin = "0 0"; k.classList.add("anima"); finoA = performance.now() + 800;
   } else k.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 250, easing: "ease-out" });
 }
 function contaRitmo(nh) {
   const t = nh.querySelector(".nhNum"), fine = t ? Number(t.dataset.v) : 0;
   if (!t || !fine) return;
-  const via = performance.now(), dura = 650;
+  const via = performance.now() + 240, dura = 600;
+  let scritto = "";
   const passo = (ora) => {
     if (!t.isConnected) return;
     const q = Math.min(1, Math.max(0, (ora - via) / dura));
-    t.textContent = q >= 1 ? numRitmo(fine) : (fine * (1 - (1 - q) ** 2)).toFixed(1).replace(".", ",");
+    const x = q >= 1 ? numRitmo(fine) : (fine * (1 - (1 - q) ** 2)).toFixed(1).replace(".", ",");
+    if (x !== scritto) t.textContent = scritto = x;
     if (q < 1) requestAnimationFrame(passo);
   };
   requestAnimationFrame(passo);
@@ -431,14 +700,14 @@ function contaRitmo(nh) {
 function righe() {
   if (!permesso()) return "";
   const on = attiva();
-  return `${on && isStaff(S.utente) ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
-    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova Home (prova)</b><span class="small muted">La vedi solo tu, su questo telefono</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>`;
+  return `${on && isStaff(S.utente) && !staff() ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
+    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica (prova)</b><span class="small muted">Utente e staff: la vedi solo tu</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>`;
 }
 azioni.nhInterruttore = () => {
   try { localStorage.setItem(CHIAVE, accesa() ? "0" : "1"); } catch (e) { toast("Non riesco a salvare la scelta su questo telefono", true); return; }
   if (S.rifaiNav) S.rifaiNav();
   if (!attiva()) spegni();
-  vai("altroSocio");
+  vai(staff() ? "altro" : "altroSocio");
 };
 
 let messo = false;
@@ -451,7 +720,7 @@ const CSS_NUOVA = `
 html:has(body.nuova){background:#101012}
 body.nuova{background:transparent;--bg:#101012;--surface:#1a1a1d;--r:22px}
 #nhFondo{position:fixed;inset:0;z-index:-1;background:#101012;pointer-events:none;overflow:hidden}
-#nhFondo svg{width:100%;height:100%;opacity:.2;transition:opacity .25s}
+#nhFondo svg{width:100%;height:100%;opacity:.2;transition:opacity .25s;will-change:opacity}
 body.nhCasa #nhFondo svg{opacity:1}
 body.nuova .top{background:transparent;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;padding:calc(var(--sat) + 10px) 16px 8px;max-width:720px;margin:0 auto;min-height:60px}
 body.nuova .top::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#101012 78%,rgba(16,16,18,0));opacity:0;transition:opacity .2s}
@@ -462,14 +731,14 @@ body.nhScorsa .top::before{opacity:1}
 .nhTondo{position:relative;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#1a1a1d;color:#f4f4f2;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700}
 .nhTondo svg{width:22px;height:22px}
 .nhTondo>i{position:absolute;top:8px;right:9px;width:11px;height:11px;border-radius:50%;background:#fd7205;border:2px solid #202020}
-.nhVetro{background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.48) 42%,rgba(22,22,24,.54) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);${VETRO}}
+.nhVetro{background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.62) 42%,rgba(22,22,24,.68) 72%,rgba(255,255,255,.12));${VETRO}}
 .nhIo{background:rgba(255,255,255,.94);color:#111;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .top .nhIo img{width:44px;height:44px;border-radius:50%;object-fit:cover}
 .nhIo>i{top:-1px;right:-1px;background:#ff5d52}
 body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nh{display:flex;flex-direction:column;gap:10px}
 .nh button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.nh button:active{transform:scale(.98)}
+.nh button{transition:transform .12s ease-out}.nh button:active{transform:scale(.97)}
 .nh button:focus-visible,.top button:focus-visible,body.nuova .nav button:focus-visible{outline:3px solid #f4f4f2;outline-offset:2px}
 .nhC{background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.09);border:0;border-radius:26px;color:#f4f4f2;text-align:left}
 .nhSett{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:16px}.nhSett::-webkit-scrollbar{display:none}
@@ -482,7 +751,7 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nhSett .pren{border:2px solid #ffa04d;color:#f4f4f2}
 .nhSett .si{background:rgba(255,255,255,.94);color:#111;box-shadow:0 6px 18px rgba(0,0,0,.35)}.nhSett .si small{color:#111}
 .nhRitmo{width:100%;padding:12px 16px;display:flex;flex-direction:column;gap:8px}
-.nhRitmo svg{display:block}
+.nhRitmo svg{display:block}.nhGiri{position:relative;overflow:hidden}.nhScopri{position:absolute;inset:0;overflow:hidden}
 .nhRitmoT{display:flex;align-items:baseline;justify-content:space-between;gap:10px;line-height:1.15}
 .nhRitmoT b{font:700 22px/1.05 var(--display);text-transform:uppercase}
 .nhRitmoT span{font-size:14px;color:#d0d0cc;text-align:right;flex:none}
@@ -510,8 +779,9 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nhPri{width:100%;min-height:56px;border:0;border-radius:999px;background:#fd7205;color:#111;font-weight:700!important;font-size:18px!important}
 .nhPri:disabled{background:#36363b;color:#c4c4c0;cursor:default}
 .nhTutto{align-self:flex-start;min-height:44px;padding:0;border:0;background:none;color:#fd7205;font-weight:700!important}
-.nhPren{position:relative;overflow:hidden;border-radius:28px;padding:14px 18px;color:#111;display:flex;flex-direction:column;gap:12px;background:linear-gradient(150deg,rgba(255,166,92,.94),rgba(253,114,5,.86) 45%,rgba(253,114,5,.9));-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);${VETRO}}
-.nhAnello{position:absolute;top:-22px;right:-46px}
+.nhPren{position:relative;overflow:hidden;border-radius:28px;padding:14px 18px;color:#111;display:flex;flex-direction:column;gap:12px;background:linear-gradient(150deg,#f6a05b,#ec6c08 45%,#ef7010);${VETRO}}
+.nhAnello{position:absolute;top:-22px;right:-46px;transform:translateZ(0)}
+.nhSin{flex:none}
 .nhPrenT{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-right:118px}
 .nhQuando{font-weight:700}
 .nhOra{font:700 92px/.76 var(--display);letter-spacing:-.02em;padding:4px 0}
@@ -538,7 +808,7 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nhFondoR svg{flex:none}.nhFondoR span{min-width:0}.nhFondoR span b{font-size:16px}
 .nhFondoR em{font-style:normal}
 .nhFondoR .grande{font:700 42px/1 var(--display)}
-body.nuova .nav{left:14px;right:14px;bottom:calc(var(--sab) + 12px);max-width:520px;margin:0 auto;height:68px;padding:6px;border:0;border-radius:34px;align-items:center;justify-content:stretch;background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.6) 42%,rgba(22,22,24,.66) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);${VETRO}}
+body.nuova .nav{left:14px;right:14px;bottom:calc(var(--sab) + 12px);max-width:520px;margin:0 auto;height:68px;padding:6px;border:0;border-radius:34px;align-items:center;justify-content:stretch;background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.6) 42%,rgba(22,22,24,.66) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);${VETRO}}
 body.nuova .nav button{position:relative;flex:1 1 0;min-width:0;max-width:none;min-height:54px;padding:4px 0;border-radius:28px;color:#e2e2de;font-size:12px;gap:3px;transition:color .25s;justify-content:center}
 body.nuova .nav button[aria-current="page"]{color:#ffb06b}
 .nhInd{position:absolute;left:6px;top:7px;width:calc((100% - 12px)/5);height:54px;border-radius:28px;background:rgba(255,255,255,.17);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.15);transition:transform .25s cubic-bezier(.3,.8,.3,1),opacity .2s}
@@ -555,9 +825,9 @@ body.nuova .nhPorta i svg{width:28px;height:28px}
 .nhAperta.via{opacity:0}
 body.nuova #gbNuova,body.nuova #gbStore{bottom:calc(var(--sab) + 116px)!important}
 body.nuova .velo{animation:nhVelo .2s ease-out}body.nuova .velo .pop{animation:nhSale .25s cubic-bezier(.2,.8,.2,1)}
-.anima .nhRitmo .on,.nh.anima .on{animation:nhBarra .16s ease-out backwards}
-.anima .giro{animation:nhGiro .6s cubic-bezier(.3,.7,.2,1) .1s backwards}
-@keyframes nhBarra{from{opacity:0}}
+.anima .nhScopri{animation:nhDa .6s cubic-bezier(.3,.7,.3,1) .24s backwards}.anima .nhScopri>div{animation:nhA .6s cubic-bezier(.3,.7,.3,1) .24s backwards}
+.anima .giro{animation:nhGiro .65s cubic-bezier(.3,.7,.2,1) .26s backwards}
+@keyframes nhDa{from{transform:translateX(-68%)}}@keyframes nhA{from{transform:translateX(68%)}}
 @keyframes nhGiro{from{stroke-dashoffset:var(--l)}to{stroke-dashoffset:0}}
 @keyframes nhBatte{to{transform:scale(1.07)}}
 @keyframes nhSu{from{opacity:0;transform:translate(-50%,16px)}}
@@ -565,9 +835,49 @@ body.nuova .velo{animation:nhVelo .2s ease-out}body.nuova .velo .pop{animation:n
 @keyframes nhSale{from{transform:translateY(28px)}}
 body.nhLite .nhVetro,body.nhLite.nuova .nav,body.nhLite .nhPren{-webkit-backdrop-filter:none;backdrop-filter:none}
 body.nhLite .nhVetro{background:#2b2b2f}body.nhLite.nuova .nav{background:#232327}body.nhLite .nhPren{background:#fd7205}
+.nhNovita{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:-4px 0;padding:0 6px;border:0;background:none;color:#d0d0cc;text-align:left;font-size:14px!important}
+.nhNovita i{flex:none;width:7px;height:7px;border-radius:50%;background:#fd7205}.nhNovita span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000}.nhNovita small{color:#b4b4b0}.nhNovita svg{width:16px;height:16px;flex:none}
+body.nuova .giorni{gap:6px;scroll-snap-type:none;background:linear-gradient(#101012 82%,rgba(16,16,18,0));box-shadow:none;padding-bottom:14px;margin-top:-8px}
+body.nuova .giorno{width:auto;min-width:52px;min-height:56px;padding:6px 8px;border:0;border-radius:16px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.09);transition:background .2s,color .2s}
+body.nuova .giorno[aria-pressed="true"]{background:rgba(255,255,255,.94);color:#111}body.nuova .giorno[aria-pressed="true"] small{color:#333}
+body.nuova .giorno small{letter-spacing:-.01em}
+body.nuova .btn{border-radius:14px}body.nuova .btn.full{border-radius:18px}body.nuova .btn.sm{border-radius:12px}
+body.nuova button.avviso{display:block;border:0;font:inherit;font-size:15px}body.nuova .avviso{border-radius:18px}
+body.nuova .livRiep .el{background:#1a1a1d;border:1px solid rgba(255,255,255,.07);border-radius:18px;color:#f4f4f2;font:inherit}
+body.nuova .kpi>div{border-radius:20px;border-color:transparent;padding:14px}
+body.nuova .card,body.nuova .lista,body.nuova .classe{border-color:rgba(255,255,255,.07)}
+body.nuova .classe.inCorso{border-color:var(--acc)}
+body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.nhStaff.nhCasa #nhFondo svg{opacity:.55}
+.nhScorc{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+.nhScorc button{min-width:0;min-height:72px;padding:8px 4px;border:0;border-radius:20px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.09);color:#f4f4f2;font:600 13px/1.1 var(--body);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;cursor:pointer}
+.nhScorc svg{width:24px;height:24px;color:#fd7205}
+.nhFare{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.nhFare::-webkit-scrollbar{display:none}
+.nhFare button{flex:none;min-height:44px;padding:0 15px;border:0;border-radius:999px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.12);color:#f4f4f2;font-size:14px!important;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.nhFare button[hidden]{display:none}.nhFare b{font:700 20px/1 var(--display)}.nhFare .festa b{font:700 14px/1 var(--body)}
+.nhFare .warn{background:#f5c453;color:#111}.nhFare .bad{background:#ff7a70;color:#111}
+.nhFare .nhBox i{width:9px;height:9px;border-radius:50%;background:#3ccf74;animation:nhVivo 2s ease-in-out infinite}
+@keyframes nhVivo{50%{opacity:.35}}
+.nhGrosso{font:700 50px/.95 var(--display);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.nhEntr{width:100%;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.nhEntrT{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d0d0cc;font-weight:600;font-size:15px}
+.nhEntr .nhGrosso{font-size:66px;transform:skewX(-9deg);transform-origin:0 100%;color:#fd7205}
+.nhPill{border-radius:999px;padding:5px 11px;font-size:13px;font-weight:700;white-space:nowrap}.nhPill.ok{background:#10301c;color:#3ccf74}.nhPill.warn{background:#3a2d0b;color:#ffc23d}.nhPill.bad{background:#3a1412;color:#ff8a80}
+.nhEntrB{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:10px;border-top:1px solid #333;padding-top:10px}
+.nhEntrB small{display:block;font-size:12px;color:#b4b4b0}.nhEntrB b{font:700 22px/1.15 var(--display);white-space:nowrap}
+.nh .su,.nh em.su{color:#3ccf74}.nh .giu,.nh em.giu{color:#ff8a80}.nhCk em{font-style:normal;font-weight:700}
+.nhGiri svg{display:block}
+.nhDue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.nhNumero{padding:14px 16px 12px;display:flex;flex-direction:column;gap:6px;color:#d0d0cc;font-size:14px!important;min-width:0}.nhNumero>span{font-weight:600}.nhNumero .nhGrosso{color:#f4f4f2}.nhNumero small{font-size:13px;color:#b4b4b0;line-height:1.25}
+.nhAnd{display:block;margin:0 -4px}
+.nhSalute{padding:16px 18px}.nhSalute h2{font-size:22px;margin-bottom:12px}
+.nhSalute>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 14px}
+.nhQuad{display:flex;flex-direction:column;align-items:center;text-align:center;line-height:1.2}.nhQuad svg{width:118px;display:block}
+.nhQuad b{font:700 27px/1 var(--display);margin-top:-24px;white-space:nowrap}.nhQuad span{font-weight:700;font-size:14px;margin-top:8px}.nhQuad small{font-size:12px;color:#b4b4b0}
+.nhTuttiDett{width:100%;min-height:62px;padding:10px 18px;display:flex;align-items:center;gap:12px;font-size:13px!important;line-height:1.35!important;color:#c4c4c0}.nhTuttiDett span{flex:1}.nhTuttiDett b{font-size:16px;color:#f4f4f2}.nhTuttiDett svg{width:20px;height:20px;transition:transform .2s;transform:rotate(90deg)}.nhTuttiDett[aria-expanded="true"] svg{transform:rotate(-90deg)}
+body.nhStaff .nhApri svg{width:24px;height:24px}
 @media (max-width:359px){.nhOra{font-size:76px}.nhTit b{font-size:21px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhWodT h2{font-size:24px}}
 @media (max-width:319px){.nhSceltaT{flex-wrap:wrap}.nhOre b{font-size:28px}}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}
 `;
 
-S.nuova = { attiva, voci: () => VOCI.map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe };
+S.nuova = { attiva, voci: () => VOCI_SOCIO.map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe, quieto, allunga };
