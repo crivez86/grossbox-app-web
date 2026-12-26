@@ -4158,7 +4158,7 @@ azioni.comprimiCert = async (el) => {
   });
 };
 
-// ── WODTV: telecomando (stessa logica della pagina /timercontrol) ──
+// ── WODTV: telecomando (dal 26/12/2026 è l'unico: le pagine /wodtv, /wodtv90 e /timercontrol del sito sono chiuse) ──
 const TV_TIPI = [["down", "Countdown"], ["up", "For time"], ["emom", "EMOM"], ["tabata", "Tabata"], ["interval", "Intervalli"]];
 const TV_AIUTO = { down: "Conto alla rovescia semplice.", up: "Il tempo sale fino al time cap.", emom: "Ogni intervallo riparte da capo per il numero di round scelto.", tabata: "Lavoro e recupero alternati. Tabata classico: 0:20 / 0:10 × 8.", interval: "Intervalli in sequenza (lavoro o recupero, durata a scelta), ripetuti per il numero di round." };
 // intervalli del timer "interval": [{ s: secondi, r: 1 se recupero }]
@@ -4453,8 +4453,8 @@ schermi.wodtv = {
         ${sezioni.length ? `<span class="small muted">Sezione in evidenza</span><div class="seg" style="flex-wrap:wrap">${[""].concat(sezioni).map((n) => `<button class="btn sm ${(n ? n.toLowerCase() === corrente : !sezOk) ? "pri" : ""}" data-act="tvSez" data-sez="${h(n)}">${h(n || "Tutto")}</button>`).join("")}</div>` : '<span class="small muted">Nessun WOD per il giorno mostrato.</span>'}
         <span class="small muted">Dimensione del testo</span>
         <div class="riga" style="flex-wrap:nowrap;gap:8px;align-items:center"><button class="btn sm" data-act="tvZoom" data-z="${z - 1}" ${z <= -5 ? "disabled" : ""} aria-label="Testo più piccolo">A−</button><b style="min-width:56px;text-align:center">${z ? `${z > 0 ? "+" : ""}${z * 10}%` : "Auto"}</b><button class="btn sm" data-act="tvZoom" data-z="${z + 1}" ${z >= 5 ? "disabled" : ""} aria-label="Testo più grande">A+</button><button class="btn sm ${z ? "" : "pri"}" data-act="tvZoom" data-z="0">Auto</button></div>`)}</div>
-      <div class="riga" style="gap:8px"><a class="btn sm" href="${h(S.cache.tv.linkTv || "https://www.asdgrossbox.com/wodtv")}" target="_blank" rel="noopener">Apri la TV</a><a class="btn sm" href="${h(S.cache.tv.linkTv90 || "https://www.asdgrossbox.com/wodtv90")}" target="_blank" rel="noopener">TV verticale</a><a class="btn sm" href="https://www.asdgrossbox.com/week" target="_blank" rel="noopener">WOD della settimana</a></div>
-      <span class="tiny muted">15 minuti prima di ogni classe la TV mostra gli iscritti con le foto: basta il link normale, senza chiave.</span>`;
+      <div class="riga" style="gap:8px"><a class="btn sm" href="https://www.asdgrossbox.com/week" target="_blank" rel="noopener">WOD della settimana</a></div>
+      <span class="tiny muted">Le TV funzionano solo sul Raspberry del box e si comandano solo da qui, con l'accesso «WOD e TV». 15 minuti prima di ogni classe mostrano gli iscritti con le foto.</span>`;
   },
   dopo: () => {
     const giro = ++tvGiro;
@@ -4468,7 +4468,7 @@ schermi.wodtv = {
       requestAnimationFrame(disegna);
     };
     requestAnimationFrame(disegna);
-    // aggiornamento periodico, se nel frattempo qualcuno usa /timercontrol
+    // aggiornamento periodico, se nel frattempo un altro dello staff usa il telecomando
     const poll = async () => {
       await new Promise((r) => setTimeout(r, 8000));
       if (giro !== tvGiro || !document.getElementById("tvClock") || document.getElementById("velo")) return;
