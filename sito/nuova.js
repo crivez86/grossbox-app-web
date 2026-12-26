@@ -893,7 +893,7 @@ body.nuova main{padding-top:6px;padding-bottom:calc(118px + var(--sab))}
 .nhPren{position:relative;overflow:hidden;border-radius:28px;padding:14px 18px;color:#111;display:flex;flex-direction:column;gap:12px;background:linear-gradient(150deg,#f6a05b,#ec6c08 45%,#ef7010);${VETRO}}
 .nhAnello{position:absolute;top:-22px;right:-46px;transform:translateZ(0)}
 .nhSin{flex:none}
-body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;max-width:none;margin:-4px 0 -4px -4px;border-radius:0}
+body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;aspect-ratio:1.55;object-fit:cover;max-width:none;margin:-4px 0 -4px -4px;border-radius:0}
 .nhPrenT{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-right:118px}
 .nhQuando{font-weight:700}
 .nhOra{font:700 92px/.76 var(--display);letter-spacing:-.02em;padding:4px 0}
