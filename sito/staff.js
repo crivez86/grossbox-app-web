@@ -3327,7 +3327,7 @@ const NOMI_MODO = { auto: "Auto", freddo: "Freddo", caldo: "Caldo", deumidifica:
 const ICONE_MODO = { auto: "🔄", freddo: "❄️", caldo: "☀️", deumidifica: "💧", ventola: "🌀" };
 const caricaClima = async (forza) => { S.cache.clima = (await api("clima", forza ? { forza: true } : {})).clima; climaLetto = Date.now(); };
 function testoAutomatico(c) {
-  const regola = `si accendono tutti ${c.anticipo} minuti prima di ogni classe con almeno un prenotato (30 minuti prima per quelle delle 6:30; personal compresi). Per l'OpenGym invece si accende quello dello spogliatoio di chi entra dalla porta (codice, QR o app), anche se arriva in anticipo; se di chi entra non si sa il sesso, si accendono tutti. Si spengono 30 minuti dopo la fine, o restano accesi se la classe dopo inizia entro un'ora. Sabato e domenica si accendono solo per le classi e i personal: niente OpenGym e niente mantenimento a 18 °C.`;
+  const regola = `si accendono tutti ${c.anticipo} minuti prima di ogni classe con almeno un prenotato (30 minuti prima per quelle delle 6:30; personal compresi). Per l'OpenGym invece si accende quello dello spogliatoio di chi entra dalla porta (codice, QR o app), anche se arriva in anticipo; se di chi entra non si sa il sesso, si accendono tutti. Si spengono 30 minuti dopo la fine, o restano accesi se la classe dopo inizia entro un'ora. Sabato e domenica si accendono solo per le classi e i personal: niente OpenGym e niente mantenimento a 18 °C. Nel weekend e nei festivi per le classi partono un'ora prima.`;
   return c.automatico ? `Automatico: ${regola}` : `Con Automatico ON ${regola}`;
 }
 // spiegazione dell'automatico: nascosta, si apre col pulsante (i) accanto al titolo
