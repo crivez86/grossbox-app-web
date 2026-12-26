@@ -55,7 +55,7 @@ schermi.oggi = {
             <span class="posti ${pieno ? "zero" : c.posti - c.prenotati <= 3 ? "pochi" : ""}">${pieno ? "Completa" : `${c.posti - c.prenotati} posti liberi su ${c.posti}`}</span>
             ${isOpenGym(c.tipo) ? "" : htmlCoach(c, "Coach da assegnare")}
             ${c.prenotati || c.attesa ? `<span class="iscritti">${icona("user", "")} ${c.prenotati} ${c.prenotati === 1 ? "iscritto" : "iscritti"}${c.attesa ? ` · ${c.attesa} in attesa` : ""}</span>` : ""}</div>
-          <div class="azione">${st === "inCorso" ? '<span class="badge ok">In corso</span>' : st === "finita" ? '<span class="badge">Conclusa</span>' : `<span class="badge ${pieno ? "warn" : ""}">${c.prenotati}/${c.posti}</span>`}${c.bloccata ? `<span class="badge warn">${icona("lock", "")} Bloccata</span>` : ""}${kids ? `<button class="btn sm pri" data-act="apriAppelloKids" data-slot="${c.slotId}" data-data="${c.data}">Appello Kids</button>` : ""}</div></div>`;
+          <div class="azione">${st === "inCorso" ? '<span class="badge ok">In corso</span>' : st === "finita" ? '<span class="badge">Conclusa</span>' : `<span class="badge ${pieno ? "warn" : ""}">${c.prenotati}/${c.posti}</span>`}${c.bloccata ? `<span class="badge warn">${icona("lock", "")} Bloccata</span>` : ""}${kids ? `<button class="btn sm pri" data-act="apriAppelloKids" data-slot="${c.slotId}" data-data="${c.data}">Appello Kids</button>` : ""}${st !== "finita" && puo("modPalinsesto") ? `<button class="btn sm" data-act="postiClasse" data-slot="${c.slotId}" data-data="${c.data}" data-posti="${c.posti}" data-n="${c.prenotati}" data-attesa="${c.attesa || 0}" data-nome="${h(`${c.tipo} · ${c.ora}`)}" aria-label="Cambia i posti della classe delle ${h(c.ora)}">+ Posti</button>` : ""}</div></div>`;
       }).join("")}</div>`}`;
   },
 };
@@ -203,7 +203,7 @@ function htmlAppello(a) {
     const attivi = a.iscritti.filter((i) => i.stato !== "ATTESA"), attesa = a.iscritti.filter((i) => i.stato === "ATTESA");
     const riga = (i) => `<div class="el" style="cursor:default">
       <div class="cosa"><b>${h(i.nome)}${i.badge ? ` ${htmlBadge(i.badge)}` : ""}</b>${i.prenotatoIl ? `<span class="small muted">${i.aggiunto ? "Aggiunto dallo staff" : "Prenotato"} ${h(dataOraBox(i.prenotatoIl))}${i.promossoIl ? ` · dalla lista d'attesa ${h(dataOraBox(i.promossoIl))}` : ""}</span>` : ""}<span class="riga" style="gap:6px">${i.wellhub ? '<span class="badge acc">Wellhub</span>' : ""}${i.personal ? '<span class="badge acc">PT</span>' : ""}${i.prova ? '<span class="badge acc">Prova</span>' : `${i.certOk ? "" : '<span class="badge bad">Certificato</span>'}${i.tessOk ? "" : '<span class="badge warn">Tesseramento</span>'}`}</span></div>
-      <div class="riga" style="gap:8px;flex-wrap:nowrap;flex:none">${i.stato === "ATTESA" ? '<span class="badge warn">Attesa</span>' : i.stato === "PRESENTE" ? '<span class="badge ok">Presente</span>' : i.stato === "ASSENTE" ? '<span class="badge bad">Assente</span>' : ""}<button class="btn sm bad" data-act="togliIscritto" data-id="${i.id}" data-nome="${h(i.nome)}" data-attesa="${i.stato === "ATTESA" ? 1 : ""}" data-pt="${i.personal ? 1 : ""}">Elimina</button></div></div>`;
+      <div class="riga" style="gap:8px;flex-wrap:nowrap;flex:none">${i.stato === "ATTESA" ? `<button class="btn sm pri" data-act="faiEntrare" data-id="${i.id}" data-nome="${h(i.nome)}">Fai entrare</button>` : i.stato === "PRESENTE" ? '<span class="badge ok">Presente</span>' : i.stato === "ASSENTE" ? '<span class="badge bad">Assente</span>' : ""}<button class="btn sm bad" data-act="togliIscritto" data-id="${i.id}" data-nome="${h(i.nome)}" data-attesa="${i.stato === "ATTESA" ? 1 : ""}" data-pt="${i.personal ? 1 : ""}">Elimina</button></div></div>`;
     return `<div class="card" style="gap:8px"><h2>${h(c.ora)} · ${h(giornoLungo(c.data))}</h2><p class="muted">${attivi.length + (c.esterni || 0)} iscritti su ${c.posti} posti${c.esterni ? ` (di cui ${c.esterni} da App Palestre)` : ""}${attesa.length ? ` · ${attesa.length} in attesa` : ""}</p>
       ${c.annullata ? "" : c.kids ? `<button class="btn pri full" data-act="appelloKids">Fai l'appello dei minorenni</button><p class="small muted" style="margin:0">Classe Kids: spunta i ragazzi presenti. Chi non è in elenco si aggiunge da qui; chi era prenotato e non c'è risulta assente.</p>` : '<button class="btn pri full" data-act="aggiungiSocio">+ Aggiungi un utente alla classe</button>'}</div>
       ${attivi.length ? `<div class="lista">${attivi.map(riga).join("")}</div>` : c.esterni ? "" : '<p class="vuoto">Nessun iscritto.</p>'}
@@ -234,9 +234,36 @@ function htmlGestioneClasse(a) {
     <button class="btn full" data-act="classeRipristina">Ripristina la classe</button></div>`;
   return `<div class="card" style="gap:10px"><h3>Gestione della classe</h3><p class="small muted" style="margin:0">Valgono solo per ${h(giornoLungo(c.data))} alle ${h(c.ora)}. La settimana tipo non cambia.</p>
     ${isOpenGym(c.tipo) ? "" : `<div class="lista"><div class="el" style="cursor:default"><div class="cosa"><span class="small muted">Coach${c.coachCambiato ? " (cambiato per questa classe)" : ""}</span><b>${h(c.coach || "Da assegnare")}</b></div><button class="btn sm" data-act="classeCambiaCoach">Cambia</button></div></div>`}
+    <div class="lista"><div class="el" style="cursor:default"><div class="cosa"><span class="small muted">Posti${c.postiBase && c.postiBase !== c.posti ? ` (di solito ${c.postiBase})` : ""}</span><b>${c.posti}</b></div><button class="btn sm" data-act="postiClasse" data-finestra="1" data-slot="${c.slotId}" data-data="${c.data}" data-posti="${c.posti}" data-n="${a.iscritti.filter((i) => i.stato !== "ATTESA").length + (c.esterni || 0)}" data-attesa="${a.iscritti.filter((i) => i.stato === "ATTESA").length}" data-nome="${h(`${c.tipo || "Classe"} · ${c.ora}`)}">Cambia</button></div></div>
     ${c.iniziata ? "" : `<button class="btn full" data-act="classeBlocca" data-b="${c.bloccata ? "" : 1}">${icona("lock", "")} ${c.bloccata ? "Sblocca le prenotazioni" : "Blocca le prenotazioni"}</button>${c.bloccata ? '<p class="small muted" style="margin:0">Bloccata: nessuno può prenotarsi. Chi è già iscritto resta; dallo staff si può ancora aggiungere.</p>' : ""}`}
     <button class="btn bad full" data-act="classeAnnulla">Cancella la classe</button></div>`;
 }
+// 26/12/2026: posti di una sola classe (dalla scheda nel palinsesto o dalla finestra della classe)
+azioni.postiClasse = (el) => {
+  const x = el.dataset, daFinestra = !!x.finestra, posti = Number(x.posti) || 1, attesa = Number(x.attesa) || 0;
+  S.cache.clSel = { slot: x.slot, data: x.data };
+  popup({ titolo: "Posti della classe", corpo: `<form class="form" data-form="postiClasse"><p class="small muted" style="margin:0"><b>${h(x.nome)}</b> di ${h(giornoLungo(x.data))}: ${h(x.n)} iscritti su ${posti} posti${attesa ? `, ${attesa} in attesa` : ""}.</p>
+    <div class="riga" style="gap:10px;flex-wrap:nowrap;align-items:center;justify-content:center"><button class="btn" type="button" data-act="postiPiu" data-n="-1" aria-label="Un posto in meno">−</button>
+      <input type="number" name="posti" id="postiN" value="${posti}" min="1" max="200" inputmode="numeric" required aria-label="Posti" style="width:90px;text-align:center;font-size:1.4rem;font-weight:700">
+      <button class="btn" type="button" data-act="postiPiu" data-n="1" aria-label="Un posto in più">+</button></div>
+    <p class="small muted" style="margin:0">Vale solo per questa data: la settimana tipo non cambia.${attesa ? " Con i posti in più entra subito chi è in lista d'attesa, in ordine di prenotazione, e riceve la notifica." : ""}</p>
+    <input type="hidden" name="finestra" value="${daFinestra ? 1 : ""}">
+    <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button></form>`, onClose: () => {} });
+};
+azioni.postiPiu = (el) => { const i = document.getElementById("postiN"); if (i) i.value = Math.min(200, Math.max(1, (Number(i.value) || 0) + Number(el.dataset.n))); };
+moduliInvio.postiClasse = async (f, d) => {
+  const { slot, data } = classeSel();
+  const r = await api("classePosti", { slotId: slot, data, posti: Number(d.posti) });
+  chiudiPopup();
+  toast(`Posti: ${r.posti}${r.entrati ? ` · ${r.entrati} ${r.entrati === 1 ? "persona entrata" : "persone entrate"} dalla lista d'attesa` : ""}`);
+  if (d.finestra) await dopoModificaClasse(); else await aggiornaPalinsestoStaff();
+};
+// dalla lista d'attesa alla classe, anche oltre i posti
+azioni.faiEntrare = (el) => esegui(el, async () => {
+  await api("faiEntrare", { id: el.dataset.id });
+  toast(`${el.dataset.nome} è nella classe`);
+  await dopoModificaClasse();
+});
 azioni.classeCambiaCoach = () => {
   const a = S.cache.appello, c = a.classe;
   const voci = [{ _id: "", nome: "Da assegnare" }].concat(a.staff || []);
