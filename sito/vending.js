@@ -1,7 +1,7 @@
 // GrossBox App – Distributore: compra dall'app davanti al distributore (digiti il numero del prodotto, paghi con il credito o con Nexi
 // e la spirale lo fa scendere), ricarica del credito con la promozione, bonus giornaliero dei coach e, per lo staff, stato del
 // collegamento, giacenze delle spirali, ordini da sistemare, credito e impostazioni.
-import { S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, ridisegnaChrome, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, posizioneTelefono, vaiANexi, icona } from "/core.js?v=20261224i";
+import { S, api, apiVeloce, ultimaRisposta, h, schermi, azioni, moduliInvio, vai, ridisegna, ridisegnaChrome, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, posizioneTelefono, vaiANexi, icona } from "/core.js?v=20261224i";
 
 const staffArea = () => S.area === "staff";
 const STATI = {
@@ -23,11 +23,35 @@ const coperture = (c, prezzoCent) => {
 const TIPI_MOV = { RICARICA: "Ricarica", SPESA: "Distributore", RIMBORSO: "Rimborso", RETTIFICA: "Rettifica" };
 
 // ── compra ──
+// 26/12/2026: il catalogo si vede subito con gli ultimi dati salvati e si aggiorna da solo (il portale del distributore impiega quasi 2 secondi)
+function catalogoSalvato() {
+  S.cache.vNum = "";
+  const c = ultimaRisposta("vendingCatalogo", {}, 0.5);
+  if (!c || !c.disponibile) return false;
+  S.cache.vC = c;
+  return true;
+}
+async function caricaCatalogo() {
+  const p = api("vendingCatalogo");
+  S.cache.vCattesa = p;
+  try { S.cache.vC = await p; } finally { if (S.cache.vCattesa === p) S.cache.vCattesa = null; }
+}
+const prezzoVend = (n, k) => { const c = S.cache.vC || {}, x = n ? (c.spirali || []).find((y) => y.n === Number(n)) : (c.prodotti || []).find((y) => y.key === k); return c.disponibile && x && x.disponibili > 0 ? x.prezzoCent : null; };
+// prima di pagare si aspettano i dati nuovi: se intanto prezzo o disponibilità sono cambiati ci si ferma
+async function controllaPrezzoVend(n, k) {
+  if (!S.cache.vCattesa) return;
+  const prima = prezzoVend(n, k);
+  await S.cache.vCattesa.catch(() => {});
+  if (prezzoVend(n, k) === prima) return;
+  chiudiPopup(); ridisegna();
+  throw new Error("Prezzo o disponibilità sono appena cambiati: ricontrolla e riprova.");
+}
 schermi.distributore = {
   titolo: "Distributore",
   get tab() { return staffArea() ? "altro" : "altroSocio"; },
   get indietro() { return staffArea() ? (S.cache.vG ? "distributoreGestione" : "altro") : "altroSocio"; },
-  carica: async () => { S.cache.vC = await api("vendingCatalogo"); S.cache.vNum = ""; },
+  pronto: catalogoSalvato,
+  carica: caricaCatalogo,
   html: () => {
     const c = S.cache.vC;
     const miei = (c.miei || []).length ? `<h3 style="margin:18px 0 8px">I tuoi ultimi acquisti</h3><div class="lista">${c.miei.map((o) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(o.prodotto)} · ${euro(prezzo(o))}</b><span class="small muted">${ora(o.il)} · n. ${o.cassetto}${comePagato(o) ? ` · ${comePagato(o)}` : ""}</span></div>${badge(o.stato)}</div>`).join("")}</div>` : "";
@@ -174,6 +198,7 @@ azioni.vendScegli = (el) => {
   });
 };
 azioni.vendPaga = (el) => esegui(el, async () => {
+  await controllaPrezzoVend(el.dataset.n, el.dataset.k);
   el.textContent = "Controllo la posizione…";
   let pos;
   try {
@@ -436,7 +461,7 @@ const giornoV = (d) => { const s = new Date(`${d}T12:00:00`).toLocaleDateString(
 const metodiHtml = (l) => l.map((m) => `<span class="small" style="white-space:nowrap"><b style="color:${COLORE_METODO[m.nome] || "var(--muted)"}">●</b> ${h(m.nome)} ${euro(m.cent)}</span>`).join(" ");
 schermi.venditeDistributore = {
   titolo: "Vendite del distributore", tab: "altro", indietro: "distributoreGestione",
-  carica: async () => { const m = S.cache.vMese || new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7); S.cache.vMese = m; S.cache.vVend = await api("vendingVendite", { mese: m }); },
+  carica: async () => { const m = S.cache.vMese || new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7); S.cache.vMese = m; S.cache.vVend = await apiVeloce("vendingVendite", { mese: m }); },
   html: () => {
     const v0 = S.cache.vVend, oggiM = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7);
     const presenti = [...new Set(v0.giorni.flatMap((g) => g.vendite.flatMap((x) => quoteDi(x).map((q) => q.metodo))))].sort((a, b) => (ORDINE_METODI.indexOf(a) + 99) % 99 - (ORDINE_METODI.indexOf(b) + 99) % 99 || a.localeCompare(b));

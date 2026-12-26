@@ -1364,6 +1364,7 @@ function apriModuloSlot(s) {
     document.getElementById("riassuntoSlot").textContent = r === "giorno" ? (f.unica.value ? `Vale solo ${giornoLungo(f.unica.value)}.` : "Scegli la data.")
       : !elenco ? "Scegli almeno un giorno."
       : `${s._id ? "La modifica vale per" : "La classe ci sarà"} ogni ${elenco}${r === "periodo" ? `${f.dal.value ? ` dal ${dataIt(f.dal.value)}` : ""}${f.al.value ? ` al ${dataIt(f.al.value)}` : ""}` : futura && s._id ? "" : s._id ? ". Per una sola data usa il Calendario" : ", da oggi in poi"}.`;
+    if (s._id && Number(f.posti.value) > Number(s.posti || 0)) document.getElementById("riassuntoSlot").textContent += " Con più posti entra subito chi è in lista d'attesa e riceve la notifica.";
   };
   f.addEventListener("change", aggiorna);
   aggiorna();
@@ -1394,8 +1395,9 @@ moduliInvio.salvaSlot = async (f, d) => {
     const finiti = (Array.isArray(vecchio.coachPeriodi) ? vecchio.coachPeriodi : []).filter((p) => p.al && p.al < oggi());
     dati.coachPeriodi = og ? [] : [...finiti, ...(S.cache.gpPer || [])];
   }
-  for (const giorno of giorni) await api("salvaSlot", { dati: { ...dati, giorno } });
-  chiudiPopup(); toast(giorni.length > 1 ? `${giorni.length} classi aggiunte` : "Palinsesto aggiornato");
+  let entrati = 0;
+  for (const giorno of giorni) entrati += Number((await api("salvaSlot", { dati: { ...dati, giorno } })).entrati) || 0;
+  chiudiPopup(); toast(giorni.length > 1 ? `${giorni.length} classi aggiunte` : `Palinsesto aggiornato${entrati ? ` · ${entrati} ${entrati === 1 ? "persona entrata" : "persone entrate"} dalla lista d'attesa` : ""}`);
   tornaAlPalinsesto();
 };
 // si resta nella vista da cui si è partiti, con i dati nuovi
@@ -2722,6 +2724,24 @@ azioni.statPeriodo = (el) => { S.cache.statMesi = Number(el.dataset.n); vai("sta
 const STATI_FINESTRE = { open: "Aperte", closed: "Chiuse", opening: "In apertura…", closing: "In chiusura…", stopped: "Ferme a metà", calibrating: "In calibrazione…" };
 const unDec = (x) => (x == null ? "–" : x.toFixed(1).replace(".", ","));
 const caricaBox = async () => { S.cache.box = await api("shellyStato", { forza: true }); S.cache.boxRicevuto = Date.now(); };
+// 26/12/2026: gli ultimi valori restano sul telefono: riaprendo la Domotica si vedono subito (in grigio e senza comandi) mentre arrivano quelli nuovi
+const CHIAVE_BOX = "gbapp-box";
+function salvaBox() {
+  const b = S.cache.box;
+  if (!b || b.errore || !S.utente) return;
+  try { localStorage.setItem(CHIAVE_BOX, JSON.stringify({ u: S.utente._id, t: S.cache.boxRicevuto, box: b, clima: S.cache.clima || null, luce: S.cache.luce || null })); } catch (e) { console.warn("spazio esaurito"); }
+}
+function boxPronto() {
+  if (!S.cache.box || S.cache.box.errore) {
+    let x = null;
+    try { x = JSON.parse(localStorage.getItem(CHIAVE_BOX) || "null"); } catch (e) { x = null; }
+    if (!x || !x.box || !S.utente || x.u !== S.utente._id || Date.now() - x.t > 24 * 3600e3) return false;
+    Object.assign(S.cache, { box: x.box, clima: x.clima, luce: x.luce, boxRicevuto: x.t });
+  }
+  if (Date.now() - (S.cache.boxRicevuto || 0) > 30000) S.cache.boxVecchio = true;
+  return true;
+}
+const htmlBoxVecchio = () => (S.cache.boxVecchio ? `<style>#app>.card,#app>.btn{opacity:.55;pointer-events:none}</style><p class="small muted" role="status" style="margin:0">Valori delle ${new Date(S.cache.boxRicevuto).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" })}: sto aggiornando…</p>` : "");
 // storico per giorno (si scorre con le frecce): oggi si rilegge al massimo ogni 5 minuti, i giorni passati restano in memoria
 const giornoBox = () => S.cache.boxGiorno || oggi();
 const datiGiorno = () => (S.cache.boxGiorni || {})[giornoBox()] || null;
@@ -2929,7 +2949,8 @@ moduliInvio.shellyChiave = async (f, d) => {
 };
 schermi.box = {
   titolo: "Domotica Box", get tab() { return tabAltro(); }, get indietro() { return tabAltro(); },
-  carica: async () => { try { await Promise.all([caricaBox(), caricaClima().catch(() => { S.cache.clima = null; }), caricaLuce().catch(() => { S.cache.luce = null; })]); await caricaStorico(true); } catch (e) { S.cache.box = { errore: e.message }; } },
+  pronto: boxPronto,
+  carica: async () => { try { await Promise.all([caricaBox(), caricaClima().catch(() => { S.cache.clima = null; }), caricaLuce().catch(() => { S.cache.luce = null; })]); await caricaStorico(true); salvaBox(); } catch (e) { S.cache.box = { errore: e.message }; } S.cache.boxVecchio = false; },
   html: () => {
     const b = S.cache.box;
     if (b.errore) return `<div class="avviso bad">${h(b.errore)}</div><button class="btn full" data-act="boxAggiorna">Riprova</button>${htmlVaiChiavi("Rinnova la chiave in Chiavi e accessi")}`;
@@ -2941,7 +2962,7 @@ schermi.box = {
     // del Boiler 800 si mostra solo la sonda dell'acqua calda (non "Mix" né "Boil 2")
     const acs = b.boiler.temps.find((t) => !/^(mix|boil\s*2)$/i.test(String(t.nome).trim())) || null;
     const pos = b.finestre.pos != null && !["open", "closed"].includes(b.finestre.stato) ? ` (${b.finestre.pos}% aperte)` : "";
-    return `<div class="riga" style="justify-content:flex-end">${puntoBox(boxFresco())}</div>
+    return `${htmlBoxVecchio()}<div class="riga" style="justify-content:flex-end">${puntoBox(boxFresco())}</div>
       ${htmlTermostato(b, off)}
       ${htmlAcs(b, off)}
       ${htmlClima(off)}

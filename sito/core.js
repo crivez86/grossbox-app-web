@@ -136,7 +136,7 @@ export class ErroreApi extends Error { constructor(m, c) { super(m); this.codice
 
 // ── risposte salvate sul telefono: le schermate si aprono subito con gli ultimi dati e si aggiornano da sole ──
 const VELOCI = new Set(["me", "info", "palinsesto", "news", "wodSoci", "miePrenotazioni", "wodSettimana", "soci", "scadenze", "newsStaff", "mioBadge", "mioCredito", "mioRitmo",
-  "cruscotto", "kpiBox", "utentiDaApprovare", "certificatiDaVerificare", "rateApScadute", "portaStato"]);
+  "cruscotto", "kpiBox", "utentiDaApprovare", "certificatiDaVerificare", "rateApScadute", "portaStato", "vendingCatalogo", "vendingVendite"]);
 // 25/12/2026: per quanti secondi una risposta salvata vale senza richiederla al server (riaprendo una schermata o l'app).
 // Dopo ogni modifica le risposte salvate si cancellano comunque; trascinando giù si riprende sempre dal server.
 const FRESCO = { info: 600, palinsesto: 20, miePrenotazioni: 20, news: 300, newsStaff: 120, wodSoci: 120, wodSettimana: 120, soci: 60, scadenze: 300,
@@ -146,7 +146,11 @@ const LETTURE = new Set(["alBox", "widget", "fotoStaff", "regole", "appello", "a
   "accessiPorta", "apriPortaStato", "boilerAccensione", "certificatiDaVerificare", "classifica", "clima", "creditoStato", "elencoCertificati", "esercizioMassimale", "fileQualifica",
   "ergStato", "vendingVendite", "vendingCrediti", "vendingCreditoUtente", "fipeStato", "garaCercaAtleti", "garaCercaUtenti", "garaDettaglio", "garaScorecard", "gareAperte", "gareElenco", "iscrittiClasse", "massimali", "minorenniKids", "mioBadge", "mioCredito",
   "notificheStaff", "notificheUtenti", "permessiStaff", "portaStato", "premiDaConsegnare", "qualifiche", "qualificheStaff", "rendicontoClasse", "rendicontoStaff", "shellyGiorno",
-  "spazioDati", "storicoPrenotazioni", "usoApp", "utentiDaApprovare", "rateApScadute", "utentiGare", "vendingCatalogo", "vendingGestione", "vendingGiacenze", "vendingStato", "wellhubStato"]);
+  "spazioDati", "storicoPrenotazioni", "usoApp", "utentiDaApprovare", "rateApScadute", "utentiGare", "vendingCatalogo", "vendingGestione", "vendingGiacenze", "vendingStato", "wellhubStato",
+  // 26/12/2026: anche queste leggono soltanto (prima svuotavano le risposte salvate a ogni apertura)
+  "contaDati", "logImpianti", "musicaStato", "ritmoSoci", "ritmoSocio", "ricontatti", "rateStaff", "versioniApp", "domoticaUtenti", "tvImmagini", "diagRisultato"]);
+// la luce del distributore si legge ogni 30 secondi con la stessa azione che la comanda: senza dati (o solo "forza") è una lettura
+const soloLettura = (azione, dati) => LETTURE.has(azione) || (azione === "luceVending" && !Object.keys(dati || {}).some((k) => k !== "forza"));
 const PREF_CACHE = "gbc1:";
 const chiaveCache = (azione, dati) => `${PREF_CACHE}${S.token ? S.token.slice(-10) : "-"}:${azione}:${JSON.stringify(dati || {})}`;
 function leggiCache(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
@@ -277,8 +281,10 @@ async function inviaPezzo(pezzo) {
     if (r.codice === "AGGIORNA" && typeof S.mostraAggiorna === "function") setTimeout(() => S.mostraAggiorna(), 0);
     throw new ErroreApi(r.errore || "Errore", r.codice);
   }
-  if (VELOCI.has(azione)) scriviCache(chiaveCache(azione, dati), r);
-  else if (!LETTURE.has(azione)) svuotaCache(); // dopo una modifica le risposte salvate non valgono più
+  if (VELOCI.has(azione)) {
+    // risposte incomplete (portale del distributore non raggiungibile) non si salvano
+    if (r.disponibile === false) { try { localStorage.removeItem(chiaveCache(azione, dati)); } catch (e) { /* niente */ } } else if (!r.errore) scriviCache(chiaveCache(azione, dati), r);
+  } else if (!soloLettura(azione, dati)) svuotaCache(); // dopo una modifica le risposte salvate non valgono più
   return r;
 }
 
