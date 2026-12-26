@@ -1,6 +1,7 @@
 // GrossBox App – parte pubblica: benvenuto, accesso, registrazione, lezione di prova.
 import { S, api, h, schermi, azioni, moduliInvio, vai, toast, salvaToken, salvaArea, padFirma, giornoBreve, numGiorno, giornoLungo, oggi, popup, chiudiPopup, apriFile, LOGO, htmlNews, htmlDocumento, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, collegaCampiDoc, bioPresente, bioInfo, bioNome, bioAccedi, sessoDaCf } from "/core.js?v=20261224i";
 import { avvia } from "/app.js?v=20261224i";
+import { LINGUA } from "/lingua.js?v=20261224i";
 
 schermi.home = {
   titolo: "", nav: false,
@@ -21,6 +22,7 @@ schermi.home = {
       ${(S.cache.gareHome || []).map((g) => `<button class="btn full" data-act="garaReg" data-id="${h(g._id)}" data-n="${h(g.nome)}" style="border-color:var(--acc)">🏆 Iscriviti all'evento ${h(g.nome)}${g.data ? ` <span class="small muted">· ${h(dataBreve(g.data))}</span>` : ""}</button>`).join("")}
     </div>
     <p class="center small muted" style="margin-top:12px">Sei del team? <button class="link" data-act="vai" data-to="loginStaff">Accesso staff</button></p>
+    <p class="center small" style="margin-top:4px"><button class="link" translate="no" data-act="cambiaLingua" data-l="${LINGUA === "en" ? "it" : "en"}">${LINGUA === "en" ? "🇮🇹 Italiano" : "🇬🇧 English"}</button></p>
     ${(S.cache.newsHome || []).length ? `<h3 style="margin-bottom:0">News dal box</h3><div class="listaNews">${htmlNews(S.cache.newsHome)}</div>` : ""}`,
 };
 

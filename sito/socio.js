@@ -1,5 +1,6 @@
 // GrossBox App – area socio: palinsesto, prenotazioni, abbonamento con Nexi, profilo.
 import { eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
+import { htmlLingua } from "/lingua.js?v=20261224i";
 import { aggiornaMe } from "/app.js?v=20261224i";
 
 // ── Palinsesto ──
@@ -670,6 +671,7 @@ schermi.profilo = {
         <p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form>
       <p class="tiny muted">Per correggere nome, cognome o email chiedi in segreteria.</p></div>
     ${htmlBio()}
+    ${htmlLingua()}
     <div class="card"><h3>Password</h3><button class="btn full" data-act="mostraCambioPw">Cambia password</button>
       <form class="form" data-form="password" hidden>
       <label class="campo">Password attuale<input type="password" name="attuale" autocomplete="current-password" required></label>
