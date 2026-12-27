@@ -349,15 +349,12 @@ document.addEventListener("visibilitychange", () => {
   const v = numeroVai();
   schermi.homeSocio.carica().then(() => { if (numeroVai() === v) seCambiata(); }).catch(() => { /* resta quello che si vede */ });
 });
-// lo stesso nel Cockpit: la scheda della prossima classe segue l'orologio, e al rientro si riprendono i numeri
+// Cockpit: a mezzanotte cambia la data in alto, e al rientro si riprendono i numeri
 let cockpitIl = 0;
 const cockpitVivo = () => attiva() && S.schermo === "cockpit" && document.visibilityState === "visible" && !document.getElementById("velo") && !!document.querySelector("#app .nhCk");
-function classeCockpit() {
+function dataCockpit() {
   if (!cockpitVivo()) return;
   if (dataInAlto !== oggi()) ridisegnaChrome();
-  const c = document.querySelector('#app [data-k="staff"]'), t = document.createElement("template");
-  try { t.innerHTML = htmlClasseStaff(); } catch (e) { return; }
-  if (c && t.innerHTML !== c.outerHTML && t.content.firstElementChild && t.content.textContent !== c.textContent) c.replaceWith(t.content.firstElementChild);
 }
 document.addEventListener("visibilitychange", () => {
   if (!cockpitVivo() || Date.now() - cockpitIl < 60000) return;
@@ -366,7 +363,7 @@ document.addEventListener("visibilitychange", () => {
 });
 // il pulsante della porta compare e sparisce da solo, su qualsiasi schermata
 const portaMenu = () => { const n = document.getElementById("nav"); if (attiva() && !staff() && n && !n.hidden && n.querySelector(".nhInd") && !!n.querySelector(".nhPorta") !== vociOra().some((v) => v.id === "porta")) ridisegnaChrome(); };
-setInterval(() => { seCambiata(); classeCockpit(); portaMenu(); }, 30000);
+setInterval(() => { seCambiata(); dataCockpit(); portaMenu(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") portaMenu(); });
 
 // ── porta: il pulsante tondo in basso; arancione quando sta per iniziare la tua classe, verde solo quando la porta risponde ──
@@ -481,15 +478,6 @@ let staffVestito = false;
 const puoStaff = (k) => S.utente.ruolo === "admin" || !!(S.utente.permessi && S.utente.permessi[k]);
 const scorciatoie = () => [["cassa", "Cassa", "euro", "cassa"], ["contabilita", "Contabilità", "rendiconto", ""], ["statistiche", "Statistiche", "grafico", "statistiche"]].filter((x) => (x[3] ? puoStaff(x[3]) : S.utente.ruolo === "admin"));
 const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="ckApri" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
-function htmlClasseStaff() {
-  const pal = (S.cache.ckPal || {}).giorni || [];
-  const c = pal.flatMap((g) => (g.chiusura ? [] : g.classi)).find((x) => !x.annullata && guidata(x) && !finita(x));
-  if (!c) return "";
-  const n = Number(c.prenotati) || 0, posti = Number(c.posti) || 0;
-  return `<section class="nhPosto nhPren" data-k="staff" aria-label="Prossima classe">${svgAnello(n, posti)}
-    <div class="nhPrenT"><span class="nhQuando">${h(quando(c))}</span><span class="nhOra">${h(c.ora)}</span><span class="nhTipo"><b>${h(c.tipo)}</b><br>${c.coach ? `con ${h(String(c.coach).split(" ")[0])}` : "Coach da assegnare"}${c.attesa ? ` · ${c.attesa} in attesa` : ""}</span></div>
-    <button type="button" class="nhApri" data-act="apriAppello" data-slot="${h(c.slotId)}" data-data="${h(c.data)}">${icona("users")}<span>Chi è iscritto</span></button></section>`;
-}
 const alBoxN = () => { const b = S.cache.alBox; return b && Array.isArray(b.persone) ? b.persone.length : null; };
 async function contaAlBox() {
   try { S.cache.alBox = await api("alBox"); } catch (e) { return; }
@@ -610,8 +598,8 @@ function htmlDaFare(c) {
   if (v.rate && rate) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${rate}</b> ${rate === 1 ? "rata scaduta" : "rate scadute"}</button>`);
   if (v.rate && c.contrattiFermi) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${c.contrattiFermi}</b> ${c.contrattiFermi === 1 ? "addebito fermo" : "addebiti fermi"}</button>`);
   if (v.ricontatti && c.scaduti30) p.push(`<button type="button" class="warn" ${cassa ? 'data-act="nhRicontatta" data-to="ricontatti"' : "disabled"}><b>${c.scaduti30}</b> da ricontattare</button>`);
-  if (v.compleanni) (c.compleanni || []).forEach((u) => p.push(`<button type="button" class="festa" ${puoStaff("utenti") ? `data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"` : "disabled"}>🎂 <b>${h(u.nome)}</b>${u.anni ? ` ${h(u.anni)}` : ""}</button>`));
-  return `<div class="nhFare" data-noswipe role="group" aria-label="Da fare oggi">${p.join("")}</div>`;
+  if (v.compleanni) (c.compleanni || []).forEach((u) => p.push(`<button type="button" class="nhCompl" ${puoStaff("utenti") ? `data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"` : "disabled"}>🎂 <b>${h(u.nome)}</b>${u.anni ? ` ${h(u.anni)}` : ""}</button>`));
+  return `<div class="nhFare" role="group" aria-label="Da fare oggi">${p.join("")}</div>`;
 }
 // nei dettagli via il riquadro dei soli incassi dell'app (le entrate sono già tutte nel totale) e autonomia di cassa sulle spese vere
 function senzaIncassiApp(html) {
@@ -647,7 +635,7 @@ function senzaIncassiApp(html) {
 function htmlCockpitNuovo(vecchio) {
   const c = S.cache.crusc || {}, pz = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
   const ora = new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-  return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlClasseStaff)}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => ((c.vede || {}).incassi ? htmlAnno(S.cache.kpi) : ""))}${pz(() => htmlNumeri(c))}${pz(() => htmlFlusso(S.cache.kpi))}${pz(() => htmlSalute(S.cache.kpi))}
+  return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => ((c.vede || {}).incassi ? htmlAnno(S.cache.kpi) : ""))}${pz(() => htmlNumeri(c))}${pz(() => htmlFlusso(S.cache.kpi))}${pz(() => htmlSalute(S.cache.kpi))}
     <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
     ${S.cache.ckDett ? senzaIncassiApp(vecchio) : ""}`;
 }
@@ -660,8 +648,7 @@ function vestiStaff() {
   vesti("cockpit", (d, o) => {
     d.carica = async (...a) => {
       if (!attiva()) return o.carica(...a);
-      const [p] = await Promise.all([leggi("palinsesto", { dal: oggi(), giorni: 8 }), o.carica(...a)]);
-      if (p) S.cache.ckPal = p;
+      await o.carica(...a);
       unisciEntrate(S.cache.crusc, S.cache.kpi);
       cockpitIl = Date.now();
       contaAlBox();
@@ -1086,9 +1073,10 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhScorc{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
 .nhScorc button{min-width:0;min-height:72px;padding:8px 4px;border:0;border-radius:20px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.09);color:#f4f4f2;font:600 13px/1.1 var(--body);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;cursor:pointer}
 .nhScorc svg{width:24px;height:24px;color:#fd7205}
-.nhFare{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.nhFare::-webkit-scrollbar{display:none}
-.nhFare button{flex:none;min-height:44px;padding:0 15px;border:0;border-radius:999px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.12);color:#f4f4f2;font-size:14px!important;display:flex;align-items:center;gap:6px;white-space:nowrap}
-.nhFare button[hidden]{display:none}.nhFare b{font:700 20px/1 var(--display)}.nhFare .festa b{font:700 14px/1 var(--body)}
+/* ferma: le pillole vanno a capo invece di scorrere sotto il dito */
+.nhFare{display:flex;flex-wrap:wrap;gap:8px}
+.nhFare button{flex:1 1 auto;justify-content:center;max-width:100%;min-width:0;overflow:hidden;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:#1a1a1d;box-shadow:inset 0 1px 0 rgba(255,255,255,.12);color:#f4f4f2;font-size:14px!important;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.nhFare button[hidden]{display:none}.nhFare b{font:700 20px/1 var(--display)}.nhFare .nhCompl b{font:700 14px/1 var(--body)}
 .nhFare .warn{background:#f5c453;color:#111}.nhFare .bad{background:#ff7a70;color:#111}
 .nhFare .nhBox i{width:9px;height:9px;border-radius:50%;background:#3ccf74;animation:nhVivo 2s ease-in-out infinite}
 @keyframes nhVivo{50%{opacity:.35}}
