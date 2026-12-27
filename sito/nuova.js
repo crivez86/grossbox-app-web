@@ -79,7 +79,8 @@ function quando(c) {
 
 // ── anteprima del WOD: il testo dei coach non viene mai riscritto, solo impaginato ──
 const NOTE = /^(rx|sc\d?|scaled|target|note|score)(?=[\s\d.:=]|$)/i;
-const LUNGA = 42, CORTA = 21, RIGHE = 4;
+// fino a TUTTO righe il WOD si vede intero; più lungo: le prime RIGHE e "+ altre N righe" (mai per una riga sola)
+const LUNGA = 42, CORTA = 21, RIGHE = 6, TUTTO = 8;
 function unisci(righe) {
   const out = [];
   for (const r of righe) {
@@ -101,10 +102,12 @@ const FORMATO = /amrap|emom|e\dmom|every|for time|rft|round|rnd|\boff\b|x ?\d|ca
 function anteprima(testo) {
   const { titolo, corpo } = dividi(testo);
   const sotto = !FORMATO.test(titolo) && corpo[0] && corpo[0].length <= 26 && FORMATO.test(corpo[0]) ? corpo.shift() : "";
-  const colonne = corpo.length > RIGHE && corpo.every((r) => r.length <= CORTA) ? 2 : 1;
+  const alte = (r) => Math.ceil(r.length / LUNGA) || 1, colonne = corpo.length > 4 && corpo.every((r) => r.length <= CORTA) ? 2 : 1;
   let mostra = [], usate = 0;
-  if (colonne === 2) mostra = corpo.slice(0, RIGHE * 2);
-  else for (const r of corpo) { const k = Math.ceil(r.length / LUNGA); if (mostra.length && usate + k > RIGHE) break; mostra.push(r); usate += k; }
+  if (colonne === 2) mostra = corpo.length <= 10 ? corpo : corpo.slice(0, 8);
+  else if (corpo.reduce((n, r) => n + alte(r), 0) <= TUTTO) mostra = corpo;
+  else for (const r of corpo) { const k = alte(r); if (mostra.length && usate + k > RIGHE) break; mostra.push(r); usate += k; }
+  if (corpo.length - mostra.length === 1) mostra = corpo;
   return { titolo, sotto, colonne, mostra, altre: corpo.length - mostra.length };
 }
 const numero = (r) => { const m = /^\d+[:)]/.test(r) ? null : r.match(/^\d+([/.,x×-]\d+)*['’"”]*/i); return m ? [m[0], r.slice(m[0].length)] : ["", r]; };
@@ -287,23 +290,167 @@ function htmlMedagliere(b) {
     <span class="nhMedaT"><small>Badge ${h(String(b.anno))}</small><b class="nome">${mio ? h(mio.nome) : "Si parte"}</b><span class="n"><b>${n}</b> ${cl(n)}${b.daAnnoPrec && mio ? ` · badge del ${h(String(b.anno - 1))}` : ""}</span></span>
     <span class="nhMedaP"><span>${verso}</span>${svgPercorso(liv, fatti, q)}</span></button>`;
 }
+// ── abbonamento attivo: quanto ne resta, dal primo all'ultimo giorno (o ingresso per ingresso) ──
+const giornoMese = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("it-IT", { day: "numeric", month: "short", timeZone: "UTC", ...(iso.slice(0, 4) === oggi().slice(0, 4) ? {} : { year: "numeric" }) });
+const giorniTra = (da, a) => Math.round((ms(a, "12:00") - ms(da, "12:00")) / 864e5);
+function coloreTacca(q) {
+  const C = [[244, 244, 242], [255, 194, 61], [253, 114, 5]], k = q < .5 ? 0 : 1, f = q * 2 - k;
+  return `rgb(${C[k].map((v, i) => Math.round(v + (C[k + 1][i] - v) * f)).join(",")})`;
+}
+function htmlAbbo(casa) {
+  const av = S.avvisi || {}, a = av.abbonamento;
+  if (!a || !a.fine) return "";
+  const so = av.abbonamentoSospeso, ra = av.rata, rata = so && so.rata ? so : ra && ra.bloccato ? { rata: `${ra.n}/${ra.tot}`, dal: ra.bloccoDal } : null, pausa = so && !so.rata ? so : null, pr = av.prossimoAbbonamento;
+  const ing = a.ingressiTot > 0 ? Math.max(0, a.ingressiTot - (a.ingressiUsati || 0)) : null, g = Math.max(0, giorniTra(oggi(), a.fine));
+  const scade = av.abbonamentoInScadenza && !pr, cl = rata ? "male" : pausa ? "pausa" : scade ? (g <= 2 || ing === 0 ? "male" : "presto") : "";
+  const volte = Number(a.settimana) || (/2\s*x\s*week/i.test(a.pianoNome || "") ? 2 : 0);   // i 2xWeek di prima dell'app possono non avere il limite scritto
+  const stato = rata ? "Bloccato" : pausa ? "Sospeso" : pr ? "Rinnovato" : scade ? "In scadenza" : "Attivo";
+  // tacche: a sinistra quello già usato, a destra (accese) quello che resta
+  const tot = ing === null ? Math.max(1, a.inizio ? giorniTra(a.inizio, a.fine) + 1 : g + 1) : a.ingressiTot, resta = Math.min(tot, ing === null ? g + 1 : ing);
+  const N = Math.min(tot, 26), accese = resta <= 0 ? 0 : Math.min(N, Math.max(1, Math.round((resta / tot) * N))), usate = N - accese;
+  const tacche = Array.from({ length: N }, (_, i) => `<i${i < usate ? "" : ` class="si" style="--i:${i - usate};--c:${coloreTacca(N > 1 ? i / (N - 1) : 1)}"`}></i>`).join("");
+  const aperta = pausa && pausa.aperta, mai = aperta && ing === null;
+  const numero = mai ? '<b class="nhAbN testo">In pausa</b>' : ing === null && g === 0 ? '<b class="nhAbN testo">Oggi</b>' : `<b class="nhAbN">${ing === null ? g : ing}</b>`;
+  const cosa = mai ? "" : ing === null ? (g === 0 ? "è l'ultimo giorno" : g === 1 ? "giorno rimasto" : "giorni rimasti") : `${ing === 1 ? "ingresso rimasto" : "ingressi rimasti"} su ${a.ingressiTot}`;
+  const nota = rata ? `Rata ${rata.rata} non pagata: ${rata.dal ? `dal ${giornoMese(rata.dal)} ` : ""}non puoi prenotare` : pausa ? (aperta ? `Sospeso dal ${giornoMese(pausa.dal)}, fino a nuova comunicazione` : `Sospeso fino al ${giornoMese(pausa.al)}`)
+    : pr ? `Rinnovo già pagato: parte il ${giornoMese(pr.inizio)}` : "";
+  const sotto = ing === null ? [a.inizio ? `dal ${giornoMese(a.inizio)}` : "", mai ? "la scadenza si allunga" : `${g === 0 ? "scade oggi" : `scade il ${giornoMese(a.fine)}`}`]
+    : [`${a.ingressiUsati || 0} ${a.ingressiUsati === 1 ? "usato" : "usati"}`, aperta ? "la scadenza si allunga" : g === 0 ? "scade oggi" : `scade il ${giornoMese(a.fine)}`];
+  const dentro = `<span class="nhAbT"><b>${h(a.pianoNome)}</b><em><i></i>${stato}</em></span>
+    <span class="nhAbM">${numero}<span>${cosa}</span></span>
+    ${ing !== null && a.ingressiTot <= 20 ? htmlBiglietti(a.ingressiTot, ing) : `<span class="nhAbG" aria-hidden="true">${tacche}</span>`}
+    <span class="nhAbF"><span>${sotto[0]}</span><span>${sotto[1]}</span></span>${nota ? `<span class="nhAbR">${h(nota)}</span>` : ""}${volte > 0 && volte <= 4 && !rata && !pausa ? htmlBilanciere(volte) : ""}`;
+  return casa ? `<button type="button" class="nhC nhAbbo ${cl}" data-act="vai" data-to="abbonamento">${dentro}</button>` : `<section class="nhC nhAbbo ${cl}" aria-label="Il tuo abbonamento">${dentro}</section>`;
+}
+// ingressi: un biglietto per ingresso, quelli usati sono forati
+const htmlBiglietti = (tot, resta) => `<span class="nhBig${tot > 5 ? "" : " pochi"}" style="--n:${tot > 5 ? 5 : tot}" aria-hidden="true">${Array.from({ length: tot }, (_, i) => { const u = i < tot - resta; return `<i class="${u ? "" : "si"}" style="--i:${u ? 0 : i - (tot - resta)};--c:${coloreTacca(tot > 1 ? i / (tot - 1) : 1)}">${u ? "" : `<b>${i + 1}</b>`}</i>`; }).join("")}</span>`;
+// 2 volte a settimana: ogni allenamento è una coppia di dischi sul bilanciere. Contano le stesse prenotazioni del limite
+// (da lunedì a domenica, anche in lista d'attesa, senza i personal); ogni lunedì il bilanciere torna scarico
+const DISCHI = ["#fd7205", "#ffc23d", "#f4f4f2", "#ff5d52"];
+function settimanaMia() {
+  const l = lunedi(oggi()), d = addGiorni(l, 6);
+  const mie = (S.cache.mie || []).filter((p) => !p.personal && p.data >= l && p.data <= d && ["PRENOTATO", "PRESENTE", "ATTESA"].includes(p.stato)).sort((a, b) => (`${a.data} ${a.ora}` < `${b.data} ${b.ora}` ? -1 : 1));
+  const fatti = mie.filter((p) => p.stato !== "ATTESA" && (p.passata || finita(p)));
+  return { l, d, fatti: fatti.length, prossimi: mie.filter((p) => !fatti.includes(p) && !p.passata) };
+}
+function htmlBilanciere(n) {
+  if (!Array.isArray(S.cache.mie)) return "";
+  const s = settimanaMia(), f = Math.min(n, s.fatti), p = Math.min(n - f, s.prossimi.length), manca = n - f - p;
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const st = i < f ? "si" : i < f + p ? "pre" : "", alt = 78 - i * 8, y = 44 - alt / 2, c = DISCHI[i];
+    for (const lato of [-1, 1]) {
+      const x = lato < 0 ? 92 - i * 19 - 15 : 234 + i * 19;
+      d += `<g class="nhDi ${st}" style="--i:${i};--da:${lato * 70}px"><rect x="${x}" y="${y}" width="15" height="${alt}" rx="4"${st ? ` style="fill:${c}"` : ""}/>${st === "si" ? `<rect x="${x + 3}" y="${y + 6}" width="2.5" height="${alt - 12}" rx="1.2" fill="#111" opacity=".28"/>` : ""}</g>`;
+    }
+  }
+  const pr = s.prossimi[0], quandoE = pr ? `${maiusc(giornoLungo(pr.data))} alle ${h(pr.ora)}` : "";
+  const testo = f >= n ? "Bilanciere carico: settimana completata!" : p && !manca ? `Tutto prenotato: ${quandoE.charAt(0).toLowerCase()}${quandoE.slice(1)}` : p ? `${quandoE}. Te ne resta ${manca === 1 ? "1" : manca} da prenotare` : f ? `Te ne ${manca === 1 ? "resta 1" : `restano ${manca}`} da prenotare` : `Carica il bilanciere: ${n} ${n === 1 ? "allenamento" : "allenamenti"} fino a domenica`;
+  return `<span class="nhBil${f >= n ? " pieno" : ""}"><span class="nhBilT"><b>Questa settimana</b><span><b>${f}</b> su ${n}</span></span>
+    <svg viewBox="0 0 326 88" width="100%" aria-hidden="true"><g class="nhBar"><rect x="${70 - n * 19}" y="40" width="${186 + n * 38}" height="8" rx="4" fill="#77777c"/><rect x="112" y="41" width="102" height="6" fill="#9a9aa0"/><path d="M120 41v6M126 41v6M132 41v6M138 41v6M188 41v6M194 41v6M200 41v6M206 41v6" stroke="#55555a" stroke-width="1.5"/><rect x="93" y="33" width="6" height="22" rx="2" fill="#c9c9cc"/><rect x="227" y="33" width="6" height="22" rx="2" fill="#c9c9cc"/>${d}</g></svg>
+    <span class="nhBilF">${testo}</span></span>`;
+}
+// ── On-Ramp e personal: pacchetti con i dettagli dal server (personal.dettagli) ──
+const COCCARDA = (size) => { let o = ""; for (let i = 0; i < 20; i++) o += `<path d="M60 60 52 8Q60 0 68 8Z" transform="rotate(${i * 18} 60 60)" fill="${i % 2 ? "#ffc23d" : "#fd7205"}"/>`; return `<span class="nhCoc" style="width:${size}px" aria-hidden="true"><svg viewBox="0 0 120 164"><g class="nhNas"><path d="M38 92 22 160 40 148 52 162 62 100Z" fill="#d85c00"/><path d="M82 92 98 160 80 148 68 162 58 100Z" fill="#fd7205"/></g><g class="nhRag">${o}</g><circle cx="60" cy="60" r="41" fill="#111113"/><circle cx="60" cy="60" r="41" fill="none" stroke="#ffe3a1" stroke-width="2.5"/></svg><img src="${LOGO}" alt=""></span>`; };
+function htmlRampa(x) {
+  const n = x.tot || 3, f = Math.min(n, x.fatte || 0), nome = `${S.utente.nome || ""} ${S.utente.cognome || ""}`.trim();
+  if (f >= n) return `<section class="nhC nhDip" aria-label="Diploma On-Ramp"><span class="nhDipB" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => `<i style="--i:${i};--x:${(i * 37) % 100}%;--c:${DISCHI[i % 4]};--r:${(i * 53) % 360}deg"></i>`).join("")}</span>
+    ${COCCARDA(104)}<span class="nhDipT"><small>Diploma</small><b>On-Ramp</b><em>${h(nome)}</em><span>${n} lezioni su ${n}: corso superato!</span></span>
+    ${(S.avvisi || {}).abbonamento || (S.avvisi || {}).prossimoAbbonamento ? "" : '<span class="nhDipG">Adesso si parte con le classi.</span><button type="button" class="nhPri" data-act="apriRinnovo">Scegli il tuo abbonamento</button>'}</section>`;
+  const C = ["#f4f4f2", "#ffc23d", "#fd7205"], w = 326 / n;
+  let g = "";
+  for (let i = 0; i < n; i++) {
+    const al = 34 + i * (62 / Math.max(1, n - 1)), y = 108 - al, si = i < f, c = C[Math.min(2, Math.round((i / Math.max(1, n - 1)) * 2))], qui = i === f;
+    g += `<g class="nhGr ${si ? "si" : qui ? "qui" : ""}" style="--i:${i}"><path d="M${i * w + 9} ${y}h${w - 10}l-9 ${al}h-${w - 10}z" fill="${si ? c : "#2c2c30"}"${qui ? ' stroke="#fd7205" stroke-width="2"' : ""}/><text x="${i * w + w / 2}" y="${y + 26}" text-anchor="middle" fill="${si ? "#111" : qui ? "#f4f4f2" : "#8d8d90"}" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="26">${i + 1}</text>${si ? `<path class="nhSpu" pathLength="1" d="M${i * w + w / 2 - 9} ${y - 14}l6 6 12-13" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` : ""}</g>`;
+  }
+  const pr = x.prossima, manca = n - f;
+  return `<section class="nhC nhRamp" aria-label="On-Ramp: ${f} lezioni su ${n}"><span class="nhAbT"><b>On-Ramp</b><span class="nhRampN"><b>${f}</b> su ${n}</span></span>
+    <svg viewBox="0 0 326 118" width="100%" aria-hidden="true">${g}</svg>
+    <span class="nhAbF"><span>${pr ? `Lezione ${f + 1}: ${h(giornoLungo(pr.data))} alle ${h(pr.ora)}` : `Lezione ${f + 1}: scegli il giorno con lo staff`}</span></span>
+    <span class="nhAbR">${manca === 1 ? "Ultima lezione, poi arriva il diploma" : `Ancora ${manca} lezioni e arriva il diploma`}${x.fine ? ` · entro il ${giornoMese(x.fine)}` : ""}</span></section>`;
+}
+function htmlPersonal(x) {
+  const tot = x.tot || 0, resta = Math.max(0, tot - (x.usati || 0)), pr = x.prossima;
+  const ghiria = (si, i) => `<svg class="${si ? "si" : ""}" style="--i:${i}" viewBox="0 0 40 46"><path d="M12 17C8 6 12 3 20 3s12 3 8 14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M20 13c10 0 17 7 17 16 0 6-3 11-6 14H9c-3-3-6-8-6-14 0-9 7-16 17-16z" fill="currentColor"/></svg>`;
+  return `<section class="nhC nhAbbo nhPers${resta ? "" : " finito"}" aria-label="Personal training"><span class="nhAbT"><b>${h(x.nome || "Personal training")}</b><em><i></i>${resta ? "Attivo" : "Finito"}</em></span>
+    <span class="nhAbM"><b class="nhAbN">${resta}</b><span>${resta === 1 ? "personal rimasto" : "personal rimasti"} su ${tot}</span></span>
+    ${tot <= 10 ? `<span class="nhGhi" style="--n:${tot > 5 ? 5 : tot}" aria-hidden="true">${Array.from({ length: tot }, (_, i) => ghiria(i >= tot - resta, Math.max(0, i - (tot - resta)))).join("")}</span>` : ""}
+    <span class="nhAbF"><span>${x.usati || 0} ${x.usati === 1 ? "usato o prenotato" : "usati o prenotati"}</span><span>${x.fine ? `validi fino al ${giornoMese(x.fine)}` : ""}</span></span>
+    ${pr ? `<span class="nhAbR">Il prossimo: ${h(giornoLungo(pr.data))} alle ${h(pr.ora)}</span>` : ""}</section>`;
+}
+function htmlPacchetti() {
+  const d = ((S.avvisi || {}).personal || {}).dettagli;
+  if (!Array.isArray(d)) return "";
+  const ramp = d.filter((x) => x.onramp), pt = d.filter((x) => !x.onramp), vivi = pt.filter((x) => (x.usati || 0) < x.tot || x.prossima);
+  return ramp.slice(0, 1).map(htmlRampa).join("") + (vivi.length ? vivi : pt.slice(0, 1)).slice(0, 3).map(htmlPersonal).join("");
+}
+// ── rate: un riquadro per mese, si accende quando la rata è pagata ──
+function htmlMesi(x, male, date) {
+  if (!(x.tot > 1 && x.tot <= 12)) return htmlRateBarre(x.pagate, x.tot, { scaduta: male });
+  const nomi = Array.from({ length: x.tot }, (_, i) => { const d = date && date[i]; return d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("it-IT", { month: "short", timeZone: "UTC" }).replace(".", "") : ""; });
+  return `<span class="nhRata" role="img" aria-label="${x.pagate} rate pagate su ${x.tot}">${nomi.map((m, i) => `<i class="${i < x.pagate ? "si" : i === x.pagate ? (male ? "male" : "qui") : ""}" style="--i:${i}">${i < x.pagate ? '<svg viewBox="0 0 20 16"><path d="M3 8l5 5 9-10" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : `<b>${i + 1}</b>`}${m ? `<small>${m}</small>` : i < x.pagate ? `<small>${i + 1}</small>` : ""}</i>`).join("")}</span><span class="nhRataF"><span><b>${x.pagate}</b> ${x.pagate === 1 ? "pagata" : "pagate"}</span><span>${x.pagate >= x.tot ? "Finite!" : `<b>${x.tot - x.pagate}</b> ${x.tot - x.pagate === 1 ? "mancante" : "mancanti"}`}</span></span>`;
+}
+// date delle rate: quelle vere del contratto, oppure (addebito automatico) lo stesso giorno di ogni mese
+function dateRate(x) {
+  const a = (S.avvisi || {}).abbonamento;
+  if (a && Array.isArray(a.rate) && a.rate.length === x.tot && a.rate.every((r) => /^\d{4}-\d\d-\d\d/.test(r.scad || ""))) return a.rate.map((r) => r.scad.slice(0, 10));
+  if (!x.dal) return null;
+  const [y, m] = x.dal.split("-").map(Number);
+  return Array.from({ length: x.tot }, (_, i) => new Date(Date.UTC(y, m - 1 + i, 15)).toISOString().slice(0, 10));
+}
+// pagina Abbonamento: le schede diventano quelle della Home, pagamenti e pulsanti non cambiano
+{
+  const P = schermi.abbonamento, prima = { html: P.html, carica: P.carica };
+  P.carica = async (...a) => {
+    if (!attiva()) return prima.carica(...a);
+    const [m] = await Promise.all([leggi("miePrenotazioni"), prima.carica(...a)]);
+    if (m) S.cache.mie = m.prenotazioni || [];
+  };
+  P.html = (...a) => {
+    let x = prima.html(...a);
+    if (!attiva()) return x;
+    const av = S.avvisi || {}, prova = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
+    const n = av.abbonamento ? prova(() => htmlAbbo(false)) : "", pac = prova(htmlPacchetti);
+    if (n) x = x.replace(/^<div class="card (?:acc)?"><div class="riga tra"><h2>[\s\S]*?<\/dl><\/div>/, () => n);
+    if (pac) {
+      x = x.replace(/<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Personal training<\/h3>[\s\S]*?<\/div>\s*<span class="small muted">[\s\S]*?<\/span><\/div>/, () => (av.abbonamento ? pac : ""));
+      // chi sta facendo l'On-Ramp non ha bisogno dell'avviso rosso "Nessun abbonamento attivo"
+      if (!av.abbonamento) { if (av.personal.dettagli.some((d) => d.onramp) && !av.ultimoAbbonamento) x = x.replace(/^<div class="avviso bad">[\s\S]*?<\/div><\/div>/, ""); x = pac + x; }
+    }
+    for (const r of [av.rata, av.rateAuto]) if (r && r.tot > 1) { const male = r === av.rata ? r.scaduta : r.stato === "SOSPESO"; x = x.replace(htmlRateBarre(r.pagate, r.tot, { scaduta: male }), () => prova(() => htmlMesi(r, male, dateRate(r))) || htmlRateBarre(r.pagate, r.tot, { scaduta: male })); }
+    return x;
+  };
+}
+// si animano una volta sola, quando arrivano sotto gli occhi
+let abOcchio = null;
+function animaAbbo(main) {
+  if (abOcchio) abOcchio.disconnect();
+  abOcchio = null;
+  const l = [...main.querySelectorAll(".nhAbbo,.nhRamp,.nhDip,.nhRata")];
+  if (!l.length || LEGGERO || typeof IntersectionObserver !== "function") return;
+  l.forEach((x) => x.classList.add("aspetta"));
+  abOcchio = new IntersectionObserver((e) => e.filter((y) => y.isIntersecting).forEach(({ target: x }) => {
+    if (abOcchio) abOcchio.unobserve(x);
+    if (!x.isConnected) return;
+    x.classList.remove("aspetta"); x.classList.add("corre");
+    const n = x.querySelector(".nhAbN:not(.testo)"); if (n) contaSu(n, 700);
+  }), { threshold: .3 });
+  l.forEach((x) => abOcchio.observe(x));
+}
 function htmlFondo() {
   const b = S.cache.mioBadge, av = S.avvisi || {}, a = av.abbonamento;
   let uno = "", due = "";
   if (b && Array.isArray(b.livelli) && b.livelli.length) uno = htmlMedagliere(b);
-  if (a && a.fine) {
-    const g = Math.max(0, Math.round((ms(a.fine, "12:00") - ms(oggi(), "12:00")) / 864e5)), ing = a.ingressiTot ? a.ingressiTot - (a.ingressiUsati || 0) : null;
-    due = `<button type="button" class="nhC" data-act="vai" data-to="abbonamento"><b class="grande">${ing === null ? g : ing}</b><span><b>${ing === null ? (g === 1 ? "giorno" : "giorni") : ing === 1 ? "ingresso" : "ingressi"}</b><br><em>${h(a.pianoNome)}</em></span></button>`;
-  }
+  if (a && a.fine) due = htmlAbbo(true);
   // abbonamento a rate: quante pagate e quante mancano
   const ra = av.rata, au = !ra && av.rateAuto && av.rateAuto.tot > 1 ? av.rateAuto : null;
   let tre = "";
   if (ra || au) {
     const male = ra ? ra.scaduta : au.stato === "SOSPESO", x = ra || au, fine = x.pagate >= x.tot;
     const nota = fine ? "Hai finito di pagarle" : ra ? `${ra.scaduta ? "Scaduta" : "Prossima"} il ${dataIt(ra.scad)}` : male ? "Addebito non riuscito: scrivi allo staff" : au.prossima ? `Prossimo addebito il ${dataIt(au.prossima)}` : "Addebito automatico";
-    tre = `<button type="button" class="nhC nhRate${male ? " male" : ""}" data-act="vai" data-to="abbonamento"><span class="nhRateT"><b>Rate</b><span>${nota}</span></span>${htmlRateBarre(x.pagate, x.tot, { scaduta: male })}</button>`;
+    tre = `<button type="button" class="nhC nhRate${male ? " male" : ""}" data-act="vai" data-to="abbonamento"><span class="nhRateT"><b>Rate</b><span>${nota}</span></span>${htmlMesi(x, male, dateRate(x))}</button>`;
   }
-  return uno || due || tre ? `${uno}${due ? `<section class="nhFondoR" aria-label="Abbonamento">${due}</section>` : ""}${tre}` : "";
+  return `${uno}${due}${tre}${htmlPacchetti()}`;
 }
 
 schermi.homeSocio = {
@@ -853,6 +1000,7 @@ function dopo(main) {
     if (calma) return;
     main.animate([{ opacity: 0, transform: v ? `translateX(${v * 36}px)` : "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 40, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)" });
     const nh = main.querySelector(".nh"); finoA = performance.now() + (nh ? (nh.classList.contains("nhCk") ? 1500 : 950) : 420); if (nh && nh.classList.contains("nhCk")) { ckViste = new Set(); if (LEGGERO) return; animaCockpit(nh, true); } else if (nh) { nh.classList.add("anima"); contaRitmo(nh); }
+    if (S.schermo === "homeSocio" || S.schermo === "abbonamento") animaAbbo(main);
     if (S.schermo === "altroSocio" || S.schermo === "altro") [...main.querySelectorAll(".lista > *")].slice(0, 12).forEach((x, i) => x.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 250, delay: 70 + Math.min(i, 9) * 30, easing: "ease-out", fill: "backwards" }));
     return;
   }
@@ -1116,11 +1264,35 @@ body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;aspect-ratio:
 .nhArea i{flex:none;width:52px;height:52px;border-radius:50%;background:#fd7205;color:#111;display:flex;align-items:center;justify-content:center}.nhArea i svg{width:27px;height:27px}
 .nhArea span{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.nhArea b{font:700 28px/1 var(--display);text-transform:uppercase}.nhArea small{font-size:14px;line-height:1.3;color:#c4c4c0}.nhArea>svg{flex:none;width:22px;height:22px;color:#c4c4c0}
 .nhArea.qui{background:transparent;box-shadow:inset 0 0 0 1.5px #45454a}.nhArea.qui i{background:#3a3a3f;color:#f4f4f2}.nhArea em{flex:none;font-style:normal;font-size:14px;font-weight:600;color:#ffb06b}
-.nhFondoR{display:flex;gap:10px}
-.nhFondoR button{flex:1;min-width:0;min-height:62px;padding:8px 14px;display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.25}
-.nhFondoR svg{flex:none}.nhFondoR span{min-width:0}.nhFondoR span b{font-size:16px}
-.nhFondoR em{font-style:normal}
-.nhFondoR .grande{font:700 42px/1 var(--display)}
+.nhAbbo{--ab:#fd7205;width:100%;display:flex;flex-direction:column;gap:10px;padding:16px 18px 14px;position:relative;overflow:hidden;background:radial-gradient(120% 130% at 100% 100%,rgba(253,114,5,.2),transparent 60%),#1a1a1d}
+.nhAbbo.presto{--ab:#ffc23d;background:radial-gradient(120% 130% at 100% 100%,rgba(255,194,61,.2),transparent 60%),#1a1a1d}.nhAbbo.male{--ab:#ff5d52;background:radial-gradient(120% 130% at 100% 100%,rgba(255,93,82,.24),transparent 60%),#1a1a1d}.nhAbbo.pausa{--ab:#9fb4d0;background:radial-gradient(120% 130% at 100% 100%,rgba(159,180,208,.16),transparent 60%),#1a1a1d}
+.nhAbT{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.nhAbT>b{font:700 24px/1.05 var(--display);text-transform:uppercase;min-width:0;overflow-wrap:anywhere}
+.nhAbT em{flex:none;font-style:normal;font-weight:600;font-size:14px;line-height:24px;color:#f4f4f2;display:flex;align-items:center;gap:7px}.nhAbT em i{width:9px;height:9px;border-radius:50%;background:#3ccf74}.nhAbbo.presto em i,.nhAbbo.male em i,.nhAbbo.pausa em i{background:var(--ab)}
+.nhAbM{display:flex;align-items:flex-end;gap:16px;min-width:0}.nhAbM>span{font-weight:600;font-size:16px;line-height:1.25;color:#d0d0cc;padding-bottom:7px;min-width:0}
+.nhAbN{font:700 78px/.82 var(--display);letter-spacing:-2px;color:var(--ab);transform:skewX(-9deg);transform-origin:0 100%;padding:4px 0 3px 2px;flex:none;font-variant-numeric:tabular-nums}.nhAbN.testo{font-size:50px;line-height:.95;letter-spacing:-.5px;text-transform:uppercase}
+.nhAbG{display:flex;gap:3px;height:30px;padding:0 5px;position:relative}.nhAbG i{flex:1;min-width:0;background:#38383b;transform:skewX(-14deg);border-radius:1px}.nhAbG i.si{background:var(--c)}.nhAbbo.presto i.si,.nhAbbo.male i.si,.nhAbbo.pausa i.si{background:var(--ab)}
+.nhAbF{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:1.2;color:#b4b4b0}.nhAbF span+span{color:#f4f4f2;font-weight:600;text-align:right}
+.nhAbR{border-top:1px solid rgba(255,255,255,.1);padding-top:10px;font-size:14px;line-height:1.3;color:#d0d0cc}.nhAbbo.male .nhAbR{color:#ff8a80}
+.nhAbbo.aspetta i.si{opacity:0}.nhAbbo.corre i.si{animation:nhTacca .26s ease-out calc(.1s + var(--i)*.024s) backwards}
+.nhAbbo.corre .nhAbG::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,.55) 50%,transparent 60%);mix-blend-mode:overlay;transform:translateX(-100%);animation:nhAbL .8s ease-in-out .85s}@keyframes nhAbL{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.nhAbbo.finito{--ab:#a3a3a0}.nhAbbo.finito em i{background:#77777c}.nhAbbo.corre em i{animation:nhPunto .5s cubic-bezier(.2,1.8,.4,1) .3s backwards}
+.nhBig{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:7px}.nhBig i{height:34px;border-radius:5px;background:#38383b;display:flex;align-items:center;justify-content:center;font-style:normal;-webkit-mask:radial-gradient(circle 5px at 0 50%,transparent 96%,#000) left/51% 100% no-repeat,radial-gradient(circle 5px at 100% 50%,transparent 96%,#000) right/51% 100% no-repeat;mask:radial-gradient(circle 5px at 0 50%,transparent 96%,#000) left/51% 100% no-repeat,radial-gradient(circle 5px at 100% 50%,transparent 96%,#000) right/51% 100% no-repeat}
+.nhBig i:not(.si)::after{content:"";width:12px;height:12px;border-radius:50%;background:#19191b}.nhBig i.si{background:var(--c)}.nhBig b{font:700 19px/1 var(--display);color:#111}.nhAbbo.presto .nhBig i.si,.nhAbbo.male .nhBig i.si,.nhAbbo.pausa .nhBig i.si{background:var(--ab)}
+.nhBig.pochi i{height:44px}.aspetta .nhBig i.si{opacity:0}.nhAbbo.corre .nhBig i.si{animation:nhPop .4s cubic-bezier(.2,1.6,.4,1) calc(.12s + var(--i)*.06s) backwards}
+.nhBil{border-top:1px solid rgba(255,255,255,.1);padding-top:12px;display:flex;flex-direction:column;gap:6px}.nhBilT{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:15px;color:#d0d0cc}.nhBilT>b{font:700 22px/1 var(--display);text-transform:uppercase;color:#f4f4f2}.nhBilT>span>b{font:700 28px/1 var(--display);color:#fd7205}
+.nhBil svg{display:block;overflow:visible}.nhDi rect:first-child{fill:none;stroke:#55555a;stroke-width:1.6;stroke-dasharray:4 4}.nhDi.si rect:first-child{stroke:none}.nhDi.pre rect:first-child{fill-opacity:.38;stroke:#f4f4f2;stroke-dasharray:none}.nhBilF{font-size:15px;line-height:1.3;font-weight:600;color:#f4f4f2}.nhBil.pieno .nhBilF{color:#ffc23d}
+.aspetta .nhDi.si,.aspetta .nhDi.pre{opacity:0}.corre .nhDi.si,.corre .nhDi.pre{animation:nhCarica .5s cubic-bezier(.2,1.2,.4,1) calc(.45s + var(--i)*.22s) backwards}@keyframes nhCarica{from{opacity:0;transform:translateX(var(--da))}}
+.corre .pieno .nhBar{animation:nhSolleva 1.1s cubic-bezier(.3,.1,.3,1) 1.25s}@keyframes nhSolleva{0%{transform:none}12%{transform:translateY(3px)}40%,62%{transform:translateY(-13px)}86%{transform:translateY(2px)}100%{transform:none}}
+.nhRamp,.nhDip{width:100%;display:flex;flex-direction:column;gap:12px;padding:16px 18px 14px;position:relative;overflow:hidden;background:radial-gradient(120% 130% at 100% 0,rgba(253,114,5,.2),transparent 60%),#1a1a1d}.nhRamp svg{display:block;overflow:visible}.nhRampN{flex:none;font-size:15px;color:#d0d0cc}.nhRampN b{font:700 28px/.9 var(--display);color:#fd7205}.nhRamp .nhAbF span:first-child{color:#f4f4f2;font-weight:600;font-size:15px}
+.aspetta .nhGr.si{opacity:0}.corre .nhGr{animation:nhGrad .45s cubic-bezier(.2,1.3,.4,1) calc(.1s + var(--i)*.16s) backwards}@keyframes nhGrad{from{opacity:0;transform:translateY(34px)}}.nhSpu{stroke-dasharray:1}.corre .nhSpu{animation:nhTraccia .35s ease-out calc(.55s + var(--i)*.16s) backwards}
+.nhDip{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px 18px;align-items:center;padding:20px 18px 18px;border:2px solid #ffc23d;background:radial-gradient(90% 120% at 20% 30%,rgba(255,194,61,.26),transparent 65%),#1a1a1d}.nhDip>.nhPri,.nhDipG{grid-column:1/3}.nhDipG{font-size:15px;color:#d0d0cc;margin-top:4px}
+.nhCoc{position:relative;display:block}.nhCoc svg{display:block;width:100%;overflow:visible}.nhCoc img{position:absolute;left:21%;top:25%;width:58%;height:24%;object-fit:contain}.nhRag,.nhNas{transform-box:view-box;transform-origin:60px 60px}
+.nhDipT{display:flex;flex-direction:column;gap:4px;min-width:0}.nhDipT small{font-size:15px;font-weight:600;color:#ffc23d}.nhDipT>b{font:700 44px/.9 var(--display);text-transform:uppercase}.nhDipT em{font-style:normal;font-weight:600;font-size:18px;line-height:1.2;overflow-wrap:anywhere}.nhDipT>span{font-size:14px;line-height:1.3;color:#d0d0cc}
+.aspetta .nhCoc{opacity:0}.corre .nhCoc{animation:nhTimbro .55s cubic-bezier(.2,1.5,.4,1) .15s backwards}@keyframes nhTimbro{from{opacity:0;transform:scale(2.1) rotate(-24deg)}}.corre .nhRag{animation:nhRuota 1.2s cubic-bezier(.2,.8,.2,1) .2s backwards}@keyframes nhRuota{from{transform:rotate(-140deg)}}.corre .nhDipT>*{animation:nhEntra .4s cubic-bezier(.2,.85,.25,1) .5s backwards}.corre .nhDipT>:nth-child(2){animation-delay:.58s}.corre .nhDipT>:nth-child(3){animation-delay:.66s}.corre .nhDipT>:nth-child(4){animation-delay:.74s}
+.nhDipB{position:absolute;inset:0;pointer-events:none}.nhDipB i{position:absolute;left:var(--x);top:-14px;width:8px;height:14px;border-radius:1px;background:var(--c);opacity:0}.corre .nhDipB i{animation:nhCoriandoli 2.1s cubic-bezier(.3,.3,.6,1) calc(.4s + var(--i)*.035s)}@keyframes nhCoriandoli{0%{opacity:1;transform:rotate(var(--r))}80%{opacity:1}100%{opacity:0;transform:translateY(300px) rotate(calc(var(--r) + 420deg))}}
+.nhGhi{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px 6px;justify-items:center}.nhGhi svg{height:44px;color:#38383b}.nhGhi svg.si{color:#fd7205}.nhGhi svg.si:nth-child(3n+1){color:#ffc23d}.nhGhi svg.si:nth-child(3n+2){color:#f4f4f2}.aspetta .nhGhi svg.si{opacity:0}.corre .nhGhi svg.si{animation:nhDondolo .55s cubic-bezier(.2,1.4,.4,1) calc(.12s + var(--i)*.07s) backwards;transform-origin:50% 0}@keyframes nhDondolo{from{opacity:0;transform:translateY(-16px) rotate(24deg)}}
+.nhRata{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}.nhRata i{font-style:normal;height:50px;border-radius:11px;background:#2a2a2e;color:#8d8d90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.nhRata i b{font:700 20px/1 var(--display)}.nhRata i svg{width:20px;height:16px;margin:2px 0}.nhRata small{font-size:12px;font-weight:600;line-height:1}.nhRata .si{background:#3ccf74;color:#06210f}.nhRata .qui{color:#f4f4f2;box-shadow:inset 0 0 0 2px #fd7205}.nhRata .male{background:#ff5d52;color:#26060a}
+.nhRataF{display:flex;justify-content:space-between;font-size:14px;color:#d0d0cc}.nhRataF b{font:700 22px/1 var(--display);color:#f4f4f2}.nhRataF span:first-child b{color:#3ccf74}.nhRata.aspetta .si{opacity:0}.nhRata.corre .si{animation:nhPop .38s cubic-bezier(.2,1.6,.4,1) calc(.08s + var(--i)*.07s) backwards}
 body.nuova .nav{left:14px;right:14px;bottom:calc(var(--sab) + 12px);max-width:520px;margin:0 auto;height:68px;padding:6px;border:0;border-radius:34px;align-items:center;justify-content:stretch;background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.6) 42%,rgba(22,22,24,.66) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);${VETRO}}
 body.nuova .nav button{position:relative;flex:1 1 0;min-width:0;max-width:none;min-height:54px;padding:4px 0;border-radius:28px;color:#e2e2de;font-size:12px;gap:3px;transition:color .25s;justify-content:center}
 body.nuova .nav button[aria-current="page"]{color:#111;font-weight:700}
