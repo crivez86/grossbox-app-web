@@ -1,7 +1,7 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, dataIt } from "/core.js?v=20261224i";
+import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
@@ -730,11 +730,12 @@ function chrome(def, voci, top, nav) {
     top.innerHTML = `<div class="nhSin"></div><div class="nhTit"></div><button type="button" class="nhTondo nhVetro" data-act="tab" data-to="news"></button><button type="button" class="nhTondo nhIo" data-act="tab" data-to="profilo"></button>`;
     pezzi = {};
   }
-  metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); stringiTitolo(top); metti(top, ".nhIo", io);
   const camp = top.querySelector(".nhVetro"), mio = top.querySelector(".nhIo");
-  // staff: al posto della campanella il passaggio all'area utente; le iniziali aprono Altro
-  if (st) { metti(top, ".nhVetro", icona("cambioArea")); camp.dataset.act = "cambiaArea"; camp.dataset.area = "socio"; camp.setAttribute("aria-label", "Passa all'area utente"); mio.dataset.to = "altro"; mio.setAttribute("aria-label", "Altro"); }
-  else { delete camp.dataset.area; camp.dataset.act = "tab"; mio.dataset.to = "profilo"; metti(top, ".nhVetro", `${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}`);
+  camp.style.display = st ? "none" : "";   // la campanella serve solo ai soci
+  metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); stringiTitolo(top); metti(top, ".nhIo", io);
+  // staff: le iniziali aprono Altro; all'area utente si passa tenendo premuto Altro
+  if (st) { mio.dataset.to = "altro"; mio.setAttribute("aria-label", "Altro"); }
+  else { mio.dataset.to = "profilo"; metti(top, ".nhVetro", `${svg(I_CAMPANA, 22)}${n ? "<i></i>" : ""}`);
   top.querySelector(".nhIo").setAttribute("aria-label", `Profilo${pal ? ", c'è qualcosa da sistemare" : ""}`);
   top.querySelector(".nhVetro").setAttribute("aria-label", `News${n ? `, ${n} da leggere` : ""}`); }
   nav.hidden = false; nav.classList.remove("fitta");
@@ -769,7 +770,7 @@ document.addEventListener("pointerdown", (e) => {
   lascia(); inghiotti = 0;
   const b = voceCambio(e.target);
   if (!b || e.button > 0 || e.isPrimary === false) return;
-  b.classList.add("nhTieni");
+  b.classList.add("nhTieni"); bloccaSelezione();
   tieni = { b, x: e.clientX, y: e.clientY, t: setTimeout(() => {
     lascia(); inghiotti = Infinity; vibra("MEDIUM");
     scegliArea();

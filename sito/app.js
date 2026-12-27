@@ -1,5 +1,5 @@
 // GrossBox App – avvio, menu in basso per ruolo, ritorno da Nexi, firme e password temporanee.
-import { vaiANexi, S, api, h, schermi, azioni, moduliInvio, vai, render, toast, salvaToken, salvaArea, popup, chiudiPopup, impostaNav, isStaff, padFirma, euro, htmlDocumento, campiDocumento, collegaCampiDoc, ultimaRisposta, quandoRisposta, ridisegnaChrome, vibra, tokenWidget, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, oggi, addGiorni, bioPresente, bioInfo, bioNome, bioVerifica, LOGO, recuperaMemoriaSicura, salvaMemoriaSicura, NEXI_IN_CORSO, popupNexiInCorso } from "/core.js?v=20261224i";
+import { bloccaSelezione, vaiANexi, S, api, h, schermi, azioni, moduliInvio, vai, render, toast, salvaToken, salvaArea, popup, chiudiPopup, impostaNav, isStaff, padFirma, euro, htmlDocumento, campiDocumento, collegaCampiDoc, ultimaRisposta, quandoRisposta, ridisegnaChrome, vibra, tokenWidget, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, oggi, addGiorni, bioPresente, bioInfo, bioNome, bioVerifica, LOGO, recuperaMemoriaSicura, salvaMemoriaSicura, NEXI_IN_CORSO, popupNexiInCorso } from "/core.js?v=20261224i";
 import "/pubblico.js?v=20261224i";
 import { controllaAggiornamento, aperturaRiuscita, appLocale } from "/aggiorna.js?v=20261224i";
 import { mostraPopupScaduto, controllaNuovoBadge } from "/socio.js?v=20261224i";
@@ -581,7 +581,7 @@ document.addEventListener("pointerdown", (e) => {
   fermaCambio();
   cambioFatto = false;
   if (!b || !isStaff(S.utente)) return;
-  b.classList.add("premuto");
+  b.classList.add("premuto"); bloccaSelezione();
   timerCambio = setTimeout(() => { cambioFatto = true; b.classList.remove("premuto"); vibra("MEDIUM"); menuCambioArea(); }, 550);
 });
 ["pointerup", "pointercancel", "pointerleave"].forEach((t) => document.addEventListener(t, fermaCambio));

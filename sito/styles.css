@@ -386,7 +386,8 @@ html,body,*{touch-action:manipulation}
 .pop.qrLuce .piede .btn{background:#111;color:#fff;border-color:#111}
 .qrBox{padding:14px}
 .lista > div.el{cursor:default}
-.nav button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.nav,.nav *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+body.noSel,body.noSel *{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important}
 /* Apri la porta dall'app */
 .apriPorta{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;font-size:18px;margin:4px 0}
 .apriPorta svg{width:24px;height:24px;flex:none}

@@ -669,6 +669,18 @@ function sistemaDopoTastiera() {
 document.addEventListener("focusout", sistemaDopoTastiera);
 
 // ── Apri la porta dall'app: funziona solo davanti al box (controlla la posizione del telefono) ──
+// pressione lunga: finché il dito è giù il telefono non deve selezionare il testo né aprire il menu "Copia",
+// nemmeno quello della finestra che compare sotto il dito
+let selTimer = null;
+const selFerma = () => document.body.classList.contains("noSel");
+const selRiparti = (ms) => { clearTimeout(selTimer); selTimer = setTimeout(() => document.body.classList.remove("noSel"), ms); };
+export function bloccaSelezione() {
+  document.body.classList.add("noSel");
+  try { getSelection().removeAllRanges(); } catch (e) {}
+  selRiparti(6000);
+}
+["pointerup", "touchend", "touchcancel"].forEach((t) => document.addEventListener(t, () => { if (selFerma()) selRiparti(700); }, { passive: true }));
+["selectstart", "contextmenu"].forEach((t) => document.addEventListener(t, (e) => { if (selFerma()) e.preventDefault(); }, true));
 // chi compone il numero dei soci abbonati (Cockpit e Statistiche): chiave del server, nome, nome dentro una frase
 export const TIPI_ABB = [["base", "Con abbonamento", "con abbonamento"], ["staff", "Staff", "dello staff"], ["wellhub", "Wellhub", "Wellhub"], ["dropin", "Drop-in", "drop-in"], ["onramp", "On-Ramp", "On-Ramp"], ["personal", "Solo personal", "solo personal"]];
 // ── rate di un abbonamento: una tacca per rata; verdi quelle pagate, arancione la prossima (rossa se scaduta), grigie le altre ──
