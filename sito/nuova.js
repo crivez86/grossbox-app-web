@@ -487,7 +487,7 @@ const vedeConti = () => !!((S.cache.crusc || {}).vede || {}).incassi;
 const giorniClassi = () => ((S.cache.ckPal || {}).giorni || []).map((g) => ({ data: g.data, chiusura: g.chiusura, classi: g.chiusura ? [] : g.classi.filter((c) => !c.annullata && guidata(c)) }));
 function svgPosti(n, posti) {
   const N = Math.max(1, Math.min(24, posti)), pieni = n >= posti ? N : Math.min(N - 1, Math.max(n ? 1 : 0, Math.round((n / Math.max(1, posti)) * N))), p = 240 / N, l = Math.max(4, p - 3.4);
-  return `<svg aria-hidden="true" viewBox="0 0 246 22" preserveAspectRatio="none">${Array.from({ length: N }, (_, k) => { const x = k * p, q = (k + 1) / N; return `<path d="M${x.toFixed(1)} 22L${(x + 5).toFixed(1)} 0h${l.toFixed(1)}l-5 22z" fill="${k >= pieni ? "#38383d" : q <= 1 / 3 ? "#f4f4f2" : q <= 2 / 3 ? "#ffc23d" : "#fd7205"}"/>`; }).join("")}</svg>`;
+  return `<svg aria-hidden="true" viewBox="0 0 246 22" preserveAspectRatio="none">${Array.from({ length: N }, (_, k) => { const x = k * p, q = (k + 1) / N, d = `M${x.toFixed(1)} 22L${(x + 5).toFixed(1)} 0h${l.toFixed(1)}l-5 22z`; return `<path d="${d}" fill="#38383d"/>${k < pieni ? `<path class="nhTacca" style="--i:${k}" d="${d}" fill="${q <= 1 / 3 ? "#f4f4f2" : q <= 2 / 3 ? "#ffc23d" : "#fd7205"}"/>` : ""}`; }).join("")}</svg>`;
 }
 function htmlRiempimento() {
   const l = giorniClassi(), o = oggi(), dom = addGiorni(o, 1), prossimo = l.find((g) => g.data > o && g.classi.length), og = l.find((g) => g.data === o);
@@ -501,7 +501,7 @@ function htmlRiempimento() {
     <div class="nhRiempL">${g.classi.map((c) => { const n = Number(c.prenotati) || 0, p = Number(c.posti) || 0, att = Number(c.attesa) || 0, via = finita(c); return `<button type="button"${via ? ' class="via"' : ""} data-act="apriAppello" data-slot="${h(c.slotId)}" data-data="${h(c.data)}" aria-label="${h(c.ora)} ${h(c.tipo)}, ${n} iscritti su ${p}${att ? `, ${att} in attesa` : ""}: vedi chi c'è">
       <b class="ora">${h(c.ora)}</b><span class="nm"><b>${h(c.tipo)}</b>${c.coach ? ` · ${h(String(c.coach).split(" ")[0])}` : " · coach da assegnare"}</span><span class="n${n >= p && p ? " piena" : ""}"><b>${n}</b>/${p}</span>${svgPosti(n, p)}${n >= p && p ? `<small>Completa${att ? ` · ${att} in attesa` : ""}</small>` : ""}</button>`; }).join("")}</div></section>`;
 }
-azioni.ckGiorno = (el) => { S.cache.ckGiorno = el.dataset.k; vibra(); ridisegna(); };
+azioni.ckGiorno = (el) => { S.cache.ckGiorno = el.dataset.k; vibra(); ridisegna(); rianima(document.querySelector("#app .nhRiemp")); };
 const alBoxN = () => { const b = S.cache.alBox; return b && Array.isArray(b.persone) ? b.persone.length : null; };
 async function contaAlBox() {
   try { S.cache.alBox = await api("alBox"); } catch (e) { return; }
@@ -564,14 +564,14 @@ function htmlAnno(k) {
   if (l.length < 3) return "";
   const i = Math.max(0, l.findIndex((x) => x.mese === S.cache.ckMese)), sel = S.cache.ckMese && l[i].mese === S.cache.ckMese ? i : l.length - 1, m = l[sel], d = m.E - m.U;
   const max = Math.max(...l.map((x) => Math.max(x.E, x.U))), W = 322, H = 104, g = W / l.length, larg = g - 7, Y = (v) => H - (v / max) * (H - 8);
-  const barre = l.map((x, j) => { const y = Y(x.E), sk = Math.min(7, (H - y) * .1), x0 = j * g; return `<path class="nhAB" style="--i:${j}" d="M${x0.toFixed(1)} ${H}L${(x0 + sk).toFixed(1)} ${y.toFixed(1)}h${(larg - 1).toFixed(1)}L${(x0 + larg - 1).toFixed(1)} ${H}z" fill="${j === sel ? "#fd7205" : x.inCorso ? "#6b4526" : "#4a3323"}"/>`; }).join("");
+  const barre = l.map((x, j) => { const y = Y(x.E), sk = Math.min(7, (H - y) * .1), x0 = j * g; return `<path class="nhAB${j === sel ? " qui" : ""}" style="--i:${j}" d="M${x0.toFixed(1)} ${H}L${(x0 + sk).toFixed(1)} ${y.toFixed(1)}h${(larg - 1).toFixed(1)}L${(x0 + larg - 1).toFixed(1)} ${H}z" fill="${j === sel ? "#fd7205" : x.inCorso ? "#6b4526" : "#4a3323"}"/>`; }).join("");
   const pt = l.map((x, j) => `${(j * g + larg / 2 + 2).toFixed(1)} ${Y(x.U).toFixed(1)}`);
   return `<section class="nhC nhAnno" aria-label="Entrate e uscite degli ultimi 12 mesi"><div class="nhAnnoT"><h2>${maiusc(meseNome(m.mese, true))}${m.inCorso ? " <small>in corso</small>" : ""}</h2><span class="${d < 0 ? "giu" : "su"}">${d < 0 ? "" : "+"}${eurI(d)}</span></div>
     <div class="nhAnnoN"><span><i style="background:#fd7205"></i>Entrate <b>${eurI(m.E)}</b></span><span><i class="lin"></i>Uscite <b>${eurI(m.U)}</b></span></div>
-    <div class="nhAnnoG"><svg aria-hidden="true" width="100%" viewBox="0 0 ${W} ${H + 2}">${barre}<path d="M${pt.join("L")}" fill="none" stroke="#f4f4f2" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${pt[sel].split(" ")[0]}" cy="${pt[sel].split(" ")[1]}" r="4.5" fill="#f4f4f2" stroke="#1a1a1d" stroke-width="2"/></svg>
+    <div class="nhAnnoG"><svg aria-hidden="true" width="100%" viewBox="0 0 ${W} ${H + 2}">${barre}<path class="nhLinea" pathLength="1" d="M${pt.join("L")}" fill="none" stroke="#f4f4f2" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle class="nhPunto" cx="${pt[sel].split(" ")[0]}" cy="${pt[sel].split(" ")[1]}" r="4.5" fill="#f4f4f2" stroke="#1a1a1d" stroke-width="2"/></svg>
       <div class="nhMesi" role="group" aria-label="Scegli il mese">${l.map((x, j) => `<button type="button" data-act="nhMese" data-m="${x.mese}" aria-pressed="${j === sel}" aria-label="${h(meseNome(x.mese, true))}: entrate ${eurI(x.E)}, uscite ${eurI(x.U)}"><span>${h(meseNome(x.mese).charAt(0).toUpperCase())}</span></button>`).join("")}</div></div></section>`;
 }
-azioni.nhMese = (el) => { S.cache.ckMese = el.dataset.m; vibra(); const v = document.querySelector("#app .nhAnno"); if (!v) return; const t = document.createElement("template"); t.innerHTML = htmlAnno(S.cache.kpi); const n = t.content.firstElementChild; v.replaceWith(n); const b = n.querySelector('[aria-pressed="true"]'); if (b) b.focus({ preventScroll: true }); };
+azioni.nhMese = (el) => { S.cache.ckMese = el.dataset.m; vibra(); const v = document.querySelector("#app .nhAnno"); if (!v) return; const t = document.createElement("template"); t.innerHTML = htmlAnno(S.cache.kpi); const n = t.content.firstElementChild; v.replaceWith(n); if (!fermo() && !LEGGERO) { n.classList.add("cambia"); n.querySelectorAll(".nhAnnoT>span,.nhAnnoN b").forEach((x) => contaSu(x, 380)); } const b = n.querySelector('[aria-pressed="true"]'); if (b) b.focus({ preventScroll: true }); };
 // chi è arrivato e chi non ha ancora rinnovato, sullo stesso asse
 function htmlFlusso(k) {
   const o = ((k && k.serie) || []).find((x) => x.inCorso); if (!o || !o.attivi) return "";
@@ -586,7 +586,7 @@ function svgAndamento(sett, col) {
   if (s.length < 2) return "";
   const min = Math.min(...s.map((x) => x.n)) * .8, X = (i) => 4 + (i / (s.length - 1)) * 132, Y = (n) => 40 - ((n - min) / Math.max(1, picco - min)) * 32;
   const pt = s.map((x, i) => [X(i).toFixed(1), Y(x.n).toFixed(1)]), id = `nhg${col.slice(1)}`, inC = s[s.length - 1].inCorso, piene = inC ? pt.slice(0, -1) : pt, u = pt[pt.length - 1], pu = piene[piene.length - 1];
-  return `<svg class="nhAnd" aria-hidden="true" width="100%" viewBox="0 0 140 46"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".4"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="M${piene.map((x) => x.join(" ")).join("L")}L${pu[0]} 46L4 46z" fill="url(#${id})"/><path d="M${piene.map((x) => x.join(" ")).join("L")}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${inC ? `<path d="M${pu.join(" ")}L${u.join(" ")}" stroke="${col}" stroke-width="2" stroke-dasharray="3 4" opacity=".7"/>` : ""}<circle cx="${u[0]}" cy="${u[1]}" r="3.6" fill="${inC ? "#1a1a1d" : col}" stroke="${col}" stroke-width="2"/></svg>`;
+  return `<svg class="nhAnd" aria-hidden="true" width="100%" viewBox="0 0 140 46"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".4"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="M${piene.map((x) => x.join(" ")).join("L")}L${pu[0]} 46L4 46z" class="nhArea2" fill="url(#${id})"/><path class="nhLinea" pathLength="1" d="M${piene.map((x) => x.join(" ")).join("L")}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${inC ? `<path d="M${pu.join(" ")}L${u.join(" ")}" stroke="${col}" stroke-width="2" stroke-dasharray="3 4" opacity=".7" class="nhArea2"/>` : ""}<circle class="nhPunto" cx="${u[0]}" cy="${u[1]}" r="3.6" fill="${inC ? "#1a1a1d" : col}" stroke="${col}" stroke-width="2"/></svg>`;
 }
 function htmlNumeri(c) {
   if (!(c.vede || {}).soci) return "";
@@ -666,7 +666,7 @@ function htmlCockpitNuovo(vecchio) {
     <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
     ${S.cache.ckDett ? senzaIncassiApp(vecchio) : ""}`;
 }
-azioni.nhDettagli = () => { S.cache.ckDett = !S.cache.ckDett; vibra(); ridisegna(); };
+azioni.nhDettagli = () => { S.cache.ckDett = !S.cache.ckDett; vibra(); ridisegna(); const d = document.querySelector("#app .nhDett"); if (d && !fermo() && !LEGGERO) d.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" }); };
 function vestiStaff() {
   if (staffVestito || !staff() || !schermi.cockpit || !schermi.oggi || !schermi.altro) return;
   staffVestito = true;
@@ -849,10 +849,12 @@ function dopo(main) {
     const v = entra === 2 ? 0 : entra; entra = 0;
     if (calma) return;
     main.animate([{ opacity: 0, transform: v ? `translateX(${v * 36}px)` : "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 40, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)" });
-    const nh = main.querySelector(".nh"); finoA = performance.now() + (nh ? 950 : 420); if (nh) { nh.classList.add("anima"); contaRitmo(nh); }
+    const nh = main.querySelector(".nh"); finoA = performance.now() + (nh ? (nh.classList.contains("nhCk") ? 1500 : 950) : 420); if (nh && nh.classList.contains("nhCk")) { ckViste = new Set(); if (LEGGERO) return; animaCockpit(nh, true); } else if (nh) { nh.classList.add("anima"); contaRitmo(nh); }
     if (S.schermo === "altroSocio" || S.schermo === "altro") [...main.querySelectorAll(".lista > *")].slice(0, 12).forEach((x, i) => x.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 250, delay: 70 + Math.min(i, 9) * 30, easing: "ease-out", fill: "backwards" }));
     return;
   }
+  // numeri aggiornati mentre si guarda il Cockpit: le schede già viste restano ferme, quelle più in basso si animeranno arrivandoci
+  const ck = S.schermo === "cockpit" && !calma && !LEGGERO && main.querySelector(".nhCk"); if (ck) animaCockpit(ck, false);
   // il pulsante "Prenota" diventa la scheda della classe (si ridisegna solo dopo la conferma del server)
   const k = main.querySelector(".nhPosto");
   if (!k || !daPosto || daPosto.k === k.dataset.k) return;
@@ -864,6 +866,46 @@ function dopo(main) {
     k.style.transformOrigin = "0 0"; k.classList.add("anima"); finoA = performance.now() + 800;
   } else k.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 250, easing: "ease-out" });
 }
+// ── animazioni del Cockpit: solo trasformazioni e opacità, una volta per visita, scheda per scheda ──
+let ckViste = new Set(), ckOcchio = null;
+const chiaveScheda = (x) => (x.className.match(/\bnh(?!C\b)\w+/) || ["x"])[0];
+const NUMERI_CK = ".nhEntr .nhGrosso,.nhNumero .nhGrosso,.nhRiempS .nhGrosso,.nhAnnoT>span,.nhAnnoN b,.nhFl>b,.nhQuad>b";
+function contaSu(el, dura = 750) {
+  const fine = el.textContent, m = /^([−+-]?)([\d.]+)(,\d+)?(.*)$/.exec(fine);
+  if (!m) return;
+  const dec = m[3] ? m[3].length - 1 : 0, v = Number(m[2].replace(/\./g, "") + (m[3] || "").replace(",", ".")), via = performance.now();
+  if (!(v > 1)) return;
+  let scritto = "";
+  const passo = (ora) => {
+    if (!el.isConnected) return;
+    const q = Math.min(1, Math.max(0, (ora - via) / dura)), x = q >= 1 ? fine : `${m[1]}${(v * (1 - (1 - q) ** 3)).toLocaleString("it-IT", { minimumFractionDigits: dec, maximumFractionDigits: dec })}${m[4]}`;
+    if (x !== scritto) el.textContent = scritto = x;
+    if (q < 1) requestAnimationFrame(passo);
+  };
+  requestAnimationFrame(passo);
+}
+function svela(x) {
+  if (!x.isConnected || !x.classList.contains("attende")) return;   // intanto si è cambiata schermata
+  ckViste.add(chiaveScheda(x)); x.classList.remove("attende"); x.classList.add("anima");
+  x.parentElement.querySelectorAll(NUMERI_CK).forEach((n) => { if (x.contains(n)) contaSu(n); });
+}
+function animaCockpit(nh, primo) {
+  if (ckOcchio) ckOcchio.disconnect();
+  ckOcchio = null;
+  if (typeof IntersectionObserver !== "function") return;
+  const giu = window.innerHeight, schede = [...nh.children].filter((x) => !ckViste.has(chiaveScheda(x)) && (primo || x.getBoundingClientRect().top > giu));
+  if (!schede.length) return;
+  schede.forEach((x) => x.classList.add("attende"));
+  let coda = 0;
+  ckOcchio = new IntersectionObserver((l) => l.filter((e) => e.isIntersecting).forEach((e) => {
+    ckOcchio && ckOcchio.unobserve(e.target);
+    const ora = performance.now(), t = Math.max(0, coda - ora); coda = ora + t + 70;
+    t ? setTimeout(() => svela(e.target), t) : svela(e.target);
+  }), { threshold: .12, rootMargin: "0px 0px -7% 0px" });
+  schede.forEach((x) => ckOcchio.observe(x));
+}
+// la scheda appena cambiata con un tocco (altro mese, altro giorno) si rianima da sola
+const rianima = (x, numeri = 380) => { if (!x || !x.parentElement || fermo() || LEGGERO) return; x.classList.add("anima", "tocco"); x.parentElement.querySelectorAll(NUMERI_CK).forEach((n) => { if (x.contains(n)) contaSu(n, numeri); }); };
 function contaRitmo(nh) {
   const t = nh.querySelector(".nhNum"), fine = t ? Number(t.dataset.v) : 0;
   if (!t || !fine) return;
@@ -1121,7 +1163,20 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhMesi{position:absolute;inset:0;display:flex}.nhMesi button{flex:1;min-width:0;padding:0;border:0;background:none;color:#a8a8a4;display:flex;align-items:flex-end;justify-content:center;cursor:pointer;font:600 12.5px/1 var(--body)}.nhMesi span{padding:5px 5px 4px;transform:translate(-3px,24px);border-radius:8px}.nhMesi [aria-pressed="true"]{color:#ffb06b}.nhAnnoG{margin-bottom:22px}
 .anima .nhAB{transform-origin:50% 104px;animation:nhCresce .5s cubic-bezier(.2,.8,.2,1) calc(.2s + var(--i)*.03s) backwards}@keyframes nhCresce{from{transform:scaleY(0)}}
 .nhFl{display:grid;grid-template-columns:minmax(52px,max-content) minmax(0,1fr);column-gap:12px;row-gap:3px;align-items:center;margin-top:14px;font-size:14px;color:#c4c4c0}.nhFl>b{font:700 34px/1 var(--display);grid-row:1/3}.nhFl .tr{height:12px;display:block}.nhFl .tr i{display:block;height:100%;transform:skewX(-14deg);transform-origin:0 100%;border-radius:2px}
-.anima .nhFl .tr i{animation:nhLarga .6s cubic-bezier(.2,.8,.2,1) .3s backwards}@keyframes nhLarga{from{width:0}}
+.anima .nhFl .tr i,.anima.nhFl .tr i{animation:nhLarga .6s cubic-bezier(.2,.8,.2,1) .2s backwards}@keyframes nhLarga{from{transform:skewX(-14deg) scaleX(0)}}
+/* animazioni del Cockpit */
+.nhCk>.attende{opacity:0;transform:translateY(24px)}.nhCk>.anima:not(.tocco){animation:nhEntra .46s cubic-bezier(.2,.85,.25,1) backwards}@keyframes nhEntra{from{opacity:0;transform:translateY(24px)}}
+.nhGrosso,.nhQuad>b,.nhAnnoN b,.nhAnnoT>span{font-variant-numeric:tabular-nums}
+.nhFare.anima button,.nhScorc.anima button{animation:nhPop .42s cubic-bezier(.2,1.5,.4,1) backwards}@keyframes nhPop{from{opacity:0;transform:scale(.82)}}
+.nhFare.anima button:nth-child(2),.nhScorc.anima button:nth-child(2){animation-delay:.06s}.nhFare.anima button:nth-child(3),.nhScorc.anima button:nth-child(3){animation-delay:.12s}.nhFare.anima button:nth-child(n+4){animation-delay:.18s}
+.nhScorc.anima svg{animation:nhDondola .6s ease-in-out .3s backwards}@keyframes nhDondola{30%{transform:rotate(-12deg) scale(1.12)}65%{transform:rotate(8deg) scale(1.06)}}
+.anima .nhLinea{stroke-dasharray:1;animation:nhTraccia .85s cubic-bezier(.4,.1,.2,1) .3s backwards}@keyframes nhTraccia{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.anima .nhArea2{animation:nhSfuma .5s ease-out .75s backwards}@keyframes nhSfuma{from{opacity:0}}
+.nhPunto{transform-box:fill-box;transform-origin:center}.anima .nhPunto{animation:nhPunto .5s cubic-bezier(.2,1.8,.4,1) 1.05s backwards}@keyframes nhPunto{from{transform:scale(0)}}
+.anima .nhPill{animation:nhPop .45s cubic-bezier(.2,1.6,.4,1) .75s backwards}
+.anima .nhTacca{animation:nhTacca .24s ease-out calc(.14s + var(--i)*.028s) backwards}@keyframes nhTacca{from{opacity:0;transform:translateY(7px)}}.anima .nhRiempL small{animation:nhPop .4s cubic-bezier(.2,1.6,.4,1) .7s backwards}
+.cambia .nhAB.qui{transform-origin:50% 104px;animation:nhCresce .34s cubic-bezier(.2,.9,.25,1)}.cambia .nhPunto{animation:nhPunto .34s cubic-bezier(.2,1.8,.4,1)}.cambia h2{animation:nhSfuma .25s ease-out}
+.nhTuttiDett>svg{transition:transform .28s cubic-bezier(.2,.9,.25,1)}
 .nhDett{display:flex;flex-direction:column;gap:10px}.nhDett>.kpi{margin:0}.nhDett .card h3{font-size:22px;color:#f4f4f2;letter-spacing:0}.nhDett>.infoBlocco h2{font-size:22px}
 .nhEntrB small{display:block;font-size:12px;color:#b4b4b0}.nhEntrB b{font:700 22px/1.15 var(--display);white-space:nowrap}
 .nh .su,.nh em.su{color:#3ccf74}.nh .giu,.nh em.giu{color:#ff8a80}.nhCk em{font-style:normal;font-weight:700}
