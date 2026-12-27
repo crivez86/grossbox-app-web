@@ -1,7 +1,7 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api } from "/core.js?v=20261224i";
+import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, dataIt } from "/core.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
@@ -35,6 +35,16 @@ const vociOra = () => (staff() ? vociStaff() : portaOra() || statoPorta ? VOCI_S
 // le schermate che non hanno una voce loro (Cassa…) accendono Altro
 const tabOra = (def) => (def.tab && staff() && !vociStaff().some((v) => v.id === def.tab) ? "altro" : def.tab);
 const svg = (d, l = 24) => `<svg aria-hidden="true" width="${l}" height="${l}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const BARRA = {
+  casa: '<path class="f" d="M4 11l8-7 8 7v8.4a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19.4z"/><path d="M4 11l8-7 8 7v8.4a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19.4z"/><path class="v" d="M9.6 21v-5.2a2.4 2.4 0 0 1 4.8 0V21"/>',
+  cockpit: '<path class="f" d="M3 17.5a9 9 0 1 1 18 0z"/><path d="M3 17.5a9 9 0 1 1 18 0z"/><path class="v" d="M12 17.5l4-6"/><path class="v" d="M6.6 13.4h.01M9.4 11h.01"/>',
+  cal: '<rect class="f" x="3.5" y="5" width="17" height="16" rx="3.2"/><rect x="3.5" y="5" width="17" height="16" rx="3.2"/><path d="M8 2.8v4M16 2.8v4"/><path class="v" d="M3.8 10.4h16.4M8 14.6h.01M12 14.6h.01M16 14.6h.01"/>',
+  wod: '<path class="f" d="M5 6.5h3.2v11H5zM15.8 6.5H19v11h-3.2z"/><path d="M5 6.5h3.2v11H5zM15.8 6.5H19v11h-3.2zM8.2 12h7.6M2.4 9.6v4.8M21.6 9.6v4.8"/>',
+  pt: '<path class="f" d="M7.6 10.6h8.8c1.9 1.7 2.8 3.6 2.8 5.5 0 1.8-.8 3.3-2 4.4H6.8c-1.200-1.100-2-2.600-2-4.400 0-1.900.900-3.800 2.800-5.500z"/><path d="M7.600 10.600h8.800c1.900 1.700 2.800 3.600 2.800 5.500 0 1.800-.800 3.300-2 4.400H6.800c-1.200-1.100-2-2.600-2-4.400 0-1.900.900-3.800 2.800-5.500z"/><path d="M7.600 10.600L6.600 6.400A3 3 0 0 1 9.500 2.800h5a3 3 0 0 1 2.900 3.600l-1 4.200"/>',
+  users: '<path class="f" d="M9 11.200a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20.500a7 7 0 0 1 14 0z"/><path d="M9 11.200a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20.500a7 7 0 0 1 14 0z"/><path d="M16 3.700a4 4 0 0 1 0 7M18.600 14.300a7 7 0 0 1 3.400 6.200"/>',
+  more: '<path class="f" d="M5.500 4h4A1.500 1.500 0 0 1 11 5.500v4A1.500 1.500 0 0 1 9.500 11h-4A1.500 1.500 0 0 1 4 9.500v-4A1.500 1.500 0 0 1 5.500 4zM14.500 13h4a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500h-4a1.500 1.500 0 0 1-1.500-1.500v-4a1.500 1.500 0 0 1 1.500-1.500z"/><rect x="4" y="4" width="7" height="7" rx="1.800"/><rect x="13" y="4" width="7" height="7" rx="1.800"/><rect x="4" y="13" width="7" height="7" rx="1.800"/><rect x="13" y="13" width="7" height="7" rx="1.800"/>',
+  cambioArea: '<circle class="f" cx="12" cy="9.800" r="2.600"/><path class="f" d="M7.600 16.200a4.600 4.600 0 0 1 8.800 0z"/><path d="M20.500 10.500A8.700 8.700 0 0 0 5 6.300M4 2.800v4h4M3.500 13.500A8.700 8.700 0 0 0 19 17.700M20 21.200v-4h-4"/><circle cx="12" cy="9.800" r="2.600"/><path d="M7.600 16.200a4.600 4.600 0 0 1 8.800 0"/>',
+};
 const I_CASA = '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>';
 const I_CAMPANA = '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>';
 const I_PORTA = '<path d="M4 21h16M6 21V4a1 1 0 0 1 1-1h8l3 2v16M14 12h.01M18 5v16"/>';
@@ -249,19 +259,48 @@ function htmlSistema() {
   else if (av.certificatoInScadenza && !av.certificatoInVerifica) v.push(["giallo", "Certificato", "Il certificato medico sta per scadere", "tab"]);
   return v.length ? `<section class="nhSis" aria-label="Da sistemare">${v.map(([c, t, s, act]) => `<button type="button" class="${c}" data-act="${act}" data-to="profilo"><b>${t}</b><span>${s}</span></button>`).join("")}</section>` : "";
 }
+// badge dell'anno: la medaglia, quante classi, e il percorso dei livelli (una tacca inclinata ogni gradino, come nei contagiri)
+const LUCE = { bronze: "#e08a4a", silver: "#cfd8e0", gold: "#ffcc33", beast: "#ff7a00", legend: "#ff6a00" };
+function svgPercorso(liv, fatti, q) {
+  const N = liv.length, P = 6, W = 320, g = W / N, p = (g - 8) / P;
+  let x = "";
+  liv.forEach((l, i) => {
+    for (let k = 0; k < P; k++) {
+      const quota = i < fatti ? 1 : i === fatti ? q : 0, si = (k + (i === fatti ? .999 : .5)) / P <= quota || (i === fatti && k === 0 && q > 0), a = 13 + ((i * P + k) / (N * P - 1)) * 13, x0 = i * g + k * p;
+      x += `<path d="M${x0.toFixed(1)} 28L${(x0 + a * .28).toFixed(1)} ${(28 - a).toFixed(1)}h${(p - 2.6).toFixed(1)}L${(x0 + p - 2.6).toFixed(1)} 28z" fill="${si ? LUCE[l.k] || "#fd7205" : "#37373b"}"/>`;
+    }
+    x += `<text x="${(i * g + (g - 8) / 2).toFixed(1)}" y="45" text-anchor="middle" font-family="Barlow, sans-serif" font-weight="600" font-size="12.5" fill="${i < fatti ? "#f4f4f2" : i === fatti ? LUCE[l.k] || "#fd7205" : "#a8a8a4"}">${h(String(l.soglia))}</text>`;
+  });
+  return `<svg class="nhPerc" aria-hidden="true" width="100%" viewBox="0 0 ${W} 48">${x}</svg>`;
+}
+function htmlMedagliere(b) {
+  const liv = b.livelli, fatti = Math.max(0, Math.min(liv.length, b.livelloAnno || 0)), pr = b.prossimo || null, n = Number(b.n) || 0;
+  const prec = fatti ? liv[fatti - 1].soglia : 0, q = pr ? Math.max(0, Math.min(1, (n - prec) / Math.max(1, pr.soglia - prec))) : 1;
+  const mio = b.badge && LUCE[b.badge.k] ? b.badge : null, k = mio ? mio.k : liv[0].k, manca = pr ? Number(pr.mancano) || Math.max(0, pr.soglia - n) : 0, quasi = pr && manca <= 3;
+  const cl = (x) => (x === 1 ? "classe" : "classi");
+  const verso = !pr ? "Livello massimo raggiunto: sei <b>Legend</b>" : quasi ? `Ci sei quasi: ancora <b>${manca} ${cl(manca)}</b> e sei <b>${h(pr.nome)}</b>` : b.daAnnoPrec || !mio ? `Ancora <b>${manca} ${cl(manca)}</b> per il <b>${h(pr.nome)} ${h(String(b.anno))}</b>` : `Ancora <b>${manca} ${cl(manca)}</b> per diventare <b>${h(pr.nome)}</b>`;
+  return `<button type="button" class="nhC nhMeda${quasi ? " quasi" : ""}" style="--luce:${LUCE[k]};--poi:${LUCE[pr ? pr.k : k] || "#fd7205"}" data-act="tab" data-to="profilo" aria-label="Badge ${h(String(b.anno))}: ${mio ? h(mio.nome) : "nessuno ancora"}, ${n} ${cl(n)}. ${verso.replace(/<[^>]+>/g, "")}. Apri il profilo">
+    <span class="nhMedaI">${htmlMedaglia(k, { size: 104, spento: !mio })}</span>
+    <span class="nhMedaT"><small>Badge ${h(String(b.anno))}</small><b class="nome">${mio ? h(mio.nome) : "Si parte"}</b><span class="n"><b>${n}</b> ${cl(n)}${b.daAnnoPrec && mio ? ` · badge del ${h(String(b.anno - 1))}` : ""}</span></span>
+    <span class="nhMedaP"><span>${verso}</span>${svgPercorso(liv, fatti, q)}</span></button>`;
+}
 function htmlFondo() {
   const b = S.cache.mioBadge, av = S.avvisi || {}, a = av.abbonamento;
   let uno = "", due = "";
-  if (b && b.livelli) {
-    const prec = b.livelloAnno > 0 ? b.livelli[b.livelloAnno - 1].soglia : 0, L = 150.8;
-    const q = b.prossimo ? Math.max(0, Math.min(1, (b.n - prec) / (b.prossimo.soglia - prec))) : 1;
-    uno = `<button type="button" class="nhC" data-act="tab" data-to="profilo"><svg aria-hidden="true" width="46" height="46" viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="none" stroke="#333" stroke-width="8"/>${q ? `<circle class="giro" cx="29" cy="29" r="24" fill="none" stroke="#fd7205" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(q * L).toFixed(1)} ${L}" style="--l:${(q * L).toFixed(1)}" transform="rotate(-90 29 29)"/>` : ""}<text x="29" y="36" text-anchor="middle" fill="#f4f4f2" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="21">${b.n}</text></svg><span><b>${h(b.prossimo ? b.prossimo.nome : "Legend")}</b><br>${b.prossimo ? `tra ${b.prossimo.mancano} ${b.prossimo.mancano === 1 ? "classe" : "classi"}` : "livello massimo"}</span></button>`;
-  }
+  if (b && Array.isArray(b.livelli) && b.livelli.length) uno = htmlMedagliere(b);
   if (a && a.fine) {
     const g = Math.max(0, Math.round((ms(a.fine, "12:00") - ms(oggi(), "12:00")) / 864e5)), ing = a.ingressiTot ? a.ingressiTot - (a.ingressiUsati || 0) : null;
     due = `<button type="button" class="nhC" data-act="vai" data-to="abbonamento"><b class="grande">${ing === null ? g : ing}</b><span><b>${ing === null ? (g === 1 ? "giorno" : "giorni") : ing === 1 ? "ingresso" : "ingressi"}</b><br><em>${h(a.pianoNome)}</em></span></button>`;
   }
-  return uno || due ? `<section class="nhFondoR" aria-label="Badge e abbonamento">${uno}${due}</section>` : "";
+  // abbonamento a rate: quante pagate e quante mancano
+  const ra = av.rata, au = !ra && av.rateAuto && av.rateAuto.tot > 1 ? av.rateAuto : null;
+  let tre = "";
+  if (ra || au) {
+    const male = ra ? ra.scaduta : au.stato === "SOSPESO", x = ra || au, fine = x.pagate >= x.tot;
+    const nota = fine ? "Hai finito di pagarle" : ra ? `${ra.scaduta ? "Scaduta" : "Prossima"} il ${dataIt(ra.scad)}` : male ? "Addebito non riuscito: scrivi allo staff" : au.prossima ? `Prossimo addebito il ${dataIt(au.prossima)}` : "Addebito automatico";
+    tre = `<button type="button" class="nhC nhRate${male ? " male" : ""}" data-act="vai" data-to="abbonamento"><span class="nhRateT"><b>Rate</b><span>${nota}</span></span>${htmlRateBarre(x.pagate, x.tot, { scaduta: male })}</button>`;
+  }
+  return uno || due || tre ? `${uno}${due ? `<section class="nhFondoR" aria-label="Abbonamento">${due}</section>` : ""}${tre}` : "";
 }
 
 schermi.homeSocio = {
@@ -440,8 +479,8 @@ function preparaGiorni() {
 // ── area staff: stesse schermate, vestite con il nuovo formato (staff.js si carica solo quando serve) ──
 let staffVestito = false;
 const puoStaff = (k) => S.utente.ruolo === "admin" || !!(S.utente.permessi && S.utente.permessi[k]);
-const scorciatoie = () => [["wod", "WOD", "wod", "wod"], ["pt", "PT", "pt", "pt"], ["cassa", "Cassa", "euro", "cassa"]].filter((x) => puoStaff(x[3]));
-const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="vai" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
+const scorciatoie = () => [["cassa", "Cassa", "euro", "cassa"], ["contabilita", "Contabilità", "rendiconto", ""], ["statistiche", "Statistiche", "grafico", "statistiche"]].filter((x) => (x[3] ? puoStaff(x[3]) : S.utente.ruolo === "admin"));
+const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="ckApri" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
 function htmlClasseStaff() {
   const pal = (S.cache.ckPal || {}).giorni || [];
   const c = pal.flatMap((g) => (g.chiusura ? [] : g.classi)).find((x) => !x.annullata && guidata(x) && !finita(x));
@@ -493,6 +532,8 @@ function unisciEntrate(c, k) {
   const mg = k && k.margine, m = mg && (mg.mesi || []).find((x) => x.inCorso);
   if (m && mg.anno && m.mese === c.oggi.slice(0, 7)) { mg.anno.E += bu.entrateMese - m.E; m.E = bu.entrateMese; }
 }
+// uscite e saldo stanno nel grafico dell'anno; se quello manca si leggono qui
+const conAnno = (k) => ((k && k.margine && k.margine.mesi) || []).filter((x) => x.E > 0 || x.U > 0).length >= 3;
 function htmlEntrate(c) {
   if (!(c.vede || {}).incassi) return "";
   const bu = c.budget || {}, o = oggi(), giorni = new Date(Date.UTC(Number(o.slice(0, 4)), Number(o.slice(5, 7)), 0)).getUTCDate(), passo = Number(o.slice(8, 10)) / giorni;
@@ -501,8 +542,31 @@ function htmlEntrate(c) {
   const admin = S.utente.ruolo === "admin";
   return `<${admin ? 'button type="button" data-act="ckApri" data-to="contabilita"' : "div"} class="nhC nhEntr" aria-label="Entrate del mese ${eurI(val)}${meta ? `, ${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}` : ""}">
     <span class="nhEntrT"><span>Entrate del mese${bu.ok ? "" : " (solo app)"}</span>${meta ? `<span class="nhPill ${q >= passo ? "ok" : q >= passo * .8 ? "warn" : "bad"}">${Math.round(q * 100)}% ${conBudget ? "del budget" : "del mese scorso"}</span>` : ""}</span>
-    <b class="nhGrosso">${eurI(val)}</b>${meta ? svgEntrate(conBudget ? "ritmo di oggi" : "oggi", q, conBudget ? passo : 1) : ""}
-    <span class="nhEntrB"><span><small>Uscite</small><b>${bu.ok ? eurI(bu.usciteMese) : "—"}</b></span><span><small>Saldo</small><b class="${saldo === null ? "" : saldo < 0 ? "giu" : "su"}">${saldo === null ? "—" : eurI(saldo)}</b></span></span></${admin ? "button" : "div"}>`;
+    <b class="nhGrosso" style="--n:${eurI(val).length}">${eurI(val)}</b>${meta ? svgEntrate(conBudget ? "ritmo di oggi" : "oggi", q, conBudget ? passo : 1) : ""}
+    ${conAnno(S.cache.kpi) ? "" : `<span class="nhEntrB"><span><small>Uscite</small><b>${bu.ok ? eurI(bu.usciteMese) : "—"}</b></span><span><small>Saldo</small><b class="${saldo === null ? "" : saldo < 0 ? "giu" : "su"}">${saldo === null ? "—" : eurI(saldo)}</b></span></span>`}</${admin ? "button" : "div"}>`;
+}
+// un anno in un colpo d'occhio: tacche delle entrate, linea delle uscite; toccando un mese si leggono i suoi numeri
+const meseNome = (m, lungo) => new Date(`${m}-15T12:00:00`).toLocaleDateString("it-IT", { month: lungo ? "long" : "short" });
+function htmlAnno(k) {
+  const l = ((k && k.margine && k.margine.mesi) || []).filter((x) => x.E > 0 || x.U > 0).slice(-12);
+  if (l.length < 3) return "";
+  const i = Math.max(0, l.findIndex((x) => x.mese === S.cache.ckMese)), sel = S.cache.ckMese && l[i].mese === S.cache.ckMese ? i : l.length - 1, m = l[sel], d = m.E - m.U;
+  const max = Math.max(...l.map((x) => Math.max(x.E, x.U))), W = 322, H = 104, g = W / l.length, larg = g - 7, Y = (v) => H - (v / max) * (H - 8);
+  const barre = l.map((x, j) => { const y = Y(x.E), sk = Math.min(7, (H - y) * .1), x0 = j * g; return `<path class="nhAB" style="--i:${j}" d="M${x0.toFixed(1)} ${H}L${(x0 + sk).toFixed(1)} ${y.toFixed(1)}h${(larg - 1).toFixed(1)}L${(x0 + larg - 1).toFixed(1)} ${H}z" fill="${j === sel ? "#fd7205" : x.inCorso ? "#6b4526" : "#4a3323"}"/>`; }).join("");
+  const pt = l.map((x, j) => `${(j * g + larg / 2 + 2).toFixed(1)} ${Y(x.U).toFixed(1)}`);
+  return `<section class="nhC nhAnno" aria-label="Entrate e uscite degli ultimi 12 mesi"><div class="nhAnnoT"><h2>${maiusc(meseNome(m.mese, true))}${m.inCorso ? " <small>in corso</small>" : ""}</h2><span class="${d < 0 ? "giu" : "su"}">${d < 0 ? "" : "+"}${eurI(d)}</span></div>
+    <div class="nhAnnoN"><span><i style="background:#fd7205"></i>Entrate <b>${eurI(m.E)}</b></span><span><i class="lin"></i>Uscite <b>${eurI(m.U)}</b></span></div>
+    <div class="nhAnnoG"><svg aria-hidden="true" width="100%" viewBox="0 0 ${W} ${H + 2}">${barre}<path d="M${pt.join("L")}" fill="none" stroke="#f4f4f2" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${pt[sel].split(" ")[0]}" cy="${pt[sel].split(" ")[1]}" r="4.5" fill="#f4f4f2" stroke="#1a1a1d" stroke-width="2"/></svg>
+      <div class="nhMesi" role="group" aria-label="Scegli il mese">${l.map((x, j) => `<button type="button" data-act="nhMese" data-m="${x.mese}" aria-pressed="${j === sel}" aria-label="${h(meseNome(x.mese, true))}: entrate ${eurI(x.E)}, uscite ${eurI(x.U)}"><span>${h(meseNome(x.mese).charAt(0).toUpperCase())}</span></button>`).join("")}</div></div></section>`;
+}
+azioni.nhMese = (el) => { S.cache.ckMese = el.dataset.m; vibra(); const v = document.querySelector("#app .nhAnno"); if (!v) return; const t = document.createElement("template"); t.innerHTML = htmlAnno(S.cache.kpi); const n = t.content.firstElementChild; v.replaceWith(n); const b = n.querySelector('[aria-pressed="true"]'); if (b) b.focus({ preventScroll: true }); };
+// chi è arrivato e chi non ha ancora rinnovato, sullo stesso asse
+function htmlFlusso(k) {
+  const o = ((k && k.serie) || []).find((x) => x.inCorso); if (!o || !o.attivi) return "";
+  const max = Math.max(o.nuovi, o.persi, 1), q = (n) => Math.max(n ? 4 : 0, (n / max) * 100);
+  return `<section class="nhC nhFlusso" aria-label="Soci di ${h(meseNome(o.mese, true))}"><h2>Soci a ${h(meseNome(o.mese, true))}</h2>
+    <div class="nhFl"><b class="su">+${o.nuovi}</b><span class="tr"><i style="width:${q(o.nuovi).toFixed(1)}%;background:#3ccf74"></i></span><span>${o.nuovi === 1 ? "nuovo" : "nuovi"}</span></div>
+    <div class="nhFl"><b class="giu">−${o.persi}</b><span class="tr"><i style="width:${q(o.persi).toFixed(1)}%;background:#ff5d52"></i></span><span>non ${o.persi === 1 ? "ha" : "hanno"} ancora rinnovato</span></div></section>`;
 }
 // andamento: linea con area, l'ultimo punto (settimana in corso) è vuoto
 function svgAndamento(sett, col) {
@@ -527,12 +591,12 @@ function htmlSalute(k) {
   const V = "#3ccf74", G = "#ffc23d", R = "#ff5d52", v = [], pc = (x) => `${(Math.round(x * 1000) / 10).toString().replace(".", ",")}%`;
   const mg = k.margine && k.margine.anno && k.margine.anno.E ? (k.margine.anno.E - k.margine.anno.U) / k.margine.anno.E : null, ch = k.churnMedio, ca = k.cassa && k.cassa.mesi != null ? k.cassa.mesi : null;
   const uscita = k.spesaVera || (k.cassa && k.cassa.uscitaMese), spese = uscita ? k.mrr.cent / uscita : null;
-  const mese = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString("it-IT", { month: "long" }), chiusi = k.mesiChurn || [], ora = (k.serie || []).find((x) => x.inCorso);
+  const mese = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString("it-IT", { month: "long" }), chiusi = k.mesiChurn || [];
   v.push(["Ricorrente", `${migl(k.mrr.cent)} €`, spese === null ? "al mese" : `copre il ${Math.round(spese * 100)}% delle spese`, spese === null ? 1 : spese / 1.5, spese === null ? "#fd7205" : spese >= 1 ? V : spese >= .8 ? G : R]);
   if (ch != null) v.push(["Abbandoni", pc(ch), chiusi.length === 1 ? `soci persi a ${mese(chiusi[0])}` : "soci persi al mese", ch / .12, ch > .08 ? R : ch > .05 ? G : V]);
   if (mg !== null) v.push(["Margine", pc(mg), `nel ${k.oggi.slice(0, 4)}`, Math.max(.02, mg / .4), mg < 0 ? R : mg < .1 ? G : V]);
   if (ca !== null) v.push(["Cassa", (Math.round(ca * 10) / 10).toString().replace(".", ","), "mesi di autonomia", ca / 6, ca < 2 ? R : ca < 4 ? G : V]);
-  return `<section class="nhC nhSalute" aria-label="Salute del box"><h2>Salute del box</h2><div>${v.map(([n, x, s, q, col]) => `<div class="nhQuad">${svgQuadrante(q, col)}<b>${x}</b><span>${n}</span><small>${s}</small></div>`).join("")}</div>${ora && ora.attivi ? `<p class="nhOraM">${maiusc(mese(ora.mese))} finora: <b>${ora.nuovi}</b> ${ora.nuovi === 1 ? "nuovo socio" : "nuovi soci"} · <b>${ora.persi}</b> su ${ora.attivi} non ${ora.persi === 1 ? "ha" : "hanno"} ancora rinnovato</p>` : ""}</section>`;
+  return `<section class="nhC nhSalute" aria-label="Salute del box"><h2>Salute del box</h2><div>${v.map(([n, x, s, q, col]) => `<div class="nhQuad">${svgQuadrante(q, col)}<b>${x}</b><span>${n}</span><small>${s}</small></div>`).join("")}</div></section>`;
 }
 // la pillola apre l'elenco con gli stessi 30 giorni del suo numero
 azioni.nhRicontatta = (el) => { S.cache.ricGiorni = 30; S.cache.ric = null; azioni.ckApri(el); };
@@ -560,18 +624,30 @@ function senzaIncassiApp(html) {
     const info = x.closest(".card").querySelector(".infoTesto"); if (info) info.textContent = "Per quanti mesi il box pagherebbe le sue spese se da domani non entrasse più niente: cassa disponibile diviso la media delle uscite vere del gestionale negli ultimi 3 mesi chiusi. Sopra, per confronto, le spese fisse stimate.";
   });
   t.content.querySelectorAll(".kpi > div").forEach((x) => { const l = x.querySelector(".small.muted"); if (!l) return;
-    if (/^Incassi del mese/.test(l.textContent)) { x.remove(); return; }
-    if (l.textContent === "Abbonati attivi") l.textContent = "Abbonati, con staff e ingressi singoli";
+    if (/^(Incassi del mese|Presenze del mese|Da ricontattare|Gestionale)/.test(l.textContent)) { x.remove(); return; }
+    // i soci sono già in alto: qui chi si allena senza un abbonamento da socio
+    const rip = (S.cache.crusc || {}).ripartizione, altri = rip ? rip.staff + rip.dropin + rip.wellhub + rip.personal : 0;
+    if (/^(Soci abbonati|Abbonati attivi)$/.test(l.textContent) && rip) {
+      const righe = [[rip.staff, "Staff"], [rip.dropin, "Drop-in"], [rip.wellhub, "Wellhub"], [rip.personal, "Solo personal"]].filter((y) => y[0]);
+      l.textContent = "Oltre ai soci"; x.querySelector("b").textContent = altri;
+      [...x.children].slice(2).forEach((y) => y.remove());
+      x.insertAdjacentHTML("beforeend", `<span class="tiny muted" style="display:flex;flex-direction:column;gap:3px;margin-top:4px">${righe.map((y) => `<span style="display:flex;justify-content:space-between"><span>${y[1]}</span><b style="font-size:inherit">${y[0]}</b></span>`).join("")}${rip.sospesi ? `<span style="display:flex;justify-content:space-between"><span>Soci sospesi</span><b style="font-size:inherit">${rip.sospesi}</b></span>` : ""}</span>`);
+      return;
+    }
     // se un mese fa non c'era quasi niente il confronto non dice nulla
     const q = x.querySelector(".tiny.muted"), pc = q && /^[▲▼] (\d+)% sullo stesso periodo/.exec(q.textContent);
     if (pc && Number(pc[1]) > 300) q.textContent = "un mese fa l'app era appena partita";
   });
-  return t.innerHTML;
+  // già in alto anche i compleanni e gli iscritti da approvare: qui restano le spiegazioni e le tabelle
+  const kp = t.content.querySelector(".kpi");
+  const tit = t.content.querySelector(".infoBlocco > h2"); if (tit && tit.firstChild) tit.firstChild.textContent = "Nel dettaglio";
+  if (kp) while (kp.previousElementSibling) kp.previousElementSibling.remove();
+  return `<div class="nhDett">${t.innerHTML}</div>`;
 }
 function htmlCockpitNuovo(vecchio) {
   const c = S.cache.crusc || {}, pz = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
   const ora = new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-  return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlClasseStaff)}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => htmlNumeri(c))}${pz(() => htmlSalute(S.cache.kpi))}
+  return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlClasseStaff)}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => ((c.vede || {}).incassi ? htmlAnno(S.cache.kpi) : ""))}${pz(() => htmlNumeri(c))}${pz(() => htmlFlusso(S.cache.kpi))}${pz(() => htmlSalute(S.cache.kpi))}
     <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
     ${S.cache.ckDett ? senzaIncassiApp(vecchio) : ""}`;
 }
@@ -623,9 +699,21 @@ function vestiStaff() {
 }
 
 // ── barra in alto e menu in basso ──
-const FONDO = `<svg aria-hidden="true" viewBox="0 0 390 896" preserveAspectRatio="xMidYMid slice"><g transform="translate(362 150)"><circle r="150" fill="#f06a00"/><circle r="120" fill="none" stroke="#9a3a00" stroke-width="11"/><circle r="63" fill="#9a3a00"/><circle r="24" fill="#101012"/></g><g transform="translate(20 470)"><circle r="190" fill="#5b5c63"/><circle r="152" fill="none" stroke="#34353a" stroke-width="13"/><circle r="80" fill="#34353a"/><circle r="30" fill="#101012"/></g><g transform="translate(330 860)"><circle r="150" fill="#a64700"/><circle r="120" fill="none" stroke="#642a00" stroke-width="11"/><circle r="63" fill="#642a00"/><circle r="24" fill="#101012"/></g></svg>`;
+// dischi da bilanciere con la scritta incisa tra il bordo e il centro, come sui bumper veri
+const disco = (id, x, y, R, c, scuro, giro) => { const t = R * .575, corpo = R * .235; return `<g transform="translate(${x} ${y})"><circle r="${R}" fill="${c}"/><circle r="${R * .8}" fill="none" stroke="${scuro}" stroke-width="${R * .072}"/><g transform="rotate(${giro})" fill="#fff" fill-opacity=".3" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="${corpo}" letter-spacing="${corpo * .1}" text-anchor="middle"><path id="${id}" d="M${-t} 0A${t} ${t} 0 0 1 ${t} 0A${t} ${t} 0 0 1 ${-t} 0" fill="none"/><text><textPath href="#${id}" startOffset="25%">GROSSBOX</textPath></text><text><textPath href="#${id}" startOffset="75%">GROSSBOX</textPath></text></g><circle r="${R * .42}" fill="${scuro}"/><circle r="${R * .16}" fill="#101012"/></g>`; };
+const FONDO = `<svg aria-hidden="true" viewBox="0 0 390 896" preserveAspectRatio="xMidYMid slice">${disco("nhD1", 362, 150, 150, "#f06a00", "#9a3a00", -72)}${disco("nhD2", 20, 470, 190, "#5b5c63", "#34353a", 78)}${disco("nhD3", 330, 860, 150, "#a64700", "#642a00", -38)}</svg>`;
 let pezzi = {};
 const metti = (top, sel, html) => { if (pezzi[sel] !== html) { pezzi[sel] = html; top.querySelector(sel).innerHTML = html; } };
+// i titoli lunghi si rimpiccioliscono quanto basta per leggersi interi accanto al logo
+function stringiTitolo(top) {
+  const b = top.querySelector(".nhTit b"); if (!b) return;
+  b.style.fontSize = "";
+  let px = parseFloat(getComputedStyle(b).fontSize) || 25;
+  b.style.whiteSpace = "";
+  while (b.scrollWidth > b.clientWidth && px > 16) b.style.fontSize = `${--px}px`;
+  if (b.scrollWidth > b.clientWidth) b.style.whiteSpace = "normal";
+}
+window.addEventListener("resize", () => { const t = document.getElementById("top"); if (t && document.body.classList.contains("nuova")) stringiTitolo(t); });
 function chrome(def, voci, top, nav) {
   if (def.nav === false || !voci.length) { spegni(); return false; }
   const b = document.body, st = staff(), casa = S.schermo === (st ? "cockpit" : "homeSocio"), VOCI = vociOra(), tab = tabOra(def), u = S.utente, av = S.avvisi || {};
@@ -642,7 +730,7 @@ function chrome(def, voci, top, nav) {
     top.innerHTML = `<div class="nhSin"></div><div class="nhTit"></div><button type="button" class="nhTondo nhVetro" data-act="tab" data-to="news"></button><button type="button" class="nhTondo nhIo" data-act="tab" data-to="profilo"></button>`;
     pezzi = {};
   }
-  metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); metti(top, ".nhIo", io);
+  metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); stringiTitolo(top); metti(top, ".nhIo", io);
   const camp = top.querySelector(".nhVetro"), mio = top.querySelector(".nhIo");
   // staff: al posto della campanella il passaggio all'area utente; le iniziali aprono Altro
   if (st) { metti(top, ".nhVetro", icona("cambioArea")); camp.dataset.act = "cambiaArea"; camp.dataset.area = "socio"; camp.setAttribute("aria-label", "Passa all'area utente"); mio.dataset.to = "altro"; mio.setAttribute("aria-label", "Altro"); }
@@ -654,7 +742,7 @@ function chrome(def, voci, top, nav) {
   if (!nav.querySelector(".nhInd") || nav.dataset.voci !== VOCI.map((v) => v.id).join()) {
     nav.dataset.voci = VOCI.map((v) => v.id).join();
     nav.style.setProperty("--nhN", VOCI.length); nav.classList.toggle("nhTante", VOCI.length > 5);
-    nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : v.id === "wodtv" ? `<button type="button" class="nhTv" data-act="tab" data-to="wodtv"><i>${icona("tv")}</i><span class="pallino" hidden></span><em>${v.nome}</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${v.icona ? icona(v.id.startsWith("altro") && isStaff(u) && !u.soloGare ? "cambioArea" : v.icona) : svg(I_CASA)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
+    nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : v.id === "wodtv" ? `<button type="button" class="nhTv" data-act="tab" data-to="wodtv"><i>${icona("tv")}</i><span class="pallino" hidden></span><em>${v.nome}</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${svg(BARRA[v.id.startsWith("altro") && isStaff(u) && !u.soloGare ? "cambioArea" : v.icona || "casa"] || "", 25)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
   }
   const qui = VOCI.findIndex((v) => v.id === tab), ind = nav.querySelector(".nhInd");
   ind.classList.toggle("no", qui < 0 || tab === "wodtv"); // il pulsante tondo si accende da solo
@@ -667,7 +755,12 @@ function chrome(def, voci, top, nav) {
   segnaPorta(); scorsa();
   return true;
 }
-// staff: tenendo premuto Altro si passa dall'area staff all'area utente e viceversa (un tocco breve apre Altro come sempre)
+// staff: tenendo premuto Altro si sceglie tra area staff e area utente (un tocco breve apre Altro come sempre)
+function scegliArea() {
+  const st = staff();
+  const voce = (area, qui, ic, nome, sotto) => `<button type="button" class="nhArea${qui ? " qui" : ""}" data-act="${qui ? "chiudiPopup" : "cambiaArea"}" data-area="${area}" ${qui ? 'aria-current="true"' : ""}><i>${icona(ic)}</i><span><b>${nome}</b><small>${sotto}</small></span>${qui ? "<em>Sei qui</em>" : icona("chev")}</button>`;
+  popup({ titolo: "Dove vuoi andare?", corpo: `<div class="nhAree">${voce("staff", st, "cockpit", "Staff", "Cockpit, classi, utenti e cassa")}${voce("socio", !st, "user", "Utente", "Le tue classi, il WOD e il badge")}</div>` });
+}
 const TIENI = 480;
 let tieni = null, inghiotti = 0;
 const voceCambio = (t) => (attiva() && isStaff(S.utente) && !S.utente.soloGare && t && t.closest ? t.closest('#nav [data-to="altro"], #nav [data-to="altroSocio"]') : null);
@@ -679,14 +772,13 @@ document.addEventListener("pointerdown", (e) => {
   b.classList.add("nhTieni");
   tieni = { b, x: e.clientX, y: e.clientY, t: setTimeout(() => {
     lascia(); inghiotti = Infinity; vibra("MEDIUM");
-    const area = staff() ? "socio" : "staff";
-    Promise.resolve(azioni.cambiaArea({ dataset: { area } })).then(() => toast(area === "staff" ? "Area staff" : "Area utente")).catch(() => {});
+    scegliArea();
   }, TIENI) };
 });
-// il tocco che finisce dopo il passaggio non deve premere anche la voce sotto il dito
+// il tocco che finisce quando la finestra è già aperta non deve premere altro
 ["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => { lascia(); if (inghiotti === Infinity) inghiotti = performance.now() + 450; }));
 document.addEventListener("pointermove", (e) => { if (tieni && Math.hypot(e.clientX - tieni.x, e.clientY - tieni.y) > 12) lascia(); }, { passive: true });
-document.addEventListener("click", (e) => { if (inghiotti && performance.now() < inghiotti && e.target.closest && e.target.closest("#nav")) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+document.addEventListener("click", (e) => { if (inghiotti && performance.now() < inghiotti) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 document.addEventListener("contextmenu", (e) => { if (voceCambio(e.target)) e.preventDefault(); });
 function spegni() {
   const b = document.body;
@@ -915,6 +1007,24 @@ body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;aspect-ratio:
 .nhAnche{border-top:1px solid #333;margin-top:4px;padding-top:8px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .nhAnche span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nhWodNo{padding:14px 18px;display:flex;justify-content:space-between;gap:10px;font-size:15px!important}.nhWodNo span{color:#b4b4b0}
+.nhMeda{position:relative;overflow:hidden;width:100%;text-align:left;padding:16px 18px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:18px;row-gap:12px;align-items:center;cursor:pointer;background:#1a1a1d;background:radial-gradient(circle at 70px 72px,color-mix(in srgb,var(--luce) 34%,transparent),transparent 150px),#1a1a1d}
+.nhMedaI{position:relative;display:block;line-height:0;filter:drop-shadow(0 10px 18px rgba(0,0,0,.55))}
+.nhMedaI .mdl.spento{opacity:.55}
+.nhMedaI::after{content:"";position:absolute;inset:0;clip-path:polygon(50% 2%,95% 23%,95% 69%,50% 91%,5% 69%,5% 23%);background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.75) 50%,transparent 58%) no-repeat;background-size:300% 100%;background-position:130% 0;pointer-events:none}
+.nhMedaT{min-width:0;display:flex;flex-direction:column;gap:3px}.nhMedaT small{font-size:14px;font-weight:600;color:#c4c4c0}
+.nhMedaT .nome{font:700 50px/.92 var(--display);text-transform:uppercase;color:var(--luce);overflow-wrap:anywhere}.nhMedaT .nome:not(:empty){letter-spacing:.01em}
+.nhMedaT .n{font-size:15px;color:#d0d0cc}.nhMedaT .n b{font:700 24px/1 var(--display);color:#f4f4f2}
+.nhMedaP{grid-column:1/-1;display:flex;flex-direction:column;gap:9px;font-size:15px;line-height:1.3;color:#d0d0cc}.nhMedaP b{color:#f4f4f2}
+.nhMeda.quasi{box-shadow:inset 0 0 0 1.5px var(--poi),inset 0 1px 0 rgba(255,255,255,.09)}.nhMeda.quasi .nhMedaP b{color:var(--poi)}
+.nhPerc{display:block;height:auto}
+.anima .nhMedaI{animation:nhMedaE .6s cubic-bezier(.2,1.3,.4,1) .2s backwards}.anima .nhMedaI::after{animation:nhMedaL .9s ease-in-out .75s}
+@keyframes nhMedaE{from{opacity:0;transform:scale(.6) rotate(-14deg)}}@keyframes nhMedaL{to{background-position:-30% 0}}
+.nhRate{width:100%;text-align:left;padding:14px 18px;display:flex;flex-direction:column;gap:12px;cursor:pointer}.nhRateT{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px;color:#d0d0cc}.nhRateT b{font:700 24px/1 var(--display);text-transform:uppercase;color:#f4f4f2}.nhRate.male .nhRateT span{color:#ff8a80}
+.nhAree{display:flex;flex-direction:column;gap:12px}
+.nhArea{width:100%;min-height:84px;padding:14px 18px;border:0;border-radius:24px;background:#2b2b2f;box-shadow:inset 0 1px 0 rgba(255,255,255,.14);color:#f4f4f2;display:flex;align-items:center;gap:16px;text-align:left;cursor:pointer;font-family:var(--body)}
+.nhArea i{flex:none;width:52px;height:52px;border-radius:50%;background:#fd7205;color:#111;display:flex;align-items:center;justify-content:center}.nhArea i svg{width:27px;height:27px}
+.nhArea span{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.nhArea b{font:700 28px/1 var(--display);text-transform:uppercase}.nhArea small{font-size:14px;line-height:1.3;color:#c4c4c0}.nhArea>svg{flex:none;width:22px;height:22px;color:#c4c4c0}
+.nhArea.qui{background:transparent;box-shadow:inset 0 0 0 1.5px #45454a}.nhArea.qui i{background:#3a3a3f;color:#f4f4f2}.nhArea em{flex:none;font-style:normal;font-size:14px;font-weight:600;color:#ffb06b}
 .nhFondoR{display:flex;gap:10px}
 .nhFondoR button{flex:1;min-width:0;min-height:62px;padding:8px 14px;display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.25}
 .nhFondoR svg{flex:none}.nhFondoR span{min-width:0}.nhFondoR span b{font-size:16px}
@@ -922,11 +1032,18 @@ body.nuova .top .nhSin img{width:clamp(70px,23vw,92px);height:auto;aspect-ratio:
 .nhFondoR .grande{font:700 42px/1 var(--display)}
 body.nuova .nav{left:14px;right:14px;bottom:calc(var(--sab) + 12px);max-width:520px;margin:0 auto;height:68px;padding:6px;border:0;border-radius:34px;align-items:center;justify-content:stretch;background:linear-gradient(150deg,rgba(255,255,255,.17),rgba(22,22,24,.6) 42%,rgba(22,22,24,.66) 72%,rgba(255,255,255,.12));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);${VETRO}}
 body.nuova .nav button{position:relative;flex:1 1 0;min-width:0;max-width:none;min-height:54px;padding:4px 0;border-radius:28px;color:#e2e2de;font-size:12px;gap:3px;transition:color .25s;justify-content:center}
-body.nuova .nav button[aria-current="page"]{color:#ffb06b}
-.nhInd{position:absolute;left:6px;top:7px;width:calc((100% - 12px)/var(--nhN,5));height:54px;border-radius:28px;background:rgba(255,255,255,.17);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.15);transition:transform .25s cubic-bezier(.3,.8,.3,1),opacity .2s}
+body.nuova .nav button[aria-current="page"]{color:#111;font-weight:700}
+body.nuova .nav button>svg{width:25px;height:25px;overflow:visible;stroke-width:1.9;transition:transform .3s cubic-bezier(.3,1.6,.5,1)}
+.nav .f{fill:#fd7205;fill-opacity:.42;stroke:none}
+body.nuova .nav button[aria-current="page"]>svg{transform:translateY(-1px) scale(1.1)}
+.nav button[aria-current="page"] .f{fill:#111;fill-opacity:1}.nav button[aria-current="page"] .v{stroke:#fd8a2c}
+body.nuova .nav button:active>svg,body.nuova .nav button:active>i{transform:scale(.88)}
+.nhInd{position:absolute;left:6px;top:7px;z-index:0;width:calc((100% - 12px)/var(--nhN,5));height:54px;border-radius:22px;background:linear-gradient(160deg,#ff9a45,#fd7205 55%,#ee6500);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 6px 16px rgba(253,114,5,.38);transition:transform .25s cubic-bezier(.3,.8,.3,1),opacity .2s}
 .nhInd.no{opacity:0}
+body.nhStaff #app .btn[data-to="wodtv"]{display:none}
+body.nuova .classe.passata{opacity:.7}
 body.nuova .nav button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
-body.nuova .nav button::before{content:"";position:absolute;inset:0;border-radius:28px;background:#fd7205;opacity:0;transform:scale(.3);z-index:-1}
+body.nuova .nav button::before{content:"";position:absolute;inset:0;border-radius:22px;background:rgba(255,255,255,.4);opacity:0;transform:scale(.3);z-index:-1}
 body.nuova .nav button.nhTieni::before{opacity:.75;transform:none;transition:transform .36s ease-out .12s,opacity .3s linear .12s}
 body.nuova .nav.nhTante button{font-size:clamp(8.6px,2.75vw,12px);letter-spacing:-.01em}
 body.nuova .nav .pallino{top:6px;left:50%;margin:0 0 0 8px}
@@ -934,7 +1051,7 @@ body.nuova .nav :is(.nhPorta,.nhTv){justify-content:flex-start;padding:0;gap:4px
 .nhPorta em,.nhTv em{font-style:normal;white-space:nowrap}
 .nhPorta i,.nhTv i{width:64px;height:64px;margin-top:-34px;border-radius:50%;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.92);color:#111;box-shadow:inset 0 2px 0 #fff,0 10px 24px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;transition:background .25s,box-shadow .25s}
 body.nuova :is(.nhPorta,.nhTv) i svg{width:28px;height:28px}
-.nhTv[aria-current="page"] i{background:#fd7205;border-color:rgba(255,220,190,.9)}
+body.nuova .nav .nhTv[aria-current="page"]{color:#ffb06b}.nhTv[aria-current="page"] i{background:linear-gradient(160deg,#ff9a45,#fd7205 55%,#ee6500);border-color:rgba(255,220,190,.9)}
 .nhPorta.vicino i{background:rgba(253,114,5,.94);border-color:rgba(255,220,190,.9);box-shadow:inset 0 2px 0 rgba(255,255,255,.75),0 0 0 6px rgba(253,114,5,.28),0 10px 28px rgba(253,114,5,.55)}
 .nhPorta.va i{animation:nhBatte .8s ease-in-out infinite alternate}
 .nhPorta.ok i{background:#3ccf74;border-color:#c9f5da;box-shadow:0 0 0 6px rgba(60,207,116,.3),0 10px 28px rgba(60,207,116,.5)}
@@ -977,10 +1094,18 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhGrosso{font:700 50px/.95 var(--display);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .nhEntr{width:100%;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .nhEntrT{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d0d0cc;font-weight:600;font-size:15px}
-.nhEntr .nhGrosso{font-size:66px;transform:skewX(-9deg);transform-origin:0 100%;color:#fd7205}
+.nhEntr .nhGrosso{font-size:min(66px,calc((100vw - 76px)/(var(--n,6)*.44)));white-space:nowrap;transform:skewX(-9deg);transform-origin:0 100%;color:#fd7205}
 .nhPill{border-radius:999px;padding:5px 11px;font-size:13px;font-weight:700;white-space:nowrap}.nhPill.ok{background:#10301c;color:#3ccf74}.nhPill.warn{background:#3a2d0b;color:#ffc23d}.nhPill.bad{background:#3a1412;color:#ff8a80}
 .nhEntrB{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid #333;padding-top:10px}
-.nhOraM{margin:14px 0 0;border-top:1px solid #333;padding-top:10px;font-size:14px;line-height:1.35;color:#d0d0cc}.nhOraM b{color:#f4f4f2}
+.nhAnno,.nhFlusso{padding:16px 18px}.nhAnno h2,.nhFlusso h2{font-size:22px;margin:0}.nhAnno h2 small{font:600 14px/1 var(--body);text-transform:none;color:#b4b4b0;letter-spacing:0}
+.nhAnnoT{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.nhAnnoT>span{font:700 26px/1 var(--display)}
+.nhAnnoN{display:flex;flex-wrap:wrap;gap:4px 18px;margin:8px 0 14px;font-size:14px;color:#c4c4c0}.nhAnnoN b{font:700 18px/1 var(--display);color:#f4f4f2}.nhAnnoN i{display:inline-block;width:9px;height:12px;margin-right:6px;transform:skewX(-14deg)}.nhAnnoN i.lin{width:14px;height:3px;border-radius:2px;background:#f4f4f2;transform:none;vertical-align:middle}
+.nhAnnoG{position:relative}.nhAnnoG svg{display:block;height:auto}
+.nhMesi{position:absolute;inset:0;display:flex}.nhMesi button{flex:1;min-width:0;padding:0;border:0;background:none;color:#a8a8a4;display:flex;align-items:flex-end;justify-content:center;cursor:pointer;font:600 12.5px/1 var(--body)}.nhMesi span{padding:5px 5px 4px;transform:translate(-3px,24px);border-radius:8px}.nhMesi [aria-pressed="true"]{color:#ffb06b}.nhAnnoG{margin-bottom:22px}
+.anima .nhAB{transform-origin:50% 104px;animation:nhCresce .5s cubic-bezier(.2,.8,.2,1) calc(.2s + var(--i)*.03s) backwards}@keyframes nhCresce{from{transform:scaleY(0)}}
+.nhFl{display:grid;grid-template-columns:minmax(52px,max-content) minmax(0,1fr);column-gap:12px;row-gap:3px;align-items:center;margin-top:14px;font-size:14px;color:#c4c4c0}.nhFl>b{font:700 34px/1 var(--display);grid-row:1/3}.nhFl .tr{height:12px;display:block}.nhFl .tr i{display:block;height:100%;transform:skewX(-14deg);transform-origin:0 100%;border-radius:2px}
+.anima .nhFl .tr i{animation:nhLarga .6s cubic-bezier(.2,.8,.2,1) .3s backwards}@keyframes nhLarga{from{width:0}}
+.nhDett{display:flex;flex-direction:column;gap:10px}.nhDett>.kpi{margin:0}.nhDett .card h3{font-size:22px;color:#f4f4f2;letter-spacing:0}.nhDett>.infoBlocco h2{font-size:22px}
 .nhEntrB small{display:block;font-size:12px;color:#b4b4b0}.nhEntrB b{font:700 22px/1.15 var(--display);white-space:nowrap}
 .nh .su,.nh em.su{color:#3ccf74}.nh .giu,.nh em.giu{color:#ff8a80}.nhCk em{font-style:normal;font-weight:700}
 .nhGiri svg{display:block}
@@ -993,7 +1118,7 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhQuad b{font:700 27px/1 var(--display);margin-top:-24px;white-space:nowrap}.nhQuad span{font-weight:700;font-size:14px;margin-top:8px}.nhQuad small{font-size:12px;color:#b4b4b0}
 .nhTuttiDett{width:100%;min-height:62px;padding:10px 18px;display:flex;align-items:center;gap:12px;font-size:13px!important;line-height:1.35!important;color:#c4c4c0}.nhTuttiDett span{flex:1}.nhTuttiDett b{font-size:16px;color:#f4f4f2}.nhTuttiDett svg{width:20px;height:20px;transition:transform .2s;transform:rotate(90deg)}.nhTuttiDett[aria-expanded="true"] svg{transform:rotate(-90deg)}
 body.nhStaff .nhApri svg{width:24px;height:24px}
-@media (max-width:359px){body.nuova .top .nhSin img{width:62px}.nhOra{font-size:76px}.nhTit b{font-size:19px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhWodT h2{font-size:24px}}
+@media (max-width:359px){body.nuova .top .nhSin img{width:62px}.nhOra{font-size:76px}.nhTit b{font-size:19px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhMeda{column-gap:12px;padding:14px 14px 10px}.nhMedaT .nome{font-size:40px}.nhWodT h2{font-size:24px}}
 @media (max-width:319px){.nhSceltaT{flex-wrap:wrap}.nhOre b{font-size:28px}}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}
 `;

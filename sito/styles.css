@@ -596,3 +596,7 @@ body.tmPieno .tmArea>.riga{flex:none;width:100%;max-width:560px;align-self:cente
 .convenzioni .prezzi b{color:var(--acc, #ff6a00)}
 .convenzioni .azioniStudio{display:flex;flex-wrap:wrap;gap:6px}
 .convenzioni .azioniStudio .btn{margin:0;min-height:40px;text-decoration:none}
+/* rate: una tacca per rata */
+.rateB svg{display:block;height:auto}
+.rateB>div{display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:14px;color:var(--muted)}
+.rateB b{font-family:var(--display);font-size:22px;line-height:1;color:var(--ink,#f4f4f2)}.rateB .pag b{color:#3ccf74}

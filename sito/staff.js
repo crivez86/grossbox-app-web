@@ -1,5 +1,5 @@
 // GrossBox App – area staff: classi e appello, soci, cassa e rinnovi, palinsesto, impostazioni.
-import { imgSicura, SESSI, htmlSesso, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, euro2, dataIt, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, icona, RUOLI, htmlRicevuta, htmlDocumento, apiVeloce, posizioneTelefono, htmlBadge, htmlMedaglia, scaricaTesto, eMinorenne, conGenitore , htmlBio, API, vibra, htmlCerca, htmlCoach, caricaFotoStaff, scorriAllApertura, VERSIONE_WEB } from "/core.js?v=20261224i";
+import { htmlRateBarre, imgSicura, SESSI, htmlSesso, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, euro2, dataIt, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, icona, RUOLI, htmlRicevuta, htmlDocumento, apiVeloce, posizioneTelefono, htmlBadge, htmlMedaglia, scaricaTesto, eMinorenne, conGenitore , htmlBio, API, vibra, htmlCerca, htmlCoach, caricaFotoStaff, scorriAllApertura, VERSIONE_WEB } from "/core.js?v=20261224i";
 import { mostraAvvisoBadge, barraRitmo, numRitmo, messaggioRitmo } from "/socio.js?v=20261224i";
 import { htmlErgRiposo, descSchermo } from "/gare.js?v=20261224i";
 
@@ -780,7 +780,7 @@ schermi.socio = {
       ${futuro ? `<p style="margin:0"><span class="badge ok">${attivo ? "Rinnovo già pagato" : "Già pagato"}</span><br><b>${h(futuro.pianoNome)}</b><br><span class="muted small">dal ${dataIt(futuro.inizio)} al ${dataIt(futuro.fine)}</span>${puoDate() ? `<br><button class="btn sm" data-act="scadenzaAbbStaff" data-id="${futuro._id}" data-uid="${u._id}" style="margin-top:6px">Modifica date</button>` : ""}</p>` : ""}
       ${abbSosp ? htmlSospensioniStaff(abbSosp, sospInfo[abbSosp._id], u._id) : ""}
       ${htmlDopoScadenza(x.dopoScadenza)}
-      ${puo("cassa") ? htmlRateScheda(x.abbonamenti, u._id) : ""}
+      ${puo("cassa") ? htmlRateScheda(x.abbonamenti, u._id) + htmlRateAuto(x.rateAuto) : ""}
       ${htmlStoricoAbbonamenti(x.abbonamenti, u._id)}
       ${puo("cassa") ? `<button class="btn pri full" data-act="vendi" data-id="${u._id}">Rinnova / vendi abbonamento</button>` : ""}</div>
     <div class="card"><div class="riga tra"><h3>Certificato medico</h3>${badge(u.certScadenza && u.certScadenza >= o, `Valido al ${dataIt(u.certScadenza)}`, u.certScadenza ? `Scaduto ${dataIt(u.certScadenza)}` : "Mancante")}</div>
@@ -2641,6 +2641,11 @@ function grafico(titolo, righe, valore, formato, sottotitolo = "") {
     }).join("")}</div>
     <div class="etic">${righe.map((r) => `<span>${meseBreve(r.mese)}</span>`).join("")}</div></div>`;
 }
+// soci abbonati = lo stesso numero in Cockpit e Statistiche; staff, ingressi singoli, Wellhub, personal e sospesi si contano a parte
+export const testoAltri = (r) => {
+  const v = [[r.staff, "dello staff", "dello staff"], [r.dropin, "drop-in", "drop-in"], [r.wellhub, "Wellhub", "Wellhub"], [r.personal, "solo personal", "solo personal"], [r.sospesi, "sospeso", "sospesi"]].filter((x) => x[0]);
+  return v.length ? `a parte: ${v.map((x) => `${x[0]} ${x[0] === 1 ? x[1] : x[2]}`).join(", ")}` : "";
+};
 schermi.statistiche = {
   titolo: "Statistiche", get tab() { return daCockpit("statistiche") ? "cockpit" : "altro"; }, get indietro() { return daCockpit("statistiche") ? "cockpit" : "altro"; },
   carica: async () => {
@@ -2654,7 +2659,7 @@ schermi.statistiche = {
     const maxPiano = Math.max(1, ...st.perPiano.map((p) => p.incassoCent));
     return `<div class="seg" role="group" aria-label="Periodo">${[6, 12, 24].map((n) => `<button class="btn sm ${n === nM ? "pri" : ""}" data-act="statPeriodo" data-n="${n}">${n} mesi</button>`).join("")}</div>
       <div class="kpi">
-        <div><span class="small muted">Utenti con abbonamento attivo</span><b>${k.attiviOggi}</b><span class="tiny muted">su ${k.sociRegistrati} registrati</span></div>
+        ${k.ripartizione ? `<div><span class="small muted">Soci abbonati</span><b>${k.ripartizione.soci}</b><span class="tiny muted">${testoAltri(k.ripartizione)}</span></div>` : `<div><span class="small muted">Utenti con abbonamento attivo</span><b>${k.attiviOggi}</b><span class="tiny muted">su ${k.sociRegistrati} registrati</span></div>`}
         <div><span class="small muted">Incasso di ${MESI_LUNGHI[Number(st.oggi.slice(5, 7)) - 1]}</span><b>${euro(k.incassoMeseCent)}</b><span class="tiny muted">${delta === null ? "mese scorso: —" : `${delta >= 0 ? "▲" : "▼"} ${perc(Math.abs(delta))} sul mese scorso`}</span></div>
         <div><span class="small muted">Abbonamenti venduti nel mese</span><b>${k.venditeMese}</b><span class="tiny muted">di cui ${k.nuoviMese} ${k.nuoviMese === 1 ? "nuovo utente" : "nuovi utenti"}</span></div>
         <div><span class="small muted">In scadenza nei prossimi 30 giorni</span><b>${k.scadenze30}</b><span class="tiny muted">tasso di rinnovo ${tasso}</span></div>
@@ -5021,6 +5026,9 @@ const statoRata = (r, proroga) => {
   if (r.scad < o) return '<span class="badge warn">Scaduta</span>';
   return '<span class="badge ok">In regola</span>';
 };
+// annuale comprato online: addebito automatico Nexi ogni mese
+const htmlRateAuto = (x) => (x && x.tot > 1 ? `<div class="stack" style="gap:8px;border-top:1px solid var(--line);padding-top:10px"><div class="riga tra"><b>Rate · ${h(x.piano)}</b>${x.stato === "SOSPESO" ? '<span class="badge bad">Addebito fermo</span>' : '<span class="badge ok">Addebito automatico</span>'}</div>
+    ${htmlRateBarre(x.pagate, x.tot, { scaduta: x.stato === "SOSPESO" })}<span class="small muted">${x.pagate >= x.tot ? "Tutte pagate" : `${euro(x.cent)} al mese${x.prossima ? ` · prossimo addebito il ${dataIt(x.prossima)}` : ""}`}</span></div>` : "");
 function htmlRateScheda(lista, uid) {
   const o = oggi();
   const conRate = lista.filter((a) => a.stato !== "ANNULLATO" && a.conRate && Array.isArray(a.rate) && a.fine >= addGiorni(o, -60));
@@ -5032,6 +5040,7 @@ function htmlRateScheda(lista, uid) {
     const pro = a.rateProroga && a.rateProroga >= o ? a.rateProroga : "";
     return `<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px">
       <div class="riga tra"><b>Rate · ${h(a.pianoNome)}</b><span class="small muted">${pagate}/${a.rate.length} pagate</span></div>
+      ${htmlRateBarre(pagate, a.rate.length, { scaduta: !!r && r.scad < o })}
       ${r ? `<div class="riga tra"><span class="small">Prossima: rata ${r.n} · ${euro(r.cent)} · ${r.scad < o ? "scaduta il" : "scade il"} ${dataIt(r.scad)}</span>${statoRata(r, pro)}</div>` : statoRata(null)}
       ${pro ? `<span class="small muted">Proroga: non si blocca fino al ${dataIt(pro)}</span>` : ""}
       <details><summary class="small">Tutte le rate</summary><div class="stack" style="gap:4px;margin-top:6px">${a.rate.map((x) => `<div class="riga tra small" style="flex-wrap:nowrap"><span>Rata ${x.n} · ${dataIt(x.scad)} · ${euro(x.cent)}</span><span class="muted">${x.pagata ? `pagata ${dataIt(x.pagata)}${x.metodo && x.metodo !== "pregresso" ? ` · ${h(x.metodo)}` : x.metodo === "pregresso" ? " · prima dell'app" : ""}` : "da pagare"}</span></div>`).join("")}</div></details>
@@ -5122,6 +5131,7 @@ schermi.rate = {
     const r = S.cache.rateSt;
     const riga = (x) => `<div class="el" style="cursor:default;align-items:flex-start"><div class="cosa"><b>${h(x.nome)}</b><span class="small muted">${h(x.pianoNome)} · rata ${x.n}/${x.tot} · ${euro(x.cent)}</span>
       <span class="small">${x.scaduta ? `scaduta il ${dataIt(x.scad)} (${x.ritardo} ${x.ritardo === 1 ? "giorno" : "giorni"} fa)` : `scade il ${dataIt(x.scad)}`}${x.proroga ? ` · proroga al ${dataIt(x.proroga)}` : ""}</span>
+      <div style="margin-top:8px">${htmlRateBarre(x.pagate, x.tot, { scaduta: x.scaduta })}</div>
       <span class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" data-act="incassaRataStaff" data-id="${x.abbonamentoId}" data-n="${x.n}" data-tot="${x.tot}" data-cent="${x.cent}" data-piano="${h(`${x.nome} – ${x.pianoNome}`)}">Incassa</button>${x.telefono ? `<a class="btn sm" href="https://wa.me/${h(waNum(x.telefono))}?text=${encodeURIComponent(testoRata(x))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="btn sm ghost" data-act="apriSocio" data-id="${x.utenteId}">Scheda</button></span></div>
       ${x.bloccato ? '<span class="badge bad">Bloccato</span>' : x.scaduta ? '<span class="badge warn">Scaduta</span>' : ""}</div>`;
     const gruppo = (titolo, l, aperto) => (l.length ? `<details class="stack" ${aperto ? "open" : ""}><summary><b>${titolo} (${l.length})</b></summary><div class="lista" style="margin-top:8px">${l.map(riga).join("")}</div></details>` : "");
@@ -5143,6 +5153,8 @@ schermi.rate = {
       ${!r.righe.length ? `<p class="vuoto">Nessuna rata da incassare nell'app.${r.complete ? ` ${r.complete} ${r.complete === 1 ? "abbonamento a rate è" : "abbonamenti a rate sono"} già tutti pagati.` : ""}</p>` : ""}
       ${r.automatici.length ? `<div class="card" style="gap:8px"><h3 style="margin:0">Addebiti automatici Nexi fermi</h3><span class="small muted">Annuali comprati online: l'addebito della rata non è riuscito più volte. Contatta il cliente; per riprovare l'addebito rimetti contrattoStato = ATTIVO nel CMS (PagamentiNexi).</span>
         <div class="lista">${r.automatici.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(c.nome)}</b><span class="small muted">${h(c.piano)} · ${c.pagate}/${c.totali} rate pagate</span>${c.esito ? `<span class="tiny muted">${h(c.esito)}</span>` : ""}</div><span class="badge bad">Fermo</span></div>`).join("")}</div></div>` : ""}
+      ${(r.contratti || []).length ? `<div class="card" style="gap:10px"><h3 style="margin:0">Addebiti automatici</h3><span class="small muted">Annuali comprati online: la rata si addebita da sola ogni mese.</span>
+        <div class="lista">${r.contratti.map((c) => `<div class="el" style="cursor:default;display:block"><div class="riga tra" style="margin-bottom:8px"><b>${h(c.nome)}</b>${c.utenteId ? `<button class="btn sm ghost" data-act="apriSocio" data-id="${h(c.utenteId)}">Scheda</button>` : ""}</div>${htmlRateBarre(c.pagate, c.tot)}<span class="small muted" style="display:block;margin-top:6px">${h(c.piano)} · ${euro(c.cent)} al mese${c.prossima ? ` · prossimo addebito il ${dataIt(c.prossima)}` : ""}</span></div>`).join("")}</div></div>` : ""}
       <p class="small muted">Qui ci sono gli abbonamenti a rate venduti in Cassa o passati a rate dalla scheda utente. Gli annuali comprati online si addebitano da soli ogni mese.</p>`;
   },
 };
@@ -5282,8 +5294,8 @@ function htmlCockpit() {
       <span class="tiny muted infoTesto" hidden>Prenotazioni alle classi (presenti e prenotati, personal esclusi) di ogni settimana da lunedì a domenica, dalla più vecchia a sinistra. L'ultima barra, tratteggiata, è la settimana in corso (dal ${gg(sett[sett.length - 1].dal)}): conta anche le classi già prenotate dei prossimi giorni.${trend ? ` ${trend}.` : ""}</span>${barre}` : ""}</div>`;
   };
   const tiles = [
-    v.soci ? tile(se("statistiche", puo("statistiche")), "Abbonati attivi", c.attivi, `${c.scadenze7} in scadenza nei prossimi 7 giorni`, "",
-      trendSett(c.attiviSett, (n) => n, (n) => `${n} abbonati`, "Abbonati attivi a settimana", "Abbonati attivi (a tempo, personal e Wellhub esclusi) alla domenica di ogni settimana, dalla più vecchia a sinistra; per la settimana in corso sono quelli di oggi.")) : "",
+    v.soci ? tile(se("statistiche", puo("statistiche")), typeof c.soci === "number" ? "Soci abbonati" : "Abbonati attivi", typeof c.soci === "number" ? c.soci : c.attivi, `${typeof c.soci === "number" ? c.sociScadenze7 : c.scadenze7} in scadenza nei prossimi 7 giorni`, "",
+      trendSett(c.sociSett || c.attiviSett, (n) => n, (n) => `${n} abbonati`, "Abbonati a settimana", "Soci con l'abbonamento (staff, ingressi singoli, personal e Wellhub esclusi) alla domenica di ogni settimana, dalla più vecchia a sinistra; per la settimana in corso sono quelli di oggi.")) : "",
     v.incassi ? tile(se("contabilita", admin()), "Incassi del mese (app)", euro(Math.round(c.incassoMeseCent / 100) * 100), conf(c.incassoMeseCent, c.incassoPrecCent), "",
       trendSett(c.incassiSett, kEuro, (n) => euroT(n), "Incassi dell'app a settimana", "Incassi registrati nell'app (ricevute valide) di ogni settimana da lunedì a domenica, dalla più vecchia a sinistra.")) : "",
     v.rate ? tile(se("rate", puo("cassa")), "Rate", rateTot ? `${rateTot} scadut${rateTot === 1 ? "a" : "e"}` : "In regola", `${rateAp ? `${rateAp} su App Palestre · ` : ""}${c.rateBloccate ? `${c.rateBloccate} bloccat${c.rateBloccate === 1 ? "o" : "i"} · ` : ""}${c.rateSettimana} in scadenza in 7 giorni${c.contrattiFermi ? ` · ${c.contrattiFermi} addebiti Nexi fermi` : ""}`, c.rateBloccate || c.contrattiFermi || rateTot ? "bad" : "") : "",

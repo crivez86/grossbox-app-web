@@ -669,6 +669,18 @@ function sistemaDopoTastiera() {
 document.addEventListener("focusout", sistemaDopoTastiera);
 
 // ── Apri la porta dall'app: funziona solo davanti al box (controlla la posizione del telefono) ──
+// ── rate di un abbonamento: una tacca per rata; verdi quelle pagate, arancione la prossima (rossa se scaduta), grigie le altre ──
+export function htmlRateBarre(pagate, tot, { scaduta = false } = {}) {
+  const T = Math.max(1, Math.min(36, Math.round(Number(tot) || 1))), P = Math.max(0, Math.min(T, Math.round(Number(pagate) || 0))), M = T - P;
+  const W = 320, g = W / T, l = Math.max(3, g - Math.min(6, g * .24)), s = Math.min(7, l * .35);
+  let b = "";
+  for (let i = 0; i < T; i++) {
+    const x = i * g, d = `M${x.toFixed(1)} 30L${(x + s).toFixed(1)} 4h${(l - s).toFixed(1)}L${(x + l - s).toFixed(1)} 30z`;
+    b += `<path d="${d}" fill="${i < P ? "#3ccf74" : i === P ? (scaduta ? "#ff5d52" : "#fd7205") : "#3a3a3f"}"${i === P && !scaduta ? ' fill-opacity=".95"' : ""}/>`;
+  }
+  return `<div class="rateB" role="img" aria-label="${P} ${P === 1 ? "rata pagata" : "rate pagate"} su ${T}, ${M ? `${M === 1 ? "ne manca 1" : `ne mancano ${M}`}` : "tutte pagate"}"><svg aria-hidden="true" width="100%" viewBox="0 0 ${W} 34">${b}</svg>
+    <div aria-hidden="true"><span class="pag"><b>${P}</b> ${P === 1 ? "pagata" : "pagate"}</span><span>${M ? `<b>${M}</b> ${M === 1 ? "mancante" : "mancanti"}` : ""}</span></div></div>`;
+}
 export const htmlApriPorta = () => (S.utente ? `<button class="btn pri full apriPorta" data-act="apriPorta">${icona("porta")}<span>Apri la porta</span></button>` : "");
 const nativa = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
 function erroreGps(e) {

@@ -1,5 +1,5 @@
 // GrossBox App – area socio: palinsesto, prenotazioni, abbonamento con Nexi, profilo.
-import { eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
+import { eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
 import { aggiornaMe } from "/app.js?v=20261224i";
 
 // ── Palinsesto ──
@@ -334,7 +334,7 @@ schermi.abbonamento = {
     // pacchetti Personal: crediti dei personal training, separati dall'abbonamento delle classi
     const pt = av.personal ? `<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Personal training</h3><span class="badge ${av.personal.crediti ? "ok" : "warn"}">${av.personal.crediti} ${av.personal.crediti === 1 ? "credito" : "crediti"}</span></div>
       <span class="small muted">${h(av.personal.pacchetti.join(", "))}${av.personal.fine ? ` · validi fino al ${dataIt(av.personal.fine)}` : ""}</span></div>` : "";
-    return `${stato}${htmlRateSocio(av.rata, a)}${prossimo}${htmlSospensioniSocio(av.sospensioni)}${pt}<div>${tess}</div>
+    return `${stato}${htmlRateSocio(av.rata, a, av.rateAuto)}${prossimo}${htmlSospensioniSocio(av.sospensioni)}${pt}<div>${tess}</div>
       <button class="btn pri full" data-act="apriRinnovo">${a ? "Rinnova abbonamento" : "Acquista abbonamento"}</button>
       <h3>Pagamenti e ricevute</h3>
       ${p.pagamenti.length ? `<div class="lista">${p.pagamenti.map((r) => `<button class="el" data-act="apriRicevuta" data-id="${r._id}">
@@ -344,13 +344,18 @@ schermi.abbonamento = {
 };
 
 // ── Abbonamento a rate: prossima rata da pagare con Nexi (dall'app) o in segreteria ──
-function htmlRateSocio(ra, a) {
+// annuale comprato online: le rate si addebitano da sole ogni mese sulla carta
+export const testoRateAuto = (x) => (x.stato === "SOSPESO" ? "L'ultimo addebito non è riuscito: scrivi allo staff per sistemare la carta." : x.pagate >= x.tot ? "Hai pagato tutte le rate." : `Prossimo addebito ${x.prossima ? `il ${dataIt(x.prossima)}` : "a breve"}: ${euro(x.cent)}, in automatico sulla tua carta.`);
+function htmlRateSocio(ra, a, auto) {
   const rate = a && a.conRate && Array.isArray(a.rate) ? a.rate : null;
+  if (!ra && !rate && auto && auto.tot > 1) return `<div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Rate</h3>${auto.stato === "SOSPESO" ? '<span class="badge bad">Addebito fermo</span>' : auto.pagate >= auto.tot ? '<span class="badge ok">Tutte pagate</span>' : '<span class="badge ok">In regola</span>'}</div>
+    ${htmlRateBarre(auto.pagate, auto.tot, { scaduta: auto.stato === "SOSPESO" })}<span class="small muted">${h(auto.piano)}${auto.dal && auto.dal > oggi() ? ` dal ${dataIt(auto.dal)}` : ""}. ${testoRateAuto(auto)}</span></div>`;
   if (!ra && !rate) return "";
-  if (!ra) return `<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Rate</h3><span class="badge ok">Tutte pagate</span></div><span class="small muted">${rate.length} rate pagate su ${rate.length}.</span></div>`;
+  if (!ra) return `<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Rate</h3><span class="badge ok">Tutte pagate</span></div>${htmlRateBarre(rate.length, rate.length)}</div>`;
   const stato = ra.bloccato ? '<span class="badge bad">Non pagata</span>' : ra.scaduta ? '<span class="badge warn">Scaduta</span>' : `<span class="badge">Scade il ${dataIt(ra.scad)}</span>`;
   const elenco = rate ? `<details style="margin-top:4px"><summary class="small">Tutte le rate</summary><div class="stack" style="gap:4px;margin-top:6px">${rate.map((r) => `<div class="riga tra small"><span>Rata ${r.n} · ${dataIt(r.scad)}</span><span>${euro(r.cent)} ${r.pagata ? '<span class="badge ok">Pagata</span>' : r.n === ra.n && ra.scaduta ? '<span class="badge warn">Da pagare</span>' : '<span class="badge">Da pagare</span>'}</span></div>`).join("")}</div></details>` : "";
-  return `<div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Rate</h3><span class="small muted">${ra.pagate} pagate su ${ra.tot}</span></div>
+  return `<div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Rate</h3><span class="small muted">${ra.pagate} su ${ra.tot}</span></div>
+    ${htmlRateBarre(ra.pagate, ra.tot, { scaduta: ra.scaduta })}
     <div class="riga tra"><div><b>Rata ${ra.n}/${ra.tot} · ${euro(ra.cent)}</b><br><span class="small muted">${ra.scaduta ? "Scaduta" : "Scade"} il ${dataIt(ra.scad)}</span></div>${stato}</div>
     ${ra.bloccato ? '<div class="avviso bad"><div>Finché la rata non è pagata non puoi prenotare le classi né entrare al box. Appena la paghi si sblocca tutto.</div></div>'
       : ra.scaduta ? `<div class="avviso warn"><div>${ra.proroga ? `Lo staff ti ha concesso tempo fino al ${dataIt(ra.proroga)}.` : `Pagala entro il ${dataIt(addGiorni(ra.bloccoDal, -1))}: dal giorno dopo prenotazioni e ingresso si bloccano.`}</div></div>` : ""}
