@@ -1994,8 +1994,15 @@ function htmlListaUso() {
 const daAggiornare = (p) => (p.app || []).some((a) => !a.versione || a.versione < VERSIONE_WEB);
 const htmlVersioni = (p) => (p.app || []).map((a) => {
   const vecchia = !a.versione || a.versione < VERSIONE_WEB;
-  return `<span class="small" style="display:block;${vecchia ? "color:var(--warn,#d9a400)" : ""}">${NOMI_DISP[a.dispositivo] || a.dispositivo}${a.versioneApp ? ` ${h(a.versioneApp)}` : ""} · ${a.versione ? `file ${h(a.versione)}` : "versione vecchia (prima del 4/12)"}${vecchia ? " · da aggiornare" : ""}</span>`;
+  return `<span class="small" style="display:block;${vecchia ? "color:var(--warn,#d9a400)" : ""}">${NOMI_DISP[a.dispositivo] || a.dispositivo}${a.so ? ` ${h(a.so)}` : ""}${a.versioneApp ? ` · app ${h(a.versioneApp)}` : ""} · ${a.versione ? `file ${h(a.versione)}` : "versione vecchia (prima del 4/12)"}${vecchia ? " · da aggiornare" : ""}</span>`;
 }).join("");
+// quanti telefoni per ogni versione di Android (si riempie man mano che riaprono l'app)
+function htmlAndroid(persone) {
+  const n = {}; let senza = 0;
+  persone.forEach((p) => (p.app || []).filter((a) => a.dispositivo === "android").forEach((a) => { const v = String(a.so || "").split(".")[0]; if (v) n[v] = (n[v] || 0) + 1; else senza++; }));
+  const l = Object.keys(n).sort((a, b) => b - a);
+  return l.length ? `<p class="small muted" style="margin-top:6px">Versioni di Android: ${l.map((v) => `<b>${h(v)}</b> (${n[v]})`).join(", ")}${senza ? `, da rilevare ${senza}` : ""}.</p>` : "";
+}
 schermi.usoApp = {
   titolo: "Chi usa l'app", tab: "altro", indietro: "altro",
   carica: async () => { S.cache.usoApp = await api("usoApp"); },
@@ -2007,7 +2014,7 @@ schermi.usoApp = {
     return `<div class="card"><h3>${u.soci} utenti su ${u.totSoci} hanno fatto l'accesso</h3>
         <p class="small muted">${u.persone.length - u.soci} dello staff · iPhone ${u.ios} · Android ${u.android} · Browser ${u.web}</p>
         <p class="small muted">Il dispositivo e l'ora si vedono da quando la persona riapre l'app con l'ultima versione; prima compare solo il giorno.</p>
-        <p class="small muted" style="margin-top:6px">Versione in uso adesso: <b>${h(VERSIONE_WEB)}</b>. Per iPhone e Android si vede anche la versione dell'app installata: chi ha i file più vecchi va invitato ad aggiornare l'app dallo store.</p></div>
+        <p class="small muted" style="margin-top:6px">Versione in uso adesso: <b>${h(VERSIONE_WEB)}</b>. Per iPhone e Android si vede anche la versione dell'app installata: chi ha i file più vecchi va invitato ad aggiornare l'app dallo store.</p>${htmlAndroid(u.persone)}</div>
       <div class="filtri">${chip("tutti", "Tutti")}${chip("ios", "iPhone")}${chip("android", "Android")}${chip("web", "Browser")}${chip("staff", "Staff")}${nVecchie ? chip("vecchie", `Da aggiornare (${nVecchie})`) : ""}</div>
       <input type="search" id="cercaUso" placeholder="Cerca per nome o cognome" autocomplete="off" value="${h(S.cache.qUso || "")}" style="margin-bottom:8px">
       <div id="listaUso">${htmlListaUso()}</div>`;

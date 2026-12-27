@@ -227,6 +227,24 @@ try { versioneNativa = localStorage.getItem("gbVerApp") || ""; } catch (e) { /* 
     if (i && i.version) { versioneNativa = `${i.version}${i.build ? ` (${i.build})` : ""}`; localStorage.setItem("gbVerApp", versioneNativa); }
   } catch (e) { /* niente */ }
 })();
+// versione di Android (es. "13"), per capire i problemi che capitano solo su alcuni telefoni. I browser recenti nel testo
+// scrivono sempre "Android 10; K": lì vale solo la versione chiesta a parte. Si manda il numero, non il modello del telefono
+let versioneSo = "";
+try { versioneSo = localStorage.getItem("gbVerSo") || ""; } catch (e) { /* niente */ }
+(async () => {
+  try {
+    const ua = navigator.userAgent || "", m = /Android (\d{1,2}(?:\.\d{1,2}){0,2})/.exec(ua);
+    if (!m) { versioneSo = ""; return; }
+    let v = /Android 10; K\)/.test(ua) ? "" : m[1];
+    const d = navigator.userAgentData;
+    if (d && typeof d.getHighEntropyValues === "function") {
+      const x = await d.getHighEntropyValues(["platformVersion"]).catch(() => null);
+      if (x && /^[1-9]\d?(\.\d{1,2}){0,2}$/.test(x.platformVersion || "")) v = x.platformVersion;
+    }
+    v = v.replace(/(\.0)+$/, "");
+    if (v) { versioneSo = v; localStorage.setItem("gbVerSo", v); }
+  } catch (e) { /* niente */ }
+})();
 // 25/12/2026, prestazioni: le letture che partono nello stesso istante (apertura dell'app, cockpit, schermate con più
 // riquadri) vanno al server in una sola richiesta "multi". Se il server non la conosce si manda una richiesta per volta.
 // kpiBox e statistiche restano fuori: sono lente la prima volta e farebbero aspettare le altre
@@ -241,7 +259,7 @@ async function chiamaUna(corpo) {
   return res.json();
 }
 function chiama(azione, dati) {
-  const corpo = { ...dati, azione, token: S.token, dev: dispositivo(), ver: VERSIONE_WEB, app: versioneNativa };
+  const corpo = { ...dati, azione, token: S.token, dev: dispositivo(), ver: VERSIONE_WEB, app: versioneNativa, so: versioneSo };
   if (lottoNo || !S.token || !LOTTO.has(azione)) return chiamaUna(corpo);
   return new Promise((ok, ko) => {
     if (!codaLotto) { codaLotto = []; setTimeout(inviaLotto, 0); }
@@ -259,8 +277,8 @@ async function inviaPezzo(pezzo) {
   const c = pezzo[0].corpo;
   let r;
   try {
-    r = await chiamaUna({ azione: "multi", token: c.token, dev: c.dev, ver: c.ver, app: c.app,
-      richieste: pezzo.map(({ corpo }) => { const { token, dev, ver, app, ...resto } = corpo; return resto; }) });
+    r = await chiamaUna({ azione: "multi", token: c.token, dev: c.dev, ver: c.ver, app: c.app, so: c.so,
+      richieste: pezzo.map(({ corpo }) => { const { token, dev, ver, app, so, ...resto } = corpo; return resto; }) });
   } catch (e) { pezzo.forEach((x) => x.ko(e)); return; }
   if (r && r.ok && Array.isArray(r.risultati) && r.risultati.length === pezzo.length) {
     pezzo.forEach((x, i) => (r.risultati[i] && r.risultati[i].codice === "LOTTO" ? una(x) : x.ok(r.risultati[i] || { ok: false, errore: "Errore" })));
