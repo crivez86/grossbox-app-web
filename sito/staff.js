@@ -5260,7 +5260,8 @@ function htmlCockpit() {
   // rate scadute anche su App Palestre (lette dal robot del Raspberry), oltre a quelle dei piani dell'app
   const rateAp = ((S.cache.rateAp && S.cache.rateAp.lista) || []).length;
   const rateTot = (c.rateScadute || 0) + rateAp;
-  const conf = (a, b) => (b ? `${a >= b ? "▲" : "▼"} ${Math.round((Math.abs(a - b) / b) * 100)}% sullo stesso periodo del mese scorso` : "mese scorso: —");
+  // se un mese fa non c'era quasi niente il confronto non dice nulla
+  const conf = (a, b) => (b && a / b > 4 ? "un mese fa l'app era appena partita" : b ? `${a >= b ? "▲" : "▼"} ${Math.round((Math.abs(a - b) / b) * 100)}% sullo stesso periodo del mese scorso` : "mese scorso: —");
   const bu = c.budget || {};
   const tondo = (cent) => euro(Math.round(cent / 100) * 100);
   // il riquadro apre la sezione solo a chi ci può entrare
@@ -5294,7 +5295,7 @@ function htmlCockpit() {
       <span class="tiny muted infoTesto" hidden>Prenotazioni alle classi (presenti e prenotati, personal esclusi) di ogni settimana da lunedì a domenica, dalla più vecchia a sinistra. L'ultima barra, tratteggiata, è la settimana in corso (dal ${gg(sett[sett.length - 1].dal)}): conta anche le classi già prenotate dei prossimi giorni.${trend ? ` ${trend}.` : ""}</span>${barre}` : ""}</div>`;
   };
   const tiles = [
-    v.soci ? tile(se("statistiche", puo("statistiche")), typeof c.soci === "number" ? "Soci abbonati" : "Abbonati attivi", typeof c.soci === "number" ? c.soci : c.attivi, `${typeof c.soci === "number" ? c.sociScadenze7 : c.scadenze7} in scadenza nei prossimi 7 giorni`, "",
+    v.soci && v.incassi ? tile(se("statistiche", puo("statistiche")), typeof c.soci === "number" ? "Soci abbonati" : "Abbonati attivi", typeof c.soci === "number" ? c.soci : c.attivi, `${typeof c.soci === "number" ? c.sociScadenze7 : c.scadenze7} in scadenza nei prossimi 7 giorni`, "",
       trendSett(c.sociSett || c.attiviSett, (n) => n, (n) => `${n} abbonati`, "Abbonati a settimana", "Tutte le persone con un abbonamento attivo (anche staff, drop-in, On-Ramp e Wellhub; esclusi i sospesi) alla domenica di ogni settimana, dalla più vecchia a sinistra; per la settimana in corso sono quelli di oggi.")) : "",
     v.incassi ? tile(se("contabilita", admin()), "Incassi del mese (app)", euro(Math.round(c.incassoMeseCent / 100) * 100), conf(c.incassoMeseCent, c.incassoPrecCent), "",
       trendSett(c.incassiSett, kEuro, (n) => euroT(n), "Incassi dell'app a settimana", "Incassi registrati nell'app (ricevute valide) di ogni settimana da lunedì a domenica, dalla più vecchia a sinistra.")) : "",
@@ -5304,8 +5305,8 @@ function htmlCockpit() {
     v.incassi ? tile(se("contabilita", admin()), "Gestionale, questo mese", bu.ok ? tondo(bu.entrateMese - bu.usciteMese) : "—", bu.ok ? `entrate ${tondo(bu.entrateMese)}${bu.entrate ? ` (budget ${tondo(bu.entrate)})` : ""} · uscite ${tondo(bu.usciteMese)}${bu.uscite ? ` (budget ${tondo(bu.uscite)})` : ""}` : "gestionale non raggiungibile") : "",
   ].filter(Boolean);
   if (!tiles.length) return "";
-  return `<div class="kpi">${tiles.join("")}</div>
-    <span class="tiny muted">${v.soci ? `${c.nuoviMese} ${c.nuoviMese === 1 ? "nuovo iscritto" : "nuovi iscritti"} nel mese · ` : ""}aggiornato alle ${new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</span>`;
+  return `<div class="kpi"${tiles.length === 1 ? ' style="grid-template-columns:1fr"' : ""}>${tiles.join("")}</div>
+    <span class="tiny muted">${v.soci && v.incassi ? `${c.nuoviMese} ${c.nuoviMese === 1 ? "nuovo iscritto" : "nuovi iscritti"} nel mese · ` : ""}aggiornato alle ${new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</span>`;
 }
 
 // ── Salute del box (admin, o chi ha "Cockpit: salute del box"): ricavo ricorrente, abbandoni, margine, valore di un socio, autonomia di cassa ──

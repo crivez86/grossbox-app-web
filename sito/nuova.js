@@ -349,12 +349,15 @@ document.addEventListener("visibilitychange", () => {
   const v = numeroVai();
   schermi.homeSocio.carica().then(() => { if (numeroVai() === v) seCambiata(); }).catch(() => { /* resta quello che si vede */ });
 });
-// Cockpit: a mezzanotte cambia la data in alto, e al rientro si riprendono i numeri
+// Cockpit: a mezzanotte cambia la data in alto, le classi seguono l'orologio, e al rientro si riprendono i numeri
 let cockpitIl = 0;
 const cockpitVivo = () => attiva() && S.schermo === "cockpit" && document.visibilityState === "visible" && !document.getElementById("velo") && !!document.querySelector("#app .nhCk");
 function dataCockpit() {
   if (!cockpitVivo()) return;
   if (dataInAlto !== oggi()) ridisegnaChrome();
+  const c = document.querySelector('#app [data-k="staff"]'), t = document.createElement("template");
+  try { t.innerHTML = vedeConti() ? "" : htmlRiempimento(); } catch (e) { return; }
+  if (c && t.content.firstElementChild && t.content.firstElementChild.innerHTML !== c.innerHTML) c.replaceWith(t.content.firstElementChild);
 }
 document.addEventListener("visibilitychange", () => {
   if (!cockpitVivo() || Date.now() - cockpitIl < 60000) return;
@@ -478,6 +481,27 @@ let staffVestito = false;
 const puoStaff = (k) => S.utente.ruolo === "admin" || !!(S.utente.permessi && S.utente.permessi[k]);
 const scorciatoie = () => [["cassa", "Cassa", "euro", "cassa"], ["contabilita", "Contabilità", "rendiconto", ""], ["statistiche", "Statistiche", "grafico", "statistiche"]].filter((x) => (x[3] ? puoStaff(x[3]) : S.utente.ruolo === "admin"));
 const htmlScorciatoie = () => { const v = scorciatoie(); return v.length ? `<div class="nhScorc" role="group" aria-label="Strumenti">${v.map(([to, n, ic]) => `<button type="button" data-act="ckApri" data-to="${to}">${icona(ic)}<span>${n}</span></button>`).join("")}</div>` : ""; };
+// chi non vede i conti (Accessi dello staff → Incassi e gestionale) trova quanto sono piene le classi e le presenze, senza il numero dei soci
+const vedeConti = () => !!((S.cache.crusc || {}).vede || {}).incassi;
+// riempimento delle classi con il coach: domani (o il primo giorno con classi), e con un tocco oggi. Una tacca per posto
+const giorniClassi = () => ((S.cache.ckPal || {}).giorni || []).map((g) => ({ data: g.data, chiusura: g.chiusura, classi: g.chiusura ? [] : g.classi.filter((c) => !c.annullata && guidata(c)) }));
+function svgPosti(n, posti) {
+  const N = Math.max(1, Math.min(24, posti)), pieni = n >= posti ? N : Math.min(N - 1, Math.max(n ? 1 : 0, Math.round((n / Math.max(1, posti)) * N))), p = 240 / N, l = Math.max(4, p - 3.4);
+  return `<svg aria-hidden="true" viewBox="0 0 246 22" preserveAspectRatio="none">${Array.from({ length: N }, (_, k) => { const x = k * p, q = (k + 1) / N; return `<path d="M${x.toFixed(1)} 22L${(x + 5).toFixed(1)} 0h${l.toFixed(1)}l-5 22z" fill="${k >= pieni ? "#38383d" : q <= 1 / 3 ? "#f4f4f2" : q <= 2 / 3 ? "#ffc23d" : "#fd7205"}"/>`; }).join("")}</svg>`;
+}
+function htmlRiempimento() {
+  const l = giorniClassi(), o = oggi(), dom = addGiorni(o, 1), prossimo = l.find((g) => g.data > o && g.classi.length), og = l.find((g) => g.data === o);
+  if (!l.length) return "";
+  const vistaOggi = S.cache.ckGiorno === "oggi" && og && og.classi.length, g = vistaOggi ? og : prossimo;
+  if (!g) return "";
+  const tot = g.classi.reduce((t, c) => t + (Number(c.prenotati) || 0), 0), posti = g.classi.reduce((t, c) => t + (Number(c.posti) || 0), 0), nome = vistaOggi ? "Oggi" : g.data === dom ? "Domani" : maiusc(giornoLungo(g.data));
+  return `<section class="nhC nhRiemp" data-k="staff" aria-label="Riempimento delle classi: ${h(nome)}">
+    <div class="nhRiempT"><h2>${h(nome)}${nome === "Oggi" || nome === "Domani" ? `<small>${h(giornoLungo(g.data))}</small>` : ""}</h2>${og && og.classi.length ? `<div class="nhModo" role="group" aria-label="Scegli il giorno">${[["oggi", "Oggi"], ["poi", prossimo && prossimo.data !== dom ? maiusc(giornoBreve(prossimo.data)) : "Domani"]].map(([k, t]) => `<button type="button" data-act="ckGiorno" data-k="${k}" aria-pressed="${(k === "oggi") === !!vistaOggi}">${h(t)}</button>`).join("")}</div>` : ""}</div>
+    <p class="nhRiempS"><b class="nhGrosso">${tot}</b><span>${tot === 1 ? "iscritto" : "iscritti"} su ${posti} posti</span></p>
+    <div class="nhRiempL">${g.classi.map((c) => { const n = Number(c.prenotati) || 0, p = Number(c.posti) || 0, att = Number(c.attesa) || 0, via = finita(c); return `<button type="button"${via ? ' class="via"' : ""} data-act="apriAppello" data-slot="${h(c.slotId)}" data-data="${h(c.data)}" aria-label="${h(c.ora)} ${h(c.tipo)}, ${n} iscritti su ${p}${att ? `, ${att} in attesa` : ""}: vedi chi c'è">
+      <b class="ora">${h(c.ora)}</b><span class="nm"><b>${h(c.tipo)}</b>${c.coach ? ` · ${h(String(c.coach).split(" ")[0])}` : " · coach da assegnare"}</span><span class="n${n >= p && p ? " piena" : ""}"><b>${n}</b>/${p}</span>${svgPosti(n, p)}${n >= p && p ? `<small>Completa${att ? ` · ${att} in attesa` : ""}</small>` : ""}</button>`; }).join("")}</div></section>`;
+}
+azioni.ckGiorno = (el) => { S.cache.ckGiorno = el.dataset.k; vibra(); ridisegna(); };
 const alBoxN = () => { const b = S.cache.alBox; return b && Array.isArray(b.persone) ? b.persone.length : null; };
 async function contaAlBox() {
   try { S.cache.alBox = await api("alBox"); } catch (e) { return; }
@@ -567,8 +591,10 @@ function svgAndamento(sett, col) {
 function htmlNumeri(c) {
   if (!(c.vede || {}).soci) return "";
   const apri = puoStaff("statistiche"), soci = typeof c.soci === "number", conf = confronto(c.presenzeMese, c.presenzePrec), gg = Number(String(c.oggi || oggi()).slice(8, 10));
+  const pres = `<div class="nhC nhNumero"><span>Presenze del mese</span><b class="nhGrosso">${c.presenzeMese}</b>${svgAndamento(c.settimane || [], "#ffc23d")}<small>${conf ? `${conf} sul mese scorso` : `in media ${Math.round(c.presenzeMese / Math.max(1, gg))} al giorno`}</small></div>`;
+  if (!vedeConti()) return `<div class="nhDue nhUno">${pres}</div>`;
   return `<div class="nhDue"><${apri ? 'button type="button" data-act="ckApri" data-to="statistiche"' : "div"} class="nhC nhNumero"><span>Soci abbonati</span><b class="nhGrosso">${soci ? c.soci : c.attivi}</b>${svgAndamento((soci ? c.sociSett : c.attiviSett) || [], "#fd7205")}<small>${soci ? c.sociScadenze7 : c.scadenze7} in scadenza in 7 giorni</small></${apri ? "button" : "div"}>
-    <div class="nhC nhNumero"><span>Presenze del mese</span><b class="nhGrosso">${c.presenzeMese}</b>${svgAndamento(c.settimane || [], "#ffc23d")}<small>${conf ? `${conf} sul mese scorso` : `in media ${Math.round(c.presenzeMese / Math.max(1, gg))} al giorno`}</small></div></div>`;
+    ${pres}</div>`;
 }
 // quadranti della salute del box: arco colorato, verde / giallo / rosso con le stesse soglie delle schede sotto
 function svgQuadrante(q, col) {
@@ -635,6 +661,7 @@ function senzaIncassiApp(html) {
 function htmlCockpitNuovo(vecchio) {
   const c = S.cache.crusc || {}, pz = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
   const ora = new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  if (!vedeConti()) return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlRiempimento)}${pz(htmlScorciatoie)}${pz(() => htmlNumeri(c))}</div>`;
   return `<div class="nh nhCk">${pz(() => htmlDaFare(c))}${pz(htmlScorciatoie)}${pz(() => htmlEntrate(c))}${pz(() => ((c.vede || {}).incassi ? htmlAnno(S.cache.kpi) : ""))}${pz(() => htmlNumeri(c))}${pz(() => htmlFlusso(S.cache.kpi))}${pz(() => htmlSalute(S.cache.kpi))}
     <button type="button" class="nhC nhTuttiDett" data-act="nhDettagli" aria-expanded="${!!S.cache.ckDett}"><span><b>Tutti i dettagli</b><br>Grafici, tabelle e spiegazioni · aggiornato alle ${ora}</span>${icona("chev")}</button></div>
     ${S.cache.ckDett ? senzaIncassiApp(vecchio) : ""}`;
@@ -649,6 +676,7 @@ function vestiStaff() {
     d.carica = async (...a) => {
       if (!attiva()) return o.carica(...a);
       await o.carica(...a);
+      if (!vedeConti()) S.cache.ckPal = await leggi("palinsesto", { dal: oggi(), giorni: 8 }) || S.cache.ckPal;
       unisciEntrate(S.cache.crusc, S.cache.kpi);
       cockpitIl = Date.now();
       contaAlBox();
@@ -1098,13 +1126,18 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhEntrB small{display:block;font-size:12px;color:#b4b4b0}.nhEntrB b{font:700 22px/1.15 var(--display);white-space:nowrap}
 .nh .su,.nh em.su{color:#3ccf74}.nh .giu,.nh em.giu{color:#ff8a80}.nhCk em{font-style:normal;font-weight:700}
 .nhGiri svg{display:block}
-.nhDue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.nhDue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.nhDue.nhUno{grid-template-columns:minmax(0,1fr)}.nhUno .nhNumero{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;column-gap:14px}.nhUno .nhNumero svg{grid-column:2;grid-row:1/4}
 .nhNumero{padding:14px 16px 12px;display:flex;flex-direction:column;gap:6px;color:#d0d0cc;font-size:14px!important;min-width:0}.nhNumero>span{font-weight:600}.nhNumero .nhGrosso{color:#f4f4f2}.nhNumero small{font-size:13px;color:#b4b4b0;line-height:1.25}
 .nhAnd{display:block;margin:0 -4px}
 .nhSalute{padding:16px 18px}.nhSalute h2{font-size:22px;margin-bottom:12px}
 .nhSalute>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 14px}
 .nhQuad{display:flex;flex-direction:column;align-items:center;text-align:center;line-height:1.2}.nhQuad svg{width:118px;display:block}
 .nhQuad b{font:700 27px/1 var(--display);margin-top:-24px;white-space:nowrap}.nhQuad span{font-weight:700;font-size:14px;margin-top:8px}.nhQuad small{font-size:12px;color:#b4b4b0}
+.nhRiemp{padding:16px 14px 8px}.nhRiempT{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 4px}.nhRiempT h2{margin:0;font-size:28px;line-height:1.05}.nhRiempT h2 small{display:block;font:600 14px/1.3 var(--body);text-transform:none;letter-spacing:0;color:#b4b4b0}
+.nhRiempS{display:flex;align-items:baseline;gap:9px;margin:8px 4px 6px;color:#c4c4c0;font-size:15px}.nhRiempS .nhGrosso{font-size:50px;color:#fd7205;transform:skewX(-9deg)}
+.nhRiempL button{width:100%;min-height:62px;padding:11px 4px;border:0;border-top:1px solid #303035;background:none;color:#f4f4f2;text-align:left;display:grid;grid-template-columns:66px minmax(0,1fr) auto;column-gap:10px;row-gap:7px;align-items:center}
+.nhRiempL .ora{font:700 28px/1 var(--display);grid-row:1/3;align-self:center}.nhRiempL .nm{font-size:14px;line-height:1.3;color:#c4c4c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nhRiempL .nm b{color:#f4f4f2;font-weight:700}
+.nhRiempL .n{font:700 17px/1 var(--display);color:#b4b4b0}.nhRiempL .n b{font-size:25px;color:#f4f4f2}.nhRiempL .n.piena b{color:#fd7205}.nhRiempL svg{grid-column:2/4;width:100%;height:18px;display:block}.nhRiempL small{grid-column:2/4;font-size:13px;color:#ffb06b;font-weight:600}.nhRiempL .via{opacity:.55}
 .nhTuttiDett{width:100%;min-height:62px;padding:10px 18px;display:flex;align-items:center;gap:12px;font-size:13px!important;line-height:1.35!important;color:#c4c4c0}.nhTuttiDett span{flex:1}.nhTuttiDett b{font-size:16px;color:#f4f4f2}.nhTuttiDett svg{width:20px;height:20px;transition:transform .2s;transform:rotate(90deg)}.nhTuttiDett[aria-expanded="true"] svg{transform:rotate(-90deg)}
 body.nhStaff .nhApri svg{width:24px;height:24px}
 @media (max-width:359px){body.nuova .top .nhSin img{width:62px}.nhOra{font-size:76px}.nhTit b{font-size:19px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhMeda{column-gap:12px;padding:14px 14px 10px}.nhMedaT .nome{font-size:40px}.nhWodT h2{font-size:24px}}
