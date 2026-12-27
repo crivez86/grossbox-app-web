@@ -439,8 +439,12 @@ function htmlScelta(motivo) {
       <span class="prezzo">${euro(p.prezzoCent)}${p.rate ? '<small class="tiny">/mese</small>' : ""}</span></label>`).join("") || '<p class="vuoto">Nessun abbonamento acquistabile online al momento.</p>'}</div>
     <label class="campo" id="campoData">Data di partenza<input type="date" name="dataPartenza" min="${oggi()}" max="${addGiorni(oggi(), 90)}" value="${oggi()}"></label>
     <label class="check" id="campoRic" hidden><input type="checkbox" name="consensoRicorrente"><span>Accetto l'addebito automatico delle rate mensili successive sulla stessa carta (11 rate, ognuna con la sua ricevuta).</span></label>
+    <div class="campo" id="campoCodice" hidden><label for="codiceSconto">Hai un codice sconto?</label>
+      <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="text" id="codiceSconto" class="maiusc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Scrivilo qui" style="flex:1;min-width:0"><button type="button" class="btn" data-act="applicaCodice">Applica</button></div>
+      <p class="small" id="esitoCodice" role="status" style="margin:0"></p></div>
     <div class="card" style="gap:6px"><div class="riga tra small"><span>Abbonamento</span><span id="tAbb"></span></div>
       <div class="riga tra small" id="rigaTess" hidden><span>Tesseramento anno sportivo</span><span id="tTess"></span></div>
+      <div class="riga tra small" id="rigaSconto" hidden style="color:var(--ok)"><span id="nSconto"></span><b id="tSconto"></b></div>
       <div class="sep"></div><div class="totale"><span>Totale</span><span id="tTot"></span></div></div>
     <div id="campoFascia" hidden>${htmlSceltaFascia(u.fipeFascia)}</div>
     <p class="errore" role="alert" id="errRinnovo"></p>
@@ -456,14 +460,32 @@ function aggiornaTotale() {
   const u = S.utente;
   const tess = !piano.senzaTesseramento && (!u.tessScadenza || u.tessScadenza < dataP);
   const tCent = tess ? S.info.tesseramentoCent : 0;
+  // codice sconto sul tesseramento: solo per gli abbonamenti che ne hanno uno attivo; cambiando abbonamento lo sconto si toglie
+  const conCodice = tess && (S.info.codicePiani || []).includes(piano.codice), sc = conCodice && scontoOk && scontoOk.piano === piano.codice ? scontoOk : null;
+  document.getElementById("campoCodice").hidden = !conCodice;
+  document.getElementById("rigaSconto").hidden = !sc;
+  if (sc) { document.getElementById("nSconto").textContent = `Codice ${sc.codiceSconto}`; document.getElementById("tSconto").textContent = `− ${euro(sc.scontoCent)}`; }
   document.getElementById("campoData").hidden = !!piano.ingressi;
   document.getElementById("campoRic").hidden = !piano.rate;
   document.getElementById("rigaTess").hidden = !tess;
   document.getElementById("campoFascia").hidden = !tess;
   document.getElementById("tAbb").textContent = euro(piano.prezzoCent) + (piano.rate ? " (1ª rata)" : "");
   document.getElementById("tTess").textContent = euro(tCent);
-  document.getElementById("tTot").textContent = euro(piano.prezzoCent + tCent);
+  document.getElementById("tTot").textContent = euro(piano.prezzoCent + tCent - (sc ? sc.scontoCent : 0));
 }
+let scontoOk = null; // codice accettato dal server: { piano, codiceSconto, tessCent, scontoCent }
+azioni.applicaCodice = (el) => esegui(el, async () => {
+  const f = document.getElementById("formRinnovo"), e = document.getElementById("esitoCodice");
+  const piano = f.querySelector("input[name=piano]:checked").value;
+  scontoOk = null; e.textContent = ""; document.getElementById("errRinnovo").textContent = ""; aggiornaTotale();
+  try {
+    const r = await api("verificaCodice", { codice: document.getElementById("codiceSconto").value, piano, dataPartenza: f.dataPartenza.value });
+    if (!r.codiceSconto) throw new Error("Codice non valido.");
+    scontoOk = { ...r, piano };
+    e.style.color = "var(--ok)"; e.textContent = r.tessCent ? `Codice applicato: tesseramento a ${euro(r.tessCent)}.` : "Codice applicato: il tesseramento è gratis!";
+  } catch (x) { e.style.color = "var(--bad)"; e.textContent = x.message; }
+  if (document.getElementById("formRinnovo") === f) aggiornaTotale();
+});
 export async function mostraPopupScaduto(motivo) {
   if (S.avvisi && S.avvisi.daApprovare) {
     if (motivo === "") popup({ titolo: "Account in attesa di approvazione", corpo: '<div class="avviso info">Lo staff deve ancora approvare la tua iscrizione. Appena fatto potrai acquistare l\'abbonamento dall\'app.</div>', piede: '<button class="btn pri full" data-act="chiudiPopup">Ok</button>' });
@@ -475,8 +497,15 @@ export async function mostraPopupScaduto(motivo) {
     full: true, corpo: htmlScelta(motivo),
     piede: '<button class="btn pri full" data-act="pagaNexi">Paga con Nexi</button>',
   });
-  const f = document.getElementById("formRinnovo");
+  const f = document.getElementById("formRinnovo"), cod = document.getElementById("codiceSconto");
+  scontoOk = null;
   f.addEventListener("change", aggiornaTotale);
+  f.addEventListener("submit", (e) => e.preventDefault());
+  cod.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); document.querySelector('[data-act="applicaCodice"]').click(); } });
+  // codice riscritto o abbonamento diverso: lo sconto di prima non vale più
+  const azzera = () => { scontoOk = null; document.getElementById("esitoCodice").textContent = ""; aggiornaTotale(); };
+  cod.addEventListener("input", azzera);
+  f.querySelectorAll("input[name=piano]").forEach((x) => x.addEventListener("change", azzera));
   aggiornaTotale();
 }
 azioni.apriRinnovo = () => mostraPopupScaduto("");
@@ -486,9 +515,12 @@ azioni.pagaNexi = (el) => esegui(el, async () => {
   if (!sel) throw new Error("Scegli un abbonamento.");
   const piano = S.info.piani.find((p) => p.codice === sel.value);
   if (piano.rate && !f.consensoRicorrente.checked) { document.getElementById("errRinnovo").textContent = "Per l'annuale serve il consenso agli addebiti mensili."; return; }
+  // codice scritto ma non applicato: meglio dirlo prima di pagare il prezzo pieno
+  const campoC = document.getElementById("campoCodice"), sc = !campoC.hidden && scontoOk && scontoOk.piano === piano.codice ? scontoOk : null;
+  if (!campoC.hidden && !sc && document.getElementById("codiceSconto").value.trim()) { document.getElementById("errRinnovo").textContent = "Hai scritto un codice sconto: tocca Applica, oppure cancellalo per pagare il prezzo intero."; return; }
   el.textContent = "Ti porto su Nexi…";
   const fascia = !document.getElementById("campoFascia").hidden && f.querySelector("input[name=fipeFascia]:checked");
-  const r = await api("pagaNexi", { piano: sel.value, dataPartenza: f.dataPartenza.value, consensoRicorrente: !!f.consensoRicorrente.checked, ...(fascia ? { fipeFascia: fascia.value } : {}) });
+  const r = await api("pagaNexi", { piano: sel.value, dataPartenza: f.dataPartenza.value, consensoRicorrente: !!f.consensoRicorrente.checked, ...(fascia ? { fipeFascia: fascia.value } : {}), ...(sc ? { codice: sc.codiceSconto } : {}) });
   vaiANexi(r.action, r.campi);
 });
 // Ricevuta stampabile (Salva come PDF dal menu di stampa)

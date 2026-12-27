@@ -1048,8 +1048,9 @@ moduliInvio.nuovoUtente = async (f, d) => {
 // ── Vendita / rinnovo ──
 async function datiPiani() { if (!S.cache.piani) S.cache.piani = await api("piani"); return S.cache.piani; }
 azioni.vendi = (el) => esegui(el, async () => {
-  const { piani, tesseramentoCent, cambioFasciaCent } = await datiPiani();
+  const { piani, tesseramentoCent, cambioFasciaCent, codicePiani } = await datiPiani();
   const id = el.dataset.id;
+  codCassa = null;
   const socio = (S.cache.scheda && S.cache.scheda.socio && S.cache.scheda.socio._id === id) ? S.cache.scheda.socio : (await caricaSoci()).find((s) => s._id === id);
   const tessOk = socio && socio.tessScadenza && socio.tessScadenza >= oggi();
   popup({
@@ -1070,6 +1071,9 @@ azioni.vendi = (el) => esegui(el, async () => {
       <div id="vFascia">${htmlSceltaFascia(socio && socio.fipeFascia)}</div>
       <label class="campo">Metodo di pagamento<select name="metodo" required>${METODI.map((m) => `<option>${m}</option>`).join("")}</select></label>
       ${segr() ? '<label class="campo">Importo diverso (facoltativo, €)<input type="text" name="importo" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" placeholder="lascia vuoto per il prezzo di listino"></label>' : ""}
+      <div class="campo" id="vCodice" hidden><label for="vCod">Codice sconto sul tesseramento (facoltativo)</label>
+        <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="text" id="vCod" class="maiusc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" style="flex:1;min-width:0"><button type="button" class="btn" data-act="codiceCassa">Applica</button></div>
+        <p class="small" id="vCodEsito" role="status" style="margin:0"></p></div>
       <div class="totale"><span>Totale</span><span id="vTot"></span></div>
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Registra pagamento e ricevuta</button></form>`,
   });
@@ -1085,7 +1089,10 @@ azioni.vendi = (el) => esegui(el, async () => {
     document.getElementById("vFascia").hidden = !conTess;
     const cambio = f.piano.value === "cambio_fascia";
     f.tesseramento.closest("label").hidden = cambio; f.dataPartenza.closest("label").hidden = cambio;
-    const imp = f.importo && f.importo.value !== "" ? Math.round(Number(f.importo.value.replace(",", ".")) * 100) : Number(o.dataset.prezzo) + t;
+    const aMano = !!(f.importo && f.importo.value !== ""), conCod = conTess && !solo && !aMano && (codicePiani || []).includes(f.piano.value);
+    document.getElementById("vCodice").hidden = !conCod;
+    const sconto = conCod && codCassa && codCassa.piano === f.piano.value ? codCassa.scontoCent : 0;
+    const imp = aMano ? Math.round(Number(f.importo.value.replace(",", ".")) * 100) : Number(o.dataset.prezzo) + t - sconto;
     document.getElementById("vTot").textContent = euro2(imp);
     // abbonamento a rate: piano delle rate mensili, la ricevuta di oggi vale come rata
     const nr = Number(o.dataset.rate) || 0, vr = document.getElementById("vRate");
@@ -1099,14 +1106,30 @@ azioni.vendi = (el) => esegui(el, async () => {
       document.getElementById("vRateInfo").innerHTML = `${nr} rate mensili da ${euro2(rc)}: la ricevuta di oggi è la rata ${pg}/${nr}.${pg < nr ? ` La prossima scade il ${dataIt(addMesiIso(prima, pg))}.` : ""} Se una rata non viene pagata entro 7 giorni dalla scadenza, prenotazioni e porta si bloccano finché non si paga.`;
     }
   };
+  const cod = document.getElementById("vCod"), azzera = () => { codCassa = null; document.getElementById("vCodEsito").textContent = ""; };
+  cod.addEventListener("input", azzera); f.piano.addEventListener("change", azzera);
+  cod.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); document.querySelector('[data-act="codiceCassa"]').click(); } });
   f.addEventListener("input", tot); f.addEventListener("change", tot); tot();
 });
+let codCassa = null; // codice sconto accettato dal server per questa vendita
+azioni.codiceCassa = (el) => esegui(el, async () => {
+  const f = document.getElementById("formVendi"), e = document.getElementById("vCodEsito"), piano = f.piano.value;
+  codCassa = null; f.querySelector(".errore").textContent = "";
+  try {
+    const r = await api("verificaCodice", { codice: document.getElementById("vCod").value, piano, utenteId: f.utenteId.value });
+    codCassa = { ...r, piano };
+    e.style.color = "var(--ok)"; e.textContent = r.tessCent ? `Codice applicato: tesseramento a ${euro2(r.tessCent)}` : "Codice applicato: tesseramento gratis";
+  } catch (x) { e.style.color = "var(--bad)"; e.textContent = x.message; }
+  f.dispatchEvent(new Event("change"));
+});
 moduliInvio.vendi = async (f, d) => {
+  const cod = !document.getElementById("vCodice").hidden && document.getElementById("vCod").value.trim();
+  if (cod && !(codCassa && codCassa.piano === d.piano)) throw new Error("Hai scritto un codice sconto: tocca Applica oppure cancellalo.");
   const r = await api("vendi", {
     utenteId: d.utenteId, piano: d.piano, dataPartenza: d.dataPartenza, tesseramento: !!d.tesseramento, tessScadenza: d.tessScadenza || "", metodo: d.metodo,
     ...(document.getElementById("vFascia") && !document.getElementById("vFascia").hidden && d.fipeFascia ? { fipeFascia: d.fipeFascia } : {}),
     importoCent: d.importo ? Math.round(Number(String(d.importo).replace(",", ".")) * 100) : undefined,
-    primaRata: d.primaRata || "", ratePagate: Number(d.ratePagate) || 1,
+    primaRata: d.primaRata || "", ratePagate: Number(d.ratePagate) || 1, ...(cod ? { codice: codCassa.codiceSconto } : {}),
     rataCent: d.rataImp ? Math.round(Number(String(d.rataImp).replace(",", ".")) * 100) : undefined,
   });
   S.cache.soci = null;
@@ -2261,15 +2284,45 @@ schermi.scadenze = {
 
 schermi.piani = {
   titolo: "Abbonamenti e prezzi", tab: "altro", indietro: "altro",
-  carica: async () => { S.cache.piani = await api("piani"); },
+  carica: async () => { [S.cache.piani, S.cache.codici] = await Promise.all([api("piani"), api("codiciSconto").catch(() => null)]); },
   html: () => {
     const p = S.cache.piani;
     return `<div class="avviso info"><div>I prezzi si cambiano qui e valgono subito per i nuovi pagamenti. Il sito asdgrossbox.com continua a usare i suoi prezzi.<br>L'interruttore <b>App</b> decide se gli utenti vedono il pacchetto e possono acquistarlo dall'app; spento, si vende solo dalla Cassa.</div></div>
       <div class="lista">${p.piani.map((x) => `<div class="el conInt"><button class="apri" data-act="modPiano" data-codice="${h(x.codice)}"><div class="cosa"><b>${h(x.nome)}${x.personal ? ' <span class="badge acc">Personal</span>' : ""}${x.attivo ? "" : ' <span class="badge">non attivo</span>'}</b><span class="small muted">${x.rate ? `${x.rate} rate` : x.ingressi ? `${x.ingressi} ingressi` : `${x.mesi} mesi`}${x.settimana ? ` · ${x.settimana}/settimana` : ""}${x.onlineAcquistabile ? "" : " · solo in segreteria"}</span></div><b class="num">${euro(x.prezzoCent)}</b></button>
         <label class="interr"><input type="checkbox" role="switch" data-act="pianoApp" data-codice="${h(x.codice)}" ${x.onlineAcquistabile ? "checked" : ""} aria-label="${h(x.nome)}: visibile e acquistabile nell'app"><span>App</span></label></div>`).join("")}</div>
       <button class="btn full" data-act="modPiano">Nuovo abbonamento</button>
-      <div class="card"><form class="form" data-form="tess"><label class="campo">Tesseramento anno sportivo (€)<input type="text" name="euro" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" value="${(p.tesseramentoCent / 100).toFixed(2).replace(".", ",")}"></label><p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form></div>`;
+      <div class="card"><form class="form" data-form="tess"><label class="campo">Tesseramento anno sportivo (€)<input type="text" name="euro" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" value="${(p.tesseramentoCent / 100).toFixed(2).replace(".", ",")}"></label><p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form></div>${htmlCodici()}`;
   },
+};
+// ── Codici sconto sul tesseramento ──
+const nomePiano = (c) => (S.cache.piani.piani.find((p) => p.codice === c) || { nome: c }).nome;
+function htmlCodici() {
+  const k = S.cache.codici;
+  if (!k || !Array.isArray(k.codici)) return "";
+  return `<div class="card"><h3>Codici sconto</h3><p class="small muted">Chi compra gli abbonamenti scelti con il codice paga meno il tesseramento. Vale una volta per persona, nell'app e in Cassa.</p>
+    ${k.codici.length ? `<div class="lista">${k.codici.map((c) => `<button class="el" data-act="modCodice" data-codice="${h(c.codice)}"><div class="cosa"><b>${h(c.codice)} <span class="badge ${c.vivo ? "ok" : ""}">${c.vivo ? "attivo" : c.attivo === false ? "spento" : c.al && c.al < oggi() ? "scaduto" : "esaurito"}</span></b>
+      <span class="small muted">Tesseramento ${c.tessCent ? `a ${euro2(c.tessCent)}` : "gratis"} · ${c.piani.map((x) => h(nomePiano(x))).join(", ")}${c.al ? ` · fino al ${dataIt(c.al)}` : ""}</span>
+      <span class="small muted">Usato ${c.usi === 1 ? "1 volta" : `${c.usi} volte`}${c.max ? ` su ${c.max}` : ""}${c.scontatoCent ? ` · ${euro2(c.scontatoCent)} scontati` : ""}</span></div>${icona("chev", "chev")}</button>`).join("")}</div>` : '<p class="vuoto">Nessun codice.</p>'}
+    <button class="btn full" data-act="modCodice">Nuovo codice</button></div>`;
+}
+azioni.modCodice = (el) => {
+  const k = S.cache.codici, v = k.codici.find((c) => c.codice === el.dataset.codice);
+  const piani = S.cache.piani.piani.filter((p) => (p.attivo && !p.senzaTesseramento) || (v && v.piani.includes(p.codice)));
+  const c = v || { codice: "", tessCent: 0, piani: piani.filter((p) => /on-?ramp/i.test(p.nome)).map((p) => p.codice), al: "", max: 0, attivo: true };
+  popup({ titolo: v ? `Codice ${v.codice}` : "Nuovo codice sconto", full: true, corpo: `<form class="form" data-form="codice"><input type="hidden" name="nuovo" value="${v ? "" : "1"}">
+    <label class="campo">Codice${v ? " <small>(non modificabile)</small>" : ""}<input type="text" class="maiusc" name="codice" value="${h(c.codice)}" ${v ? "readonly" : ""} required minlength="3" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="es. ONRAMP2027"></label>
+    <label class="campo">Quanto costa il tesseramento col codice (€)<input type="text" name="euro" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" value="${(c.tessCent / 100).toFixed(2).replace(".", ",")}" required><small>0 = gratis. Senza codice costa ${euro2(k.tesseramentoCent)}.</small></label>
+    <fieldset class="stack" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend class="small muted">Vale comprando</legend>${piani.map((p) => `<label class="check"><input type="checkbox" name="pc_${h(p.codice)}" ${c.piani.includes(p.codice) ? "checked" : ""}><span>${h(p.nome)}</span></label>`).join("")}</fieldset>
+    <label class="campo">Valido fino al <small>(vuoto = senza scadenza)</small><input type="date" name="al" value="${h(c.al || "")}"></label>
+    <label class="campo">Quante persone possono usarlo <small>(0 = senza limite)</small><input type="number" name="max" min="0" max="9999" value="${c.max || 0}"></label>
+    <label class="check"><input type="checkbox" name="attivo" ${c.attivo !== false ? "checked" : ""}><span>Attivo</span></label>
+    <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button></form>` });
+};
+moduliInvio.codice = async (f, d) => {
+  const r = await api("salvaCodiceSconto", { nuovo: !!d.nuovo, codice: d.codice, tessCent: Math.round(Number(String(d.euro).replace(",", ".")) * 100),
+    piani: Object.keys(d).filter((k) => k.startsWith("pc_")).map((k) => k.slice(3)), al: d.al || "", max: Number(d.max) || 0, attivo: !!d.attivo });
+  S.cache.codici = r; S.info = null; S.cache.piani = { ...S.cache.piani, codicePiani: [...new Set(r.codici.filter((c) => c.vivo).flatMap((c) => c.piani))] };
+  chiudiPopup(); toast("Codice salvato"); ridisegna();
 };
 azioni.modPiano = (el) => {
   const p = (el.dataset.codice && S.cache.piani.piani.find((x) => x.codice === el.dataset.codice)) || { attivo: true, onlineAcquistabile: true, mesi: 1, ordine: 50 };
