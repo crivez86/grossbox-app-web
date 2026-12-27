@@ -1,11 +1,14 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
+import { VERSIONE_WEB, conferma, S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
 const CHIAVE = "gbNuovaHome";
+// "v2" (la 2.0 è per tutti) arriva solo con la risposta "me", come "beta"
+let due20 = false;
+const due = () => { if (S.utente && typeof S.utente.v2 === "boolean") { due20 = S.utente.v2; delete S.utente.v2; } return due20; };
 const accesa = () => { try { return localStorage.getItem(CHIAVE) !== "0"; } catch (e) { return true; } };
 const permesso = () => !!(S.utente && !S.utente.soloGare && S.perProva && S.perProva(S.utente));
 const staff = () => S.area === "staff" && isStaff(S.utente);
@@ -926,9 +929,30 @@ function righe() {
   if (!permesso()) return "";
   const on = attiva();
   return `${on && isStaff(S.utente) && !staff() ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
-    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica (prova)</b><span class="small muted">${S.titolare(S.utente) ? "Utente e staff: la vedi tu e i beta tester" : "Sei tra i primi a provarla: spegnila per tornare a quella di prima"}</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>${staff() && S.utente.ruolo === "admin" && S.titolare(S.utente) ? `
-    <button class="el" data-act="vai" data-to="betaTester"><span class="elIco">${icona("users")}</span><div class="cosa"><b>Beta tester</b><span class="small muted">Scegli chi vede la nuova grafica</span></div>${icona("chev", "chev")}</button>` : ""}`;
+    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica${due() ? "" : " (prova)"}</b><span class="small muted">${due() ? (on ? "Non ti trovi bene? Spegnila e torni a quella di prima" : "Accendila per usare la versione 2.0") : S.titolare(S.utente) ? "Utente e staff: la vedi tu e i beta tester" : "Sei tra i primi a provarla: spegnila per tornare a quella di prima"}</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>${on ? `
+    <button class="el" data-act="nhNovita2"><span class="elIco">${icona("news")}</span><div class="cosa"><b>Novità della versione 2.0</b><span class="small muted">GrossBox 2.0${VERSIONE_WEB ? ` · ${h(VERSIONE_WEB)}` : ""}</span></div>${icona("chev", "chev")}</button>` : ""}${staff() && S.utente.ruolo === "admin" && S.titolare(S.utente) ? `
+    <button class="el" data-act="vai" data-to="betaTester"><span class="elIco">${icona("users")}</span><div class="cosa"><b>Beta tester e lancio 2.0</b><span class="small muted">${due() ? "La versione 2.0 è accesa per tutti" : "Scegli chi vede la nuova grafica"}</span></div>${icona("chev", "chev")}</button>` : ""}`;
 }
+// ── versione 2.0: la finestra delle novità si apre da sola una volta (quando la 2.0 è per tutti), poi si ritrova in Altro ──
+const VISTA_20 = "gbNovita20", vista20 = () => { try { return localStorage.getItem(VISTA_20) || ""; } catch (e) { return "tutto"; } };
+const NOVITA_20 = {
+  socio: [["casa", "La Home dice tutto", "La tua settimana, il ritmo degli allenamenti e la prossima classe appena apri l'app."], ["cal", "Prenoti in un tocco", "Scegli l'ora direttamente dalla Home, senza cercarla nel palinsesto."], ["porta", "La porta quando serve", "Se hai un posto prenotato, il pulsante arancione compare da 30 minuti prima dell'orario."], ["wod", "Il tuo badge in vista", "Classi fatte nell'anno e quante ne mancano al livello dopo."]],
+  staff: [["cockpit", "Un Cockpit nuovo", "I numeri importanti subito, il resto scorrendo."], ["cal", "Quanto sono piene le classi", "Oggi e domani, posto per posto: sai subito dove invitare qualcuno."], ["tv", "WOD TV al centro", "Il comando della TV è il pulsante grande della barra."], ["cambioArea", "Staff o utente", "Tieni premuto Altro per passare da un'area all'altra."]],
+};
+azioni.nhNovita2 = () => {
+  const area = staff() ? "staff" : "socio", ic = (k) => (k === "porta" ? svg(I_PORTA, 26) : k === "tv" ? icona("tv") : svg(BARRA[k], 26));
+  try { localStorage.setItem(VISTA_20, `${vista20()} ${area}`.trim()); } catch (e) { /* si riaprirà */ }
+  popup({ titolo: "Novità", corpo: `<div class="nhN20"><p class="nhN20T" aria-label="GrossBox 2.0"><span aria-hidden="true">GrossBox</span><b aria-hidden="true">2.0</b></p><div class="nhN20G" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i style="--i:${i};background:${i < 7 ? "#f4f4f2" : i < 14 ? "#ffc23d" : "#fd7205"}"></i>`).join("")}</div>
+    <ul>${NOVITA_20[area].map((x) => (area === "staff" && x[0] === "cal" && vedeConti() ? ["cal", "L'anno in un grafico", "Entrate e uscite mese per mese: tocca un mese per vedere i numeri."] : x)).map(([k, t, d], i) => `<li style="--i:${i}"><i>${ic(k)}</i><span><b>${t}</b>${d}</span></li>`).join("")}</ul>
+    <button type="button" class="nhPri" data-act="chiudiPopup">Iniziamo</button><p class="small muted" style="margin:0;text-align:center">Preferisci la grafica di prima? La ritrovi in Altro.</p></div>` });
+};
+// solo a schermata ferma, sulla Home e senza altre finestre aperte
+function forseNovita20() {
+  if (!S.utente || !due() || !attiva() || vista20().split(" ").includes("tutto") || vista20().split(" ").includes(staff() ? "staff" : "socio") || S.schermo !== S.home || S.utente.passwordTemporanea || (S.avvisi || {}).daFirmare) return;
+  if (document.getElementById("velo") || document.visibilityState !== "visible") return;
+  azioni.nhNovita2();
+}
+setInterval(forseNovita20, 3500);
 // ── beta tester: chi, oltre al titolare, vede la nuova grafica (Altro dello staff, solo il titolare) ──
 const semplice = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const nomeIntero = (u) => `${u.nome || ""} ${u.cognome || ""}`.trim();
@@ -943,11 +967,15 @@ schermi.betaTester = {
   titolo: "Beta tester", tab: "altro", indietro: "altro",
   carica: async () => {
     const [b, s] = await Promise.all([api("betaTester"), apiVeloce("soci")]);
-    S.cache.beta = b.utenti || []; S.cache.betaUtenti = s.soci || [];
+    S.cache.beta = b.utenti || []; S.cache.v2Tutti = typeof b.tutti === "boolean" ? b.tutti : null; S.cache.betaUtenti = s.soci || [];
   },
   html: () => {
     const l = S.cache.beta || [];
-    return `<div class="card" style="gap:8px"><p style="margin:0">Chi aggiungi qui vede la nuova grafica <b>dalla prossima apertura dell'app</b> e può spegnerla da Altro. Tutti gli altri restano con quella di sempre.</p></div>
+    const tutti = S.cache.v2Tutti;
+    return `${tutti === null || tutti === undefined ? "" : `<div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Versione 2.0 per tutti</h3><span class="badge ${tutti ? "ok" : ""}">${tutti ? "Accesa" : "Spenta"}</span></div>
+        <p class="small" style="margin:0">${tutti ? "Tutti vedono la nuova grafica dalla prossima apertura dell'app. Se la spegni, resta solo ai beta tester." : "Quando la accendi, soci e staff vedono la nuova grafica e la finestra delle novità dalla prossima apertura dell'app. Puoi spegnerla in qualsiasi momento."}</p>
+        <button type="button" class="btn full ${tutti ? "" : "pri"}" data-act="nhLancio" data-si="${tutti ? 0 : 1}">${tutti ? "Spegni per tutti" : "Accendi la 2.0 per tutti"}</button></div>`}
+      <div class="card" style="gap:8px"><p style="margin:0">${tutti ? "La 2.0 è accesa per tutti: questo elenco conta solo se la spegni." : "Chi aggiungi qui vede la nuova grafica <b>dalla prossima apertura dell'app</b> e può spegnerla da Altro. Tutti gli altri restano con quella di sempre."}</p></div>
       <div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Abilitati</h3><span class="badge ${l.length ? "ok" : ""}">${l.length}</span></div>
         ${l.length ? `<div class="lista">${l.map((u) => rigaBeta(u, false)).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuno: per ora la vedi solo tu.</p>'}</div>
       <div class="card" style="gap:10px"><label class="campo">Aggiungi un beta tester<input type="search" id="nhCercaBeta" placeholder="Nome o cognome" autocomplete="off" value="${h(S.cache.betaCerca || "")}"></label><div id="nhTrovati" aria-live="polite">${htmlRisultatiBeta()}</div></div>`;
@@ -963,6 +991,11 @@ azioni.nhBeta = async (el) => {
     vibra(); toast(si ? "Aggiunto: la vede dalla prossima apertura" : "Tolto: torna alla grafica di sempre");
     if (S.schermo === "betaTester") ridisegna();
   } catch (e) { el.disabled = false; toast(e.message, true); }
+};
+azioni.nhLancio = async (el) => {
+  const si = el.dataset.si === "1";
+  if (!(await conferma(si ? "Accendere la 2.0 per tutti?" : "Spegnere la 2.0 per tutti?", si ? "Soci e staff vedranno la nuova grafica dalla prossima apertura dell'app." : "La nuova grafica resterà solo a te e ai beta tester.", si ? "Accendi per tutti" : "Spegni"))) return;
+  try { const r = await api("betaTutti", { si }); S.cache.v2Tutti = !!r.tutti; due20 = !!r.tutti; toast(si ? "2.0 accesa per tutti" : "2.0 spenta: resta ai beta tester"); if (S.schermo === "betaTester") ridisegna(); } catch (e) { toast(e.message, true); }
 };
 azioni.nhInterruttore = () => {
   try { localStorage.setItem(CHIAVE, accesa() ? "0" : "1"); } catch (e) { toast("Non riesco a salvare la scelta su questo telefono", true); return; }
@@ -1164,6 +1197,11 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .anima .nhAB{transform-origin:50% 104px;animation:nhCresce .5s cubic-bezier(.2,.8,.2,1) calc(.2s + var(--i)*.03s) backwards}@keyframes nhCresce{from{transform:scaleY(0)}}
 .nhFl{display:grid;grid-template-columns:minmax(52px,max-content) minmax(0,1fr);column-gap:12px;row-gap:3px;align-items:center;margin-top:14px;font-size:14px;color:#c4c4c0}.nhFl>b{font:700 34px/1 var(--display);grid-row:1/3}.nhFl .tr{height:12px;display:block}.nhFl .tr i{display:block;height:100%;transform:skewX(-14deg);transform-origin:0 100%;border-radius:2px}
 .anima .nhFl .tr i,.anima.nhFl .tr i{animation:nhLarga .6s cubic-bezier(.2,.8,.2,1) .2s backwards}@keyframes nhLarga{from{transform:skewX(-14deg) scaleX(0)}}
+/* novità della 2.0 */
+.nhN20{display:flex;flex-direction:column;gap:16px}.nhN20T{margin:0;display:flex;align-items:baseline;justify-content:center;gap:12px;font:700 46px/1 var(--display);text-transform:uppercase}.nhN20T b{font-size:84px;color:#fd7205;transform:skewX(-9deg);display:inline-block}
+.nhN20G{display:flex;gap:4px;height:26px;padding:0 6px}.nhN20G i{flex:1;transform:skewX(-14deg);border-radius:1px;animation:nhTacca .24s ease-out calc(.25s + var(--i)*.03s) backwards}
+.nhN20 ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}.nhN20 li{display:flex;gap:14px;align-items:center;font-size:15px;line-height:1.35;color:#c8c8c4;animation:nhEntra .42s cubic-bezier(.2,.85,.25,1) calc(.35s + var(--i)*.09s) backwards}.nhN20 li b{display:block;color:#f4f4f2;font-size:16px}.nhN20 li>i{flex:none;width:52px;height:52px;border-radius:16px;background:#2b2b2f;color:#fd7205;display:flex;align-items:center;justify-content:center}.nhN20 li svg{width:26px;height:26px}
+@media (max-width:359px){.nhN20T{font-size:36px}.nhN20T b{font-size:68px}}
 /* animazioni del Cockpit */
 .nhCk>.attende{opacity:0;transform:translateY(24px)}.nhCk>.anima:not(.tocco){animation:nhEntra .46s cubic-bezier(.2,.85,.25,1) backwards}@keyframes nhEntra{from{opacity:0;transform:translateY(24px)}}
 .nhGrosso,.nhQuad>b,.nhAnnoN b,.nhAnnoT>span{font-variant-numeric:tabular-nums}
