@@ -1,5 +1,5 @@
 // GrossBox App – area staff: classi e appello, soci, cassa e rinnovi, palinsesto, impostazioni.
-import { htmlRateBarre, imgSicura, SESSI, htmlSesso, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, euro2, dataIt, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, icona, RUOLI, htmlRicevuta, htmlDocumento, apiVeloce, posizioneTelefono, htmlBadge, htmlMedaglia, scaricaTesto, eMinorenne, conGenitore , htmlBio, API, vibra, htmlCerca, htmlCoach, caricaFotoStaff, scorriAllApertura, VERSIONE_WEB } from "/core.js?v=20261224i";
+import { htmlRateBarre, TIPI_ABB, imgSicura, SESSI, htmlSesso, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, euro2, dataIt, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, icona, RUOLI, htmlRicevuta, htmlDocumento, apiVeloce, posizioneTelefono, htmlBadge, htmlMedaglia, scaricaTesto, eMinorenne, conGenitore , htmlBio, API, vibra, htmlCerca, htmlCoach, caricaFotoStaff, scorriAllApertura, VERSIONE_WEB } from "/core.js?v=20261224i";
 import { mostraAvvisoBadge, barraRitmo, numRitmo, messaggioRitmo } from "/socio.js?v=20261224i";
 import { htmlErgRiposo, descSchermo } from "/gare.js?v=20261224i";
 
@@ -2641,10 +2641,10 @@ function grafico(titolo, righe, valore, formato, sottotitolo = "") {
     }).join("")}</div>
     <div class="etic">${righe.map((r) => `<span>${meseBreve(r.mese)}</span>`).join("")}</div></div>`;
 }
-// soci abbonati = lo stesso numero in Cockpit e Statistiche; staff, ingressi singoli, Wellhub, personal e sospesi si contano a parte
+// soci abbonati = tutte le persone con un abbonamento attivo, lo stesso numero in Cockpit e Statistiche; chi è solo sospeso non conta
 export const testoAltri = (r) => {
-  const v = [[r.staff, "dello staff", "dello staff"], [r.dropin, "drop-in", "drop-in"], [r.wellhub, "Wellhub", "Wellhub"], [r.personal, "solo personal", "solo personal"], [r.sospesi, "sospeso", "sospesi"]].filter((x) => x[0]);
-  return v.length ? `a parte: ${v.map((x) => `${x[0]} ${x[0] === 1 ? x[1] : x[2]}`).join(", ")}` : "";
+  const v = TIPI_ABB.filter((x) => r[x[0]]);
+  return `${v.length > 1 ? v.map((x) => `${r[x[0]]} ${x[2]}`).join(", ") : ""}${r.sospesi ? `${v.length > 1 ? " · " : ""}non contati: ${r.sospesi} ${r.sospesi === 1 ? "sospeso" : "sospesi"}` : ""}`;
 };
 schermi.statistiche = {
   titolo: "Statistiche", get tab() { return daCockpit("statistiche") ? "cockpit" : "altro"; }, get indietro() { return daCockpit("statistiche") ? "cockpit" : "altro"; },
@@ -5295,7 +5295,7 @@ function htmlCockpit() {
   };
   const tiles = [
     v.soci ? tile(se("statistiche", puo("statistiche")), typeof c.soci === "number" ? "Soci abbonati" : "Abbonati attivi", typeof c.soci === "number" ? c.soci : c.attivi, `${typeof c.soci === "number" ? c.sociScadenze7 : c.scadenze7} in scadenza nei prossimi 7 giorni`, "",
-      trendSett(c.sociSett || c.attiviSett, (n) => n, (n) => `${n} abbonati`, "Abbonati a settimana", "Soci con l'abbonamento (staff, ingressi singoli, personal e Wellhub esclusi) alla domenica di ogni settimana, dalla più vecchia a sinistra; per la settimana in corso sono quelli di oggi.")) : "",
+      trendSett(c.sociSett || c.attiviSett, (n) => n, (n) => `${n} abbonati`, "Abbonati a settimana", "Tutte le persone con un abbonamento attivo (anche staff, drop-in, On-Ramp e Wellhub; esclusi i sospesi) alla domenica di ogni settimana, dalla più vecchia a sinistra; per la settimana in corso sono quelli di oggi.")) : "",
     v.incassi ? tile(se("contabilita", admin()), "Incassi del mese (app)", euro(Math.round(c.incassoMeseCent / 100) * 100), conf(c.incassoMeseCent, c.incassoPrecCent), "",
       trendSett(c.incassiSett, kEuro, (n) => euroT(n), "Incassi dell'app a settimana", "Incassi registrati nell'app (ricevute valide) di ogni settimana da lunedì a domenica, dalla più vecchia a sinistra.")) : "",
     v.rate ? tile(se("rate", puo("cassa")), "Rate", rateTot ? `${rateTot} scadut${rateTot === 1 ? "a" : "e"}` : "In regola", `${rateAp ? `${rateAp} su App Palestre · ` : ""}${c.rateBloccate ? `${c.rateBloccate} bloccat${c.rateBloccate === 1 ? "o" : "i"} · ` : ""}${c.rateSettimana} in scadenza in 7 giorni${c.contrattiFermi ? ` · ${c.contrattiFermi} addebiti Nexi fermi` : ""}`, c.rateBloccate || c.contrattiFermi || rateTot ? "bad" : "") : "",

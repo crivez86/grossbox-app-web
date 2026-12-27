@@ -1,7 +1,7 @@
 // GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
-import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, dataIt } from "/core.js?v=20261224i";
+import { S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, dataIt } from "/core.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
@@ -625,13 +625,13 @@ function senzaIncassiApp(html) {
   });
   t.content.querySelectorAll(".kpi > div").forEach((x) => { const l = x.querySelector(".small.muted"); if (!l) return;
     if (/^(Incassi del mese|Presenze del mese|Da ricontattare|Gestionale)/.test(l.textContent)) { x.remove(); return; }
-    // i soci sono già in alto: qui chi si allena senza un abbonamento da socio
-    const rip = (S.cache.crusc || {}).ripartizione, altri = rip ? rip.staff + rip.dropin + rip.wellhub + rip.personal : 0;
+    // il totale è già in alto: qui di chi si tratta
+    const rip = (S.cache.crusc || {}).ripartizione;
     if (/^(Soci abbonati|Abbonati attivi)$/.test(l.textContent) && rip) {
-      const righe = [[rip.staff, "Staff"], [rip.dropin, "Drop-in"], [rip.wellhub, "Wellhub"], [rip.personal, "Solo personal"]].filter((y) => y[0]);
-      l.textContent = "Oltre ai soci"; x.querySelector("b").textContent = altri;
+      const riga = (n, t) => `<span style="display:flex;justify-content:space-between"><span>${t}</span><b style="font-size:inherit">${n}</b></span>`;
+      l.textContent = "Chi sono i soci abbonati"; x.querySelector("b").textContent = rip.soci;
       [...x.children].slice(2).forEach((y) => y.remove());
-      x.insertAdjacentHTML("beforeend", `<span class="tiny muted" style="display:flex;flex-direction:column;gap:3px;margin-top:4px">${righe.map((y) => `<span style="display:flex;justify-content:space-between"><span>${y[1]}</span><b style="font-size:inherit">${y[0]}</b></span>`).join("")}${rip.sospesi ? `<span style="display:flex;justify-content:space-between"><span>Soci sospesi</span><b style="font-size:inherit">${rip.sospesi}</b></span>` : ""}</span>`);
+      x.insertAdjacentHTML("beforeend", `<span class="tiny muted" style="display:flex;flex-direction:column;gap:3px;margin-top:4px">${TIPI_ABB.filter((y) => rip[y[0]]).map((y) => riga(rip[y[0]], y[1])).join("")}${rip.sospesi ? riga(rip.sospesi, "Sospesi, non contati") : ""}</span>`);
       return;
     }
     // se un mese fa non c'era quasi niente il confronto non dice nulla
