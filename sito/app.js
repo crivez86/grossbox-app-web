@@ -214,7 +214,7 @@ async function prosegui() {
     try { localStorage.removeItem(NEXI_IN_CORSO); } catch (e) { /* niente */ }
     return mostraEsitoPagamento(p);
   }
-  const garaDopo = S.area === "socio" ? garaInSospeso() : "";
+  const garaDopo = S.area === "socio" || linkGara ? garaInSospeso() : "";   // il link di una gara si apre anche dall'area staff
   if (garaDopo) { S.cache.gId = garaDopo.id; S.cache.gTab = "info"; S.cache.gIscrAuto = !garaDopo.link; S.cache.gIscrCat = garaDopo.cat || ""; vai("gara"); } else vai(S.home);
   setTimeout(attivaPush, 1500);
   setTimeout(controllaNuovoBadge, 2500);

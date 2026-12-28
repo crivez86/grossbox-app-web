@@ -19,7 +19,7 @@ function conto(g) {
   if (!g.data) return "";
   const n = giorniA(g.data);
   if (n < 0) return "";
-  return `<div class="evConto"><b>${n === 0 ? "Oggi" : n}</b>${n === 0 ? "" : `<span>${n === 1 ? "giorno" : "giorni"}<br>alla gara</span>`}</div>`;
+  return `<div class="evConto"><b>${n === 0 ? "OGGI" : n}</b>${n === 0 ? "" : `<span>${n === 1 ? "giorno" : "giorni"}<br>alla gara</span>`}</div>`;
 }
 const testa = (g, stato, livello = 1) => `<section class="evHero${foto(g, 1080, 900) ? "" : " senza"}">${foto(g, 1080, 900) ? `<img src="${foto(g, 1080, 900)}" alt="">` : ""}
   <div class="evSopra"><span>${h(nomeTipo(g))}</span>${stato ? `<span class="${stato[1]}">${h(stato[0])}</span>` : ""}</div>
@@ -159,7 +159,7 @@ const CSS_EV = `
 .evCat>button,.evCat>label{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:66px;padding:10px 16px 10px 18px;border:2px solid #333338;border-radius:20px;background:#1a1a1d;color:#f4f4f2;font:inherit;text-align:left;cursor:pointer}
 .evCat b{display:block;font:700 25px/1.05 var(--display);text-transform:uppercase}.evCat small{font-size:14px;color:#c4c4c0}
 .evCat i{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #77777c}
-.evCat [aria-checked="true"],.evCat label:has(:checked){border-color:#fd7205;background:#2a1a0e}.evCat [aria-checked="true"] i,.evCat label:has(:checked) i{border:8px solid #fd7205;background:#111}
+.evCat [aria-checked="true"]{border-color:#fd7205;background:#2a1a0e}.evCat label:has(:checked){border-color:#fd7205;background:#2a1a0e}.evCat [aria-checked="true"] i,.evCat input:checked~i{border:8px solid #fd7205;background:#111}
 .evCat input{position:absolute;opacity:0;width:1px;height:1px}.evCat label:has(:focus-visible){outline:3px solid #f4f4f2;outline-offset:2px}.evCat label.no{opacity:.45;cursor:default}
 .evNota{font-size:15px;line-height:1.4;color:#c4c4c0;margin-top:10px}.evReg .evNota{margin:0}
 .evPassi{list-style:none;counter-reset:p;margin:0;padding:0;display:flex;flex-direction:column}
@@ -175,7 +175,7 @@ const CSS_EV = `
 .evPett::before{content:"";position:absolute;inset:0 0 auto;height:8px;border-radius:10px 10px 0 0;background:#fd7205}
 .evPett>i{position:absolute;width:9px;height:9px;border-radius:50%;background:#0c0c0c}.evPett>i:nth-of-type(1){left:9px;top:16px}.evPett>i:nth-of-type(2){right:9px;top:16px}.evPett>i:nth-of-type(3){left:9px;bottom:9px}.evPett>i:nth-of-type(4){right:9px;bottom:9px}
 .evPettT,.evPettB{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:600;font-size:14px;line-height:1.2}.evPettT span:first-child,.evPettB span{min-width:0;overflow-wrap:anywhere}.evPettT span+span{flex:none;font-weight:700}
-.evPettN{font:700 clamp(26px,calc(210cqw/var(--l)),72px)/.95 var(--display);text-transform:uppercase;text-align:center;padding:6px 0 4px;overflow-wrap:anywhere}.evPettN.vuoto{color:#b9b9b4}
+.evPettN{font:700 34px/.95 var(--display);font:700 clamp(26px,calc(210cqw/var(--l)),72px)/.95 var(--display);text-transform:uppercase;text-align:center;padding:6px 0 4px;overflow-wrap:anywhere}.evPettN.vuoto{color:#b9b9b4}
 .evPettB em{flex:none;font-style:normal;font-weight:700;padding:3px 10px;border-radius:999px;background:#d9d9d4}.evPettB em.ok{background:#3ccf74;color:#06210f}.evPettB em.att{background:#ffc23d;color:#241a00}
 .evPunti{list-style:none;margin:0;padding:0;display:flex;gap:6px}.evPunti li{flex:1;min-width:0;font-size:13px;font-weight:600;color:#a3a3a0;text-align:center}.evPunti i{display:block;height:6px;border-radius:3px;background:#333338;margin-bottom:6px}.evPunti .fatto i,.evPunti .ora i{background:#fd7205}.evPunti .ora{color:#f4f4f2}
 .evManca{font-size:16px;text-align:center;color:#f4f4f2;background:#1a1a1d;border-radius:18px;padding:12px 16px}.evCasa h3{margin:10px 0 8px}
