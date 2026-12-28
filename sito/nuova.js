@@ -1111,11 +1111,32 @@ function htmlRisultatiBeta() {
   return l.length ? `<div class="lista">${l.slice(0, 12).map((u) => rigaBeta(u, true)).join("")}</div>${l.length > 12 ? `<p class="tiny muted" style="margin:0">Altri ${l.length - 12}: scrivi anche il cognome.</p>` : ""}` : '<p class="small muted" style="margin:0">Nessun utente da aggiungere con questo nome.</p>';
 }
 const rigaBeta = (u, piu) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeIntero(u))}</b><span class="small muted">${isStaff(u) ? "Staff: vede anche l'area staff nuova" : "Utente"}</span></div><button type="button" class="btn sm ${piu ? "pri" : ""}" data-act="nhBeta" data-id="${h(u._id)}" data-si="${piu ? 1 : 0}" aria-label="${piu ? "Aggiungi" : "Togli"} ${h(nomeIntero(u))}">${piu ? "Aggiungi" : "Togli"}</button></div>`;
+// nuova grafica a chi si registra da una data in poi (server: betaIscritti); null finché il server non lo gestisce
+const segnaNuovi = (b) => { S.cache.betaDal = typeof b.iscrittiDal === "string" ? b.iscrittiDal : null; S.cache.betaNuovi = b.nuovi; };
+const htmlBetaNuovi = () => {
+  const dal = S.cache.betaDal, n = S.cache.betaNuovi;
+  if (dal === null || dal === undefined || S.cache.v2Tutti) return "";
+  return `<div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Nuovi iscritti</h3><span class="badge ${dal ? "ok" : ""}">${dal ? "Accesa" : "Spenta"}</span></div>
+        <p class="small" style="margin:0">${dal ? `Chi si è registrato dal <b>${dataIt(dal)}</b> in poi vede subito la nuova grafica, anche i prossimi.${typeof n === "number" ? ` Finora: <b>${n}</b> ${n === 1 ? "persona" : "persone"}.` : ""}` : "Scegli una data: chi si registra da quel giorno in poi vede subito la nuova grafica."}</p>
+        <label class="campo">Registrati dal<input type="date" id="nhBetaDal" value="${h(dal || oggi())}"></label>
+        <div class="riga" style="gap:8px;flex-wrap:nowrap"><button type="button" class="btn ${dal ? "" : "pri"}" style="flex:1" data-act="nhBetaNuovi" data-si="1">${dal ? "Cambia data" : "Accendi"}</button>${dal ? '<button type="button" class="btn" style="flex:1" data-act="nhBetaNuovi" data-si="0">Spegni</button>' : ""}</div></div>`;
+};
+azioni.nhBetaNuovi = async (el) => {
+  if (el.disabled) return;
+  const si = el.dataset.si === "1", dal = si ? (document.getElementById("nhBetaDal") || {}).value : "";
+  if (si && !dal) { toast("Scegli una data", true); return; }
+  el.disabled = true;
+  try {
+    segnaNuovi(await api("betaIscritti", { dal })); vibra();
+    toast(si ? "Fatto: la vedono dalla prossima apertura" : "Spenta per i nuovi iscritti");
+    if (S.schermo === "betaTester") ridisegna();
+  } catch (e) { el.disabled = false; toast(e.message, true); }
+};
 schermi.betaTester = {
   titolo: "Beta tester", tab: "altro", indietro: "altro",
   carica: async () => {
     const [b, s] = await Promise.all([api("betaTester"), apiVeloce("soci")]);
-    S.cache.beta = b.utenti || []; S.cache.v2Tutti = typeof b.tutti === "boolean" ? b.tutti : null; S.cache.betaUtenti = s.soci || [];
+    S.cache.beta = b.utenti || []; S.cache.v2Tutti = typeof b.tutti === "boolean" ? b.tutti : null; segnaNuovi(b); S.cache.betaUtenti = s.soci || [];
   },
   html: () => {
     const l = S.cache.beta || [];
@@ -1124,6 +1145,7 @@ schermi.betaTester = {
         <p class="small" style="margin:0">${tutti ? "Tutti vedono la nuova grafica dalla prossima apertura dell'app. Se la spegni, resta solo ai beta tester." : "Quando la accendi, soci e staff vedono la nuova grafica e la finestra delle novità dalla prossima apertura dell'app. Puoi spegnerla in qualsiasi momento."}</p>
         <button type="button" class="btn full ${tutti ? "" : "pri"}" data-act="nhLancio" data-si="${tutti ? 0 : 1}">${tutti ? "Spegni per tutti" : "Accendi la 2.0 per tutti"}</button></div>`}
       <div class="card" style="gap:8px"><p style="margin:0">${tutti ? "La 2.0 è accesa per tutti: questo elenco conta solo se la spegni." : "Chi aggiungi qui vede la nuova grafica <b>dalla prossima apertura dell'app</b> e può spegnerla da Altro. Tutti gli altri restano con quella di sempre."}</p></div>
+      ${htmlBetaNuovi()}
       <div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Abilitati</h3><span class="badge ${l.length ? "ok" : ""}">${l.length}</span></div>
         ${l.length ? `<div class="lista">${l.map((u) => rigaBeta(u, false)).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuno: per ora la vedi solo tu.</p>'}</div>
       <div class="card" style="gap:10px"><label class="campo">Aggiungi un beta tester<input type="search" id="nhCercaBeta" placeholder="Nome o cognome" autocomplete="off" value="${h(S.cache.betaCerca || "")}"></label><div id="nhTrovati" aria-live="polite">${htmlRisultatiBeta()}</div></div>`;
