@@ -1,9 +1,11 @@
 // GrossBox App – GrossCompetition: gare interne al box, iscrizioni, score dei giudici e classifica (anche per la TV).
 import { imgSicura, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, ridisegnaChrome, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, giornoLungo, oggi, vaiANexi, leggiFile, htmlSesso, descrSessoCat } from "/core.js?v=20261224i";
+import { htmlCasaGare, htmlMioPettorale, htmlTestaGara, htmlSceltaCat } from "/evento.js?v=20261224i";
 
 const staffArea = () => S.area === "staff";
 // utenti gare (registrati da "Iscriviti all'evento"): le gare sono la loro scheda principale
 const soloGare = () => !staffArea() && !!(S.utente && S.utente.soloGare);
+const nuovaG = () => !staffArea() && !!(S.nuova && S.nuova.attiva());   // nuova grafica (evento.js), solo area utente
 const tabArea = () => (staffArea() ? "altro" : soloGare() ? "gare" : "altroSocio");
 const STATI = { BOZZA: ["Bozza", ""], APERTA: ["Iscrizioni aperte", "ok"], CHIUSA: ["Iscrizioni chiuse", "warn"], IN_CORSO: ["In corso", "acc"], CONCLUSA: ["Conclusa", ""] };
 const TIPI = { WOD: "WOD", HYBRID: "Hybrid", ERG: "ERG Marathon" };
@@ -61,9 +63,20 @@ schermi.gare = {
   titolo: "GrossCompetition",
   get tab() { return tabArea(); },
   get indietro() { return soloGare() ? "" : tabArea(); },
-  carica: async () => { S.cache.gE = await api("gareElenco"); },
+  carica: async () => {
+    const e = await api("gareElenco");
+    // chi è iscritto solo alle gare trova in Home la sua prossima gara, con pettorale e stato dell'iscrizione
+    let d = null;
+    if (soloGare()) {
+      const mie = e.gare.filter((g) => g.iscritto && g.stato !== "CONCLUSA").sort((a, b) => String(a.data || "9").localeCompare(String(b.data || "9")));
+      const g = mie.find((x) => !x.data || x.data >= oggi()) || mie[mie.length - 1];
+      if (g) d = await api("garaDettaglio", { id: g._id }).catch(() => null);
+    }
+    S.cache.gE = e; S.cache.gMia = d;
+  },
   html: () => {
     const e = S.cache.gE;
+    if (soloGare() && nuovaG()) return htmlCasaGare(e, S.cache.gMia);
     const lista = e.gare;
     return `<div class="card" style="text-align:center"><h3 style="margin:0">🏆 GrossCompetition</h3><p class="small muted" style="margin:6px 0 0">Le gare interne del box: iscriviti, segui la classifica e gli score in diretta.</p></div>
       ${e.staff ? '<button class="btn pri full" data-act="garaNuova">+ Nuova competizione</button>' : ""}
@@ -76,7 +89,7 @@ azioni.garaApri = (el) => { S.cache.gId = el.dataset.id; S.cache.gTab = ""; chiu
 
 // ── dettaglio ──
 schermi.gara = {
-  get titolo() { return (S.cache.gD && S.cache.gD.gara && S.cache.gD.gara.nome) || "Competizione"; },
+  get titolo() { return nuovaG() ? "GrossCompetition" : (S.cache.gD && S.cache.gD.gara && S.cache.gD.gara.nome) || "Competizione"; },
   get tab() { return tabArea(); },
   indietro: "gare",
   carica: caricaGara,
@@ -256,8 +269,9 @@ function htmlInfo(d) {
   // staff: il tipo di competizione si cambia da qui anche a gara pubblicata
   const cambiaTipo = staffQui ? `<div class="seg" style="margin-top:10px;flex-wrap:wrap" role="radiogroup" aria-label="Tipo di competizione">${Object.entries(TIPI).map(([k, t]) => `<button class="btn sm ${k === g.tipo ? "pri" : ""}" style="flex:1 1 auto" role="radio" aria-checked="${k === g.tipo}" data-act="garaTipo" data-t="${k}">${t}</button>`).join("")}</div>
       ${g.tipo === "ERG" ? `<div class="seg" style="margin-top:6px" role="radiogroup" aria-label="Attrezzo">${Object.entries(ATTREZZI).map(([k, a]) => `<button class="btn sm ${k === (g.attrezzo || "ROW") ? "pri" : ""}" style="flex:1" role="radio" aria-checked="${k === (g.attrezzo || "ROW")}" data-act="garaAttrezzo" data-a="${k}">${a[1]} ${a[0]}</button>`).join("")}</div>` : ""}` : "";
-  return `${copertina(g.foto)}<div class="card"><div class="riga tra"><span class="badge acc">${nomeTipo(g)}</span>${badgeGara(g)}</div>${cambiaTipo}
-      ${g.data ? `<p style="margin:10px 0 0"><b>${h(giornoLungo(g.data))}</b>${g.ora ? ` alle ${h(g.ora)}` : ""}${g.luogo ? ` · ${h(g.luogo)}` : ""}</p>` : ""}
+  const bella = nuovaG(), st = g.stato === "APERTA" && !iscrAperte(g) ? [prima(g) ? `Dal ${dataIt(g.iscrizioniDal)}` : "Iscrizioni chiuse", "att"] : [STATI[g.stato][0], g.stato === "APERTA" ? "ok" : ""];
+  return `${bella ? htmlTestaGara(g, st) + (m ? htmlMioPettorale(d) : "") : copertina(g.foto)}<div class="card">${bella ? "" : `<div class="riga tra"><span class="badge acc">${nomeTipo(g)}</span>${badgeGara(g)}</div>`}${cambiaTipo}
+      ${!bella && g.data ? `<p style="margin:10px 0 0"><b>${h(giornoLungo(g.data))}</b>${g.ora ? ` alle ${h(g.ora)}` : ""}${g.luogo ? ` · ${h(g.luogo)}` : ""}</p>` : ""}
       <p class="small muted" style="margin:6px 0 0">${g.prezzoCent ? `Iscrizione ${euro(g.prezzoCent)}${g.categorie.some((c) => c.squadra > 1) ? " (a squadra per le categorie a squadre)" : ""}` : "Gratuita"}${periodo(g) ? ` · ${periodo(g)}` : ""}${g.maxIscritti ? ` · max ${g.maxIscritti} iscrizioni` : ""}</p>
       ${g.descrizione ? `<p style="white-space:pre-line;margin:10px 0 0">${h(g.descrizione)}</p>` : ""}</div>
     ${iscr}
@@ -271,15 +285,20 @@ azioni.garaIscriviti = () => {
   const g = S.cache.gD.gara;
   const pag = g.prezzoCent ? `<label class="campo">Pagamento<select name="pagamento">${g.pagaOnline ? `<option value="online">Online con carta (${euro(g.prezzoCent)})</option>` : ""}${g.pagaCassa ? `<option value="cassa">Al box</option>` : ""}</select></label>` : "";
   popup({ titolo: "Iscrizione", corpo: `<form class="form" data-form="garaIscriviti">
-    <label class="campo">Categoria<select name="categoriaId" id="gIscCat">${g.categorie.map((c) => `<option value="${h(c.id)}" data-sq="${c.squadra}" data-sx="${h(descrSessoCat(c))}" ${c.sesso && c.sesso !== "MISTO" && S.utente && S.utente.sesso && S.utente.sesso !== c.sesso ? "disabled" : ""}>${h(c.nome)}${c.squadra > 1 ? ` (squadra da ${c.squadra})` : ""}${c.sesso === "M" || c.sesso === "F" ? ` · ${descrSessoCat(c).toLowerCase()}` : ""}</option>`).join("")}</select></label>
+    ${htmlSceltaCat(g, S.cache.gIscrCat)}
     <label class="campo" id="gIscSq" hidden>Nome della squadra<input type="text" name="nomeSquadra" maxlength="40" placeholder="es. Le Bestie"></label>
     ${pag}
     <p class="small muted" id="gIscNota"></p>
     <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Conferma iscrizione</button></form>
     ${g.categorie.some((c) => c.squadra > 1) ? `<form class="form" data-form="garaUnisciti" style="margin-top:16px"><h4 style="margin:0 0 6px">Ho un codice squadra</h4><label class="campo">Codice<input type="text" name="codice" maxlength="8" autocapitalize="characters" class="maiusc" placeholder="es. K7M2P"></label><p class="errore" role="alert"></p><button class="btn full" type="submit">Entra nella squadra</button></form>` : ""}` });
-  const sel = document.getElementById("gIscCat");
-  const agg = () => { const sq = Number(sel.selectedOptions[0].dataset.sq) > 1; document.getElementById("gIscSq").hidden = !sq; const sx = sel.selectedOptions[0].dataset.sx; document.getElementById("gIscNota").textContent = (sq ? "Diventi capitano: riceverai un codice da dare ai compagni per entrare nella squadra." : "") + (sx && sq ? ` Squadra ${sx.toLowerCase()}.` : ""); };
-  sel.addEventListener("change", agg); agg();
+  const mod = document.querySelector('form[data-form="garaIscriviti"]');
+  const agg = () => {
+    const c = mod.querySelector('[name="categoriaId"]:checked'), sq = !!c && Number(c.dataset.sq) > 1, sx = c ? c.dataset.sx : "";
+    document.getElementById("gIscSq").hidden = !sq; mod.elements.nomeSquadra.required = sq;
+    document.getElementById("gIscNota").textContent = c ? (sq ? "Diventi capitano: riceverai un codice da dare ai compagni per entrare nella squadra." : "") + (sx && sq ? ` Squadra ${sx.toLowerCase()}.` : "") : "Nessuna categoria adatta a te in questa gara: scrivi allo staff.";
+    mod.querySelector('[type="submit"]').disabled = !c;
+  };
+  mod.addEventListener("change", agg); agg();
 };
 moduliInvio.garaIscriviti = async (f, d) => {
   const r = await api("garaIscriviti", { id: S.cache.gId, categoriaId: d.categoriaId, nomeSquadra: d.nomeSquadra, pagamento: d.pagamento });
@@ -428,7 +447,7 @@ function htmlGestione(d) {
       <div class="seg" style="margin-top:10px;flex-wrap:wrap">${Object.keys(STATI).map((k) => `<button class="btn sm ${k === g.stato ? "pri" : ""}" data-act="garaStato" data-s="${k}" aria-pressed="${k === g.stato}">${STATI[k][0]}</button>`).join("")}</div>
       <p class="tiny muted" style="margin:8px 0 0">Bozza = visibile solo allo staff. Iscrizioni aperte = gli utenti si iscrivono (nel periodo di registrazione). In corso = i giudici inseriscono gli score.</p>
       <p class="small" style="margin:8px 0 0">📅 Periodo di registrazione: <b>${g.iscrizioniDal || g.iscrizioniFino ? h(periodo(g).replace(/^iscrizioni /, "")) : "senza limiti"}</b>${g.stato === "APERTA" ? ` · ${iscrAperte(g) ? '<span class="badge ok">aperte ora</span>' : prima(g) ? '<span class="badge warn">non ancora aperte</span>' : '<span class="badge warn">scadute</span>'}` : ""}</p>
-      <button class="btn full" style="margin-top:10px" data-act="garaModifica">Modifica dati della gara</button></div>
+      <button class="btn full" style="margin-top:10px" data-act="garaModifica">Modifica dati della gara</button>${iscrAperte(g) ? `<button class="btn full" style="margin-top:8px" data-act="garaCopia" data-l="https://www.grossbox.app/?gara=${h(g._id)}">Copia il link per chi viene da fuori</button><p class="tiny muted" style="margin:6px 0 0">Apre la scheda dell'evento, con categorie e iscrizione, anche a chi non ha l'app.</p>` : ""}</div>
     <div class="card"><div class="riga tra"><h3 style="margin:0">Categorie</h3><button class="btn sm" data-act="garaCategoria">+ Categoria</button></div>
       <div class="lista" style="margin-top:8px">${g.categorie.map((c) => `<button class="el" data-act="garaCategoria" data-c="${h(c.id)}"><div class="cosa"><b>${h(c.nome)}</b><span class="small muted">${c.squadra > 1 ? `Squadre da ${c.squadra}` : "Individuale"}${c.sesso ? ` · ${descrSessoCat(c)}` : ""} · ${d.conteggi[c.id] || 0} iscritti</span></div></button>`).join("") || '<p class="small muted" style="padding:10px">Nessuna categoria.</p>'}</div>
       ${g.categorie.length ? "" : '<button class="btn full" style="margin-top:8px" data-act="garaCatPreset">Crea RX / Scaled × Uomini / Donne</button>'}</div>
@@ -702,7 +721,7 @@ azioni.garaAnnullaIscritto = async (el) => {
   await esegui(el, async () => { await api("garaAnnullaIscrizione", { iscrizioneId: el.dataset.i }); chiudiPopup(); toast("Iscrizione annullata"); await caricaGara(); ridisegna(); });
 };
 azioni.garaCopia = async (el) => {
-  try { await navigator.clipboard.writeText(el.dataset.l); toast("Link copiato"); } catch (e) { popup({ titolo: "Link TV", corpo: `<p style="word-break:break-all;user-select:all">${h(el.dataset.l)}</p>` }); }
+  try { await navigator.clipboard.writeText(el.dataset.l); toast("Link copiato"); } catch (e) { popup({ titolo: "Link", corpo: `<p style="word-break:break-all;user-select:all">${h(el.dataset.l)}</p>` }); }
 };
 azioni.garaElimina = async (el) => {
   if (!(await conferma("Eliminare la competizione?", "Si cancellano iscrizioni, score e classifica. Non si può annullare.", "Elimina", true))) return;

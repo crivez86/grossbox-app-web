@@ -28,7 +28,7 @@ function garaInSospeso() {
   try {
     const x = JSON.parse(localStorage.getItem("gb-gara-dopo") || "null");
     localStorage.removeItem("gb-gara-dopo");
-    return x && x.id && Date.now() - (x.t || 0) < 2 * 864e5 ? x.id : "";
+    return x && x.id && Date.now() - (x.t || 0) < 2 * 864e5 ? x : "";
   } catch (e) { return ""; }
 }
 function navStaff(u) {
@@ -86,7 +86,7 @@ let betaId = "";
 S.perProva = (u) => {
   if (!u || !u._id) return false;
   if (typeof u.beta === "boolean") betaId = u.beta ? u._id : betaId === u._id ? "" : betaId;
-  return S.titolare(u) || betaId === u._id;
+  return !!u.soloGare || S.titolare(u) || betaId === u._id;   // chi è iscritto solo alle gare vede sempre la nuova grafica
 };
 async function caricaNuova() {
   if (S.nuova || !S.perProva(S.utente)) return;
@@ -115,7 +115,8 @@ export function impostaArea() {
     if (S.nuova && S.nuova.attiva()) {
       const v = S.nuova.voci(), da = voce("altroSocio"), a = v.find((x) => x.id === "altroSocio");
       if (da && da.pallino) a.pallino = true;
-      impostaNav(v); S.home = "homeSocio";
+      if (av.gareNuove) { const g = v.find((x) => x.id === "gare"); if (g) g.pallino = true; }
+      impostaNav(v); S.home = u && u.soloGare ? "gare" : "homeSocio";
       return;
     }
     impostaNav(nav);
@@ -131,6 +132,10 @@ if (qs.get("codTrans") || qs.get("annullato")) {
   history.replaceState(null, "", location.pathname);
 }
 
+// link di un evento (grossbox.app/?gara=…): senza accesso si apre la scheda pubblica, con l'accesso la gara nell'app
+const linkGara = /^[\w-]{8,60}$/.test(qs.get("gara") || "") ? qs.get("gara") : "";
+if (linkGara) history.replaceState(null, "", location.pathname);
+
 // app con i file dentro: la versione è partita; poi si guarda in sottofondo se ce n'è una nuova
 setTimeout(aperturaRiuscita, 4000);
 setTimeout(() => cercaNuovaVersione(), 6000);
@@ -138,7 +143,8 @@ export async function avvia() {
   // Safari, alla fine di un pagamento partito dall'app per iPhone: l'esito si vede nell'app
   if (ritornoNexi && pagamentoDaApp(ritornoNexi)) return mostraTornaNellApp(ritornoNexi);
   if (!S.token) await recuperaMemoriaSicura();
-  if (!S.token) { impostaNav([]); vai("home"); return; }
+  if (!S.token) { impostaNav([]); if (linkGara && !S.cache.evLink) { S.cache.evLink = true; S.cache.evId = linkGara; vai("evento"); } else vai("home"); return; }
+  if (linkGara && !S.cache.evLink) { S.cache.evLink = true; try { localStorage.setItem("gb-gara-dopo", JSON.stringify({ id: linkGara, link: true, t: Date.now() })); } catch (e) { /* si apre dalla scheda Gare */ } }
   salvaMemoriaSicura();
   // accesso rapido attivo: all'apertura l'app si sblocca con Face ID / impronta
   if (!S.bioSbloccato && bioPresente() && bioInfo()) return mostraBloccoBio();
@@ -209,7 +215,7 @@ async function prosegui() {
     return mostraEsitoPagamento(p);
   }
   const garaDopo = S.area === "socio" ? garaInSospeso() : "";
-  if (garaDopo) { S.cache.gId = garaDopo; S.cache.gTab = "info"; S.cache.gIscrAuto = true; vai("gara"); } else vai(S.home);
+  if (garaDopo) { S.cache.gId = garaDopo.id; S.cache.gTab = "info"; S.cache.gIscrAuto = !garaDopo.link; S.cache.gIscrCat = garaDopo.cat || ""; vai("gara"); } else vai(S.home);
   setTimeout(attivaPush, 1500);
   setTimeout(controllaNuovoBadge, 2500);
   setTimeout(precarica, 3000);

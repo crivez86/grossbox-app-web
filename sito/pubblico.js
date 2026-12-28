@@ -1,6 +1,7 @@
 // GrossBox App – parte pubblica: benvenuto, accesso, registrazione, lezione di prova.
 import { S, api, h, schermi, azioni, moduliInvio, vai, toast, salvaToken, salvaArea, padFirma, giornoBreve, numGiorno, giornoLungo, oggi, popup, chiudiPopup, apriFile, LOGO, htmlNews, htmlDocumento, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, collegaCampiDoc, bioPresente, bioInfo, bioNome, bioAccedi, sessoDaCf } from "/core.js?v=20261224i";
 import { avvia } from "/app.js?v=20261224i";
+import { htmlEventiHome, htmlTestataReg, scriviPettorale, ricordaGara } from "/evento.js?v=20261224i";
 
 schermi.home = {
   titolo: "", nav: false,
@@ -12,24 +13,22 @@ schermi.home = {
   },
   html: () => `<section class="hero"><img src="${LOGO}" alt="GrossBox" width="280" height="174">
       <h1>GrossBox App</h1><p>Prenota le classi, gestisci il tuo abbonamento e paga online in un attimo.</p></section>
+    ${htmlEventiHome(S.cache.gareHome)}
     <div class="stack">
       ${btnBio()}
-      <button class="btn ${btnBio() ? "" : "pri"} full" data-act="vai" data-to="login">Accedi${btnBio() ? " con email e password" : ""}</button>
+      <button class="btn ${btnBio() || (S.cache.gareHome || []).length ? "" : "pri"} full" data-act="vai" data-to="login">Accedi${btnBio() ? " con email e password" : ""}</button>
       <button class="btn full" data-act="vai" data-to="accessoAppPalestre">Accesso utente già registrato in AppPalestre</button>
       <button class="btn full" data-act="regNormale">Registrati</button>
       <button class="btn ghost full" data-act="vai" data-to="prova">${dropinAttivo() ? "Prenota un drop-in" : "Prenota una lezione di prova"}</button>
-      ${(S.cache.gareHome || []).map((g) => `<button class="btn full" data-act="garaReg" data-id="${h(g._id)}" data-n="${h(g.nome)}" style="border-color:var(--acc)">🏆 Iscriviti all'evento ${h(g.nome)}${g.data ? ` <span class="small muted">· ${h(dataBreve(g.data))}</span>` : ""}</button>`).join("")}
     </div>
     <p class="center small muted" style="margin-top:12px">Sei del team? <button class="link" data-act="vai" data-to="loginStaff">Accesso staff</button></p>
     ${(S.cache.newsHome || []).length ? `<h3 style="margin-bottom:0">News dal box</h3><div class="listaNews">${htmlNews(S.cache.newsHome)}</div>` : ""}`,
 };
 
-const dataBreve = (iso) => { const [a, m, g] = String(iso).split("-"); return `${g}/${m}`; };
-// "Iscriviti all'evento": stessa registrazione degli utenti, poi si apre la gara per scegliere la categoria.
+// evento scelto (evento.js): stessa registrazione degli utenti, poi si apre la gara con la categoria già scelta.
 // Chi ha già l'account accede: la gara si apre lo stesso appena entrato.
-azioni.garaReg = (el) => {
-  Object.assign(R, { passo: 1, dati: {}, consensi: {}, password: "", minore: false, genitore: null, gara: { id: el.dataset.id, nome: el.dataset.n }, prova: null });
-  try { localStorage.setItem("gb-gara-dopo", JSON.stringify({ id: el.dataset.id, t: Date.now() })); } catch (e) { /* senza memoria si apre dalla scheda Gare */ }
+S.regGara = (gara) => {
+  Object.assign(R, { passo: 1, dati: {}, consensi: {}, password: "", minore: false, genitore: null, gara, prova: null });
   vai("registrati");
 };
 azioni.regNormale = () => {
@@ -151,8 +150,8 @@ schermi.registrati = {
   html: () => {
     const p = R.passo;
     const prova = R.prova ? `<div class="avviso info"><div>${eDropin() ? "🎟️ Drop-in" : "🏋️ Lezione di prova"}: <b>${h(R.prova.tipo)}</b> – ${h(giornoLungo(R.prova.data))} alle ${h(R.prova.ora)}${p === 1 ? `<br>Per allenarti ti chiediamo gli stessi dati dell'iscrizione: firmi il regolamento e lo scarico di responsabilità, e scegli una password. ${eDropin() ? "Il drop-in costa 15 € e si paga con carta dall'app, subito dopo la registrazione: a pagamento fatto la classe è prenotata." : "Se dopo la prova vuoi continuare, entri con email e password e trovi già tutto pronto."}<br><button class="link" data-act="vai" data-to="prova">Cambia classe</button>` : ""}</div></div>` : "";
-    const evento = R.gara && p === 1 ? `<div class="avviso info"><div>🏆 Ti registri per <b>${h(R.gara.nome)}</b>: dopo la registrazione scegli la categoria e completi l'iscrizione alla gara.<br>Hai già un account GrossBox? <button class="link" data-act="vai" data-to="login">Accedi</button> e la gara si apre subito.</div></div>` : "";
-    if (p === 1) return `${passi(1)}${evento}${prova}<div class="card"><h2>I tuoi dati</h2>
+    const testata = (n) => (R.gara ? htmlTestataReg(R.gara, R.dati, ordinePassi(), n) : passi(n));
+    if (p === 1) return `${testata(1)}${prova}<div class="card"><h2>I tuoi dati</h2>
       <p class="small muted">Iscrivi un figlio minorenne? Inserisci qui i dati del ragazzo o della ragazza: dopo ti chiediamo quelli del genitore, che firmerà i moduli.</p>
       <form class="form" data-form="reg1">
         <label class="campo">Nome<input type="text" name="nome" autocomplete="given-name" required value="${v("nome")}"></label>
@@ -165,7 +164,7 @@ schermi.registrati = {
         <p class="errore" role="alert"></p>
         <button class="btn pri full" type="submit">Avanti</button>
       </form></div>`;
-    if (p === 2) return `${passi(2)}${prova}<div class="card"><h2>Residenza e accesso</h2>
+    if (p === 2) return `${testata(2)}${prova}<div class="card"><h2>Residenza e accesso</h2>
       <form class="form" data-form="reg2">
         <label class="campo">Via e numero civico<input type="text" name="via" autocomplete="address-line1" required value="${v("via")}"></label>
         <label class="campo">Città<input type="text" name="citta" autocomplete="address-level2" required value="${v("citta")}"></label>
@@ -180,7 +179,7 @@ schermi.registrati = {
         <button class="btn pri full" type="submit">Avanti</button>
         <button class="btn ghost full" type="button" data-act="regIndietro">Indietro</button>
       </form></div>`;
-    if (p === 5) return `${passi(5)}<div class="card"><h2>Genitore o tutore</h2>
+    if (p === 5) return `${testata(5)}<div class="card"><h2>Genitore o tutore</h2>
       <p class="small muted">${h(R.dati.nome || "L'atleta")} è minorenne: servono i dati del genitore o tutore, che firmerà il regolamento e lo scarico di responsabilità per il minore.</p>
       <form class="form" data-form="reg5" id="formGen">${htmlCampiGenitore(R.genitore || {}, !R.genitore || R.genitore.stessaRes !== false)}
         <p class="errore" role="alert"></p>
@@ -189,7 +188,7 @@ schermi.registrati = {
       </form></div>`;
     if (p === 3) {
       const pr = S.info.privacy;
-      return `${passi(3)}<div class="card"><h2>Privacy</h2>
+      return `${testata(3)}<div class="card"><h2>Privacy</h2>
       <div class="testo-lungo">${pr ? h(pr.testo || "Informativa in allegato.") : "L'informativa privacy sarà pubblicata a breve dallo staff."}</div>
       ${pr && pr.pdf ? '<button class="btn sm" data-act="apriDocPdf" data-tipo="privacy">Apri l\'informativa (PDF)</button>' : ""}
       <form class="form" data-form="reg3">
@@ -203,7 +202,7 @@ schermi.registrati = {
     }
     const reg = S.info.regolamento, min = S.info.minori;
     const datiMin = conGenitore(R.dati, R.genitore);
-    return `${passi(4)}<div class="card"><h2>Regolamento e firma</h2>
+    return `${testata(4)}<div class="card"><h2>Regolamento e firma</h2>
       <p class="small muted">${R.minore ? "Abbiamo già inserito nei moduli i dati del minore e del genitore. Il genitore o tutore legge fino in fondo e firma con il dito: la firma vale per il regolamento e per lo scarico del minore." : "Abbiamo già inserito i tuoi dati nei moduli. Leggi fino in fondo, poi firma con il dito: la firma vale per tutte le sezioni."}</p>
       <div class="testo-lungo doc" id="testoReg">${reg ? (reg.testo ? htmlDocumento(reg.testo, R.dati) : "Regolamento in allegato.") : "Il regolamento della struttura sarà pubblicato a breve dallo staff."}</div>
       ${reg && reg.pdf ? '<button class="btn sm" data-act="apriDocPdf" data-tipo="regolamento">Apri il regolamento (PDF)</button>' : ""}
@@ -219,11 +218,13 @@ schermi.registrati = {
         <div><div class="firma-box" id="firma"><canvas></canvas><div class="segno"></div><div class="lbl">${R.minore ? "Firma del genitore o tutore" : "Firma qui"}</div></div>
           <button class="link" type="button" data-act="cancellaFirma">Cancella e rifai</button></div>
         <p class="errore" role="alert"></p>
-        <button class="btn pri full" type="submit" id="btnCompleta">${R.prova ? (eDropin() ? "Completa e paga il drop-in" : "Completa e prenota la prova") : "Completa registrazione"}</button>
+        <button class="btn pri full" type="submit" id="btnCompleta">${R.prova ? (eDropin() ? "Completa e paga il drop-in" : "Completa e prenota la prova") : R.gara ? "Completa e vai all'iscrizione" : "Completa registrazione"}</button>
         <button class="btn ghost full" type="button" data-act="regIndietro">Indietro</button>
       </form></div>`;
   },
   dopo: () => {
+    // il pettorale si riempie mentre si scrive il nome
+    if (R.passo === 1 && R.gara) { const f = document.querySelector('form[data-form="reg1"]'); if (f) f.addEventListener("input", (e) => { if (e.target.name === "nome" || e.target.name === "cognome") scriviPettorale(`${f.elements.nome.value} ${f.elements.cognome.value}`); }); }
     if (R.passo === 5) collegaResidenzaGenitore(document.getElementById("formGen"));
     if (R.passo !== 4) return;
     R.pad = padFirma(document.getElementById("firma"));
@@ -279,9 +280,9 @@ moduliInvio.reg4 = async (f, d) => {
   salvaToken(r.token); salvaArea("socio");
   // drop-in: la classe scelta si prenota a pagamento fatto (app.js); avvia() apre la finestra per pagare
   if (r.dropin) { try { localStorage.setItem("gb-dropin-dopo", JSON.stringify({ slotId: r.dropin.slotId, data: r.dropin.data, cent: r.dropin.cent, u: r.utente && r.utente._id, t: Date.now(), ...scelta })); } catch (e) { /* si paga dalla scheda Abbonamento */ } }
-  if (r.garaId) { try { localStorage.setItem("gb-gara-dopo", JSON.stringify({ id: r.garaId, t: Date.now() })); } catch (e) { /* si apre dalla scheda Gare */ } }
+  if (r.garaId) ricordaGara(r.garaId, R.gara && R.gara.cat);
   R.passo = 1; R.dati = {}; R.password = ""; R.consensi = {}; R.minore = false; R.genitore = null; R.gara = null; R.prova = null;
-  toast(r.garaId ? "Registrazione completata: ora scegli la categoria" : "Benvenuto in GrossBox!");
+  toast(r.garaId ? "Registrazione completata: conferma l'iscrizione" : "Benvenuto in GrossBox!");
   await avvia();
   if (r.prova) popup({ titolo: eraDropin ? "Drop-in" : "Lezione di prova", corpo: `<div class="avviso ok">${h(r.prova)}</div><p class="small muted">Porta scarpe da ginnastica e una borraccia. ${eraDropin ? "L'ingresso singolo si paga al box, prima della classe." : "Se dopo la prova vuoi continuare, entri con la tua email e la password che hai scelto."} Per qualsiasi cosa scrivici su WhatsApp.</p>`, piede: '<button class="btn pri full" data-act="chiudiPopup">Ok</button>' });
 };

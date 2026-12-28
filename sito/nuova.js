@@ -10,9 +10,10 @@ const CHIAVE = "gbNuovaHome";
 let due20 = false;
 const due = () => { if (S.utente && typeof S.utente.v2 === "boolean") { due20 = S.utente.v2; delete S.utente.v2; } return due20; };
 const accesa = () => { try { return localStorage.getItem(CHIAVE) !== "0"; } catch (e) { return true; } };
-const permesso = () => !!(S.utente && !S.utente.soloGare && S.perProva && S.perProva(S.utente));
+const soloGare = () => !!(S.utente && S.utente.soloGare);   // iscritti da fuori con GrossCompetition: menu e Home delle gare
+const permesso = () => !!(S.utente && S.perProva && S.perProva(S.utente));
 const staff = () => S.area === "staff" && isStaff(S.utente);
-const attiva = () => (S.area === "socio" || staff()) && permesso() && accesa();
+const attiva = () => (S.area === "socio" || staff()) && permesso() && (accesa() || soloGare());
 
 const VOCI_SOCIO = [
   { id: "homeSocio", nome: "Home", icona: "" },
@@ -21,6 +22,7 @@ const VOCI_SOCIO = [
   { id: "wodSoci", nome: "WOD", icona: "wod" },
   { id: "altroSocio", nome: "Altro", icona: "more" },
 ];
+const VOCI_GARE = [{ id: "gare", nome: "Gare", icona: "coppa" }, { id: "news", nome: "News", icona: "campana" }, { id: "profilo", nome: "Profilo", icona: "io" }];
 const VOCI_STAFF = [
   { id: "cockpit", nome: "Cockpit", icona: "cockpit" },
   { id: "oggi", nome: "Palinsesto", icona: "cal" },
@@ -34,7 +36,7 @@ const VOCI_STAFF = [
 // allo staff le voci secondo gli accessi decisi dall'admin, con le stesse regole del menu di sempre (app.js, navStaff)
 const ACCESSO = { cockpit: ["cockpit", true], wod: ["wod", false], wodtv: ["wod", false], pt: ["pt", true], soci: ["utenti", true] };
 const vociStaff = () => { const u = S.utente, p = u.permessi || {}; return VOCI_STAFF.filter((v) => { const a = ACCESSO[v.id]; return !a || u.ruolo === "admin" || (typeof p[a[0]] === "boolean" ? p[a[0]] : a[1] || u.ruolo !== "segreteria"); }); };
-const vociOra = () => (staff() ? vociStaff() : portaOra() || statoPorta ? VOCI_SOCIO : VOCI_SOCIO.filter((v) => v.id !== "porta"));
+const vociOra = () => (staff() ? vociStaff() : soloGare() ? VOCI_GARE : portaOra() || statoPorta ? VOCI_SOCIO : VOCI_SOCIO.filter((v) => v.id !== "porta"));
 // le schermate che non hanno una voce loro (Cassa…) accendono Altro
 const tabOra = (def) => (def.tab && staff() && !vociStaff().some((v) => v.id === def.tab) ? "altro" : def.tab);
 const svg = (d, l = 24) => `<svg aria-hidden="true" width="${l}" height="${l}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -48,6 +50,11 @@ const BARRA = {
   more: '<path class="f" d="M5.500 4h4A1.500 1.500 0 0 1 11 5.500v4A1.500 1.500 0 0 1 9.500 11h-4A1.500 1.500 0 0 1 4 9.500v-4A1.500 1.500 0 0 1 5.500 4zM14.500 13h4a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500h-4a1.500 1.500 0 0 1-1.500-1.500v-4a1.500 1.500 0 0 1 1.500-1.500z"/><rect x="4" y="4" width="7" height="7" rx="1.800"/><rect x="13" y="4" width="7" height="7" rx="1.800"/><rect x="4" y="13" width="7" height="7" rx="1.800"/><rect x="13" y="13" width="7" height="7" rx="1.800"/>',
   cambioArea: '<circle class="f" cx="12" cy="9.800" r="2.600"/><path class="f" d="M7.600 16.200a4.600 4.600 0 0 1 8.800 0z"/><path d="M20.500 10.500A8.700 8.700 0 0 0 5 6.300M4 2.800v4h4M3.500 13.500A8.700 8.700 0 0 0 19 17.700M20 21.200v-4h-4"/><circle cx="12" cy="9.800" r="2.600"/><path d="M7.600 16.200a4.600 4.600 0 0 1 8.800 0"/>',
 };
+Object.assign(BARRA, {
+  coppa: '<path class="f" d="M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H3.600v1.400A3.600 3.600 0 0 0 7.200 11M17 6h3.400v1.400A3.600 3.600 0 0 1 16.800 11M12 15v3.500M8 21h8"/>',
+  campana: '<path class="f" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  io: '<circle class="f" cx="12" cy="8" r="4.200"/><path class="f" d="M4 20.500a8 8 0 0 1 16 0z"/><circle cx="12" cy="8" r="4.200"/><path d="M4 20.500a8 8 0 0 1 16 0z"/>',
+});
 const I_CASA = '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>';
 const I_CAMPANA = '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>';
 const I_PORTA = '<path d="M4 21h16M6 21V4a1 1 0 0 1 1-1h8l3 2v16M14 12h.01M18 5v16"/>';
@@ -969,7 +976,7 @@ function stringiTitolo(top) {
 window.addEventListener("resize", () => { const t = document.getElementById("top"); if (t && document.body.classList.contains("nuova")) stringiTitolo(t); });
 function chrome(def, voci, top, nav) {
   if (def.nav === false || !voci.length) { spegni(); return false; }
-  const b = document.body, st = staff(), casa = S.schermo === (st ? "cockpit" : "homeSocio"), VOCI = vociOra(), tab = tabOra(def), u = S.utente, av = S.avvisi || {};
+  const b = document.body, st = staff(), casa = S.schermo === (st ? "cockpit" : soloGare() ? "gare" : "homeSocio"), VOCI = vociOra(), tab = tabOra(def), u = S.utente, av = S.avvisi || {};
   stile();
   b.classList.add("nuova"); segnaPc(); b.classList.toggle("nhLite", LEGGERO); b.classList.toggle("nhCasa", casa); b.classList.toggle("nhStaff", st); b.classList.remove("no-nav");
   let f = document.getElementById("nhFondo");
@@ -984,7 +991,7 @@ function chrome(def, voci, top, nav) {
     pezzi = {};
   }
   const camp = top.querySelector(".nhVetro"), mio = top.querySelector(".nhIo");
-  camp.style.display = st ? "none" : "";   // la campanella serve solo ai soci
+  camp.style.display = st || soloGare() ? "none" : ""; mio.style.display = soloGare() ? "none" : "";   // la campanella serve solo ai soci
   metti(top, ".nhSin", sin); metti(top, ".nhTit", tit); stringiTitolo(top); metti(top, ".nhIo", io);
   // staff: le iniziali aprono Altro; all'area utente si passa tenendo premuto Altro
   if (st) { mio.dataset.to = "altro"; mio.setAttribute("aria-label", "Altro"); }
@@ -995,7 +1002,7 @@ function chrome(def, voci, top, nav) {
   // il menu si costruisce una volta sola: così l'indicatore scorre da una voce all'altra
   if (!nav.querySelector(".nhInd") || nav.dataset.voci !== VOCI.map((v) => v.id).join()) {
     nav.dataset.voci = VOCI.map((v) => v.id).join();
-    nav.style.setProperty("--nhN", VOCI.length); nav.classList.toggle("nhTante", VOCI.length > 5);
+    nav.style.setProperty("--nhN", VOCI.length); nav.style.maxWidth = VOCI.length < 4 ? "340px" : ""; nav.classList.toggle("nhTante", VOCI.length > 5);
     nav.innerHTML = `<div class="nhInd"></div>${VOCI.map((v) => (v.id === "porta" ? `<button type="button" class="nhPorta" data-act="nhPorta" aria-label="Apri la porta"><i>${svg(I_PORTA, 28)}</i><em>Porta</em></button>` : v.id === "wodtv" ? `<button type="button" class="nhTv" data-act="tab" data-to="wodtv"><i>${icona("tv")}</i><span class="pallino" hidden></span><em>${v.nome}</em></button>` : `<button type="button" data-act="tab" data-to="${v.id}">${svg(BARRA[v.id.startsWith("altro") && isStaff(u) && !u.soloGare ? "cambioArea" : v.icona || "casa"] || "", 25)}<span class="pallino" hidden></span><span>${v.nome}</span></button>`)).join("")}`;
   }
   const qui = VOCI.findIndex((v) => v.id === tab), ind = nav.querySelector(".nhInd");
@@ -1184,7 +1191,7 @@ azioni.nhNovita2 = () => {
 };
 // solo a schermata ferma, sulla Home e senza altre finestre aperte
 function forseNovita20() {
-  if (!S.utente || !due() || !attiva() || vista20().split(" ").includes("tutto") || vista20().split(" ").includes(staff() ? "staff" : "socio") || S.schermo !== S.home || S.utente.passwordTemporanea || (S.avvisi || {}).daFirmare) return;
+  if (!S.utente || soloGare() || !due() || !attiva() || vista20().split(" ").includes("tutto") || vista20().split(" ").includes(staff() ? "staff" : "socio") || S.schermo !== S.home || S.utente.passwordTemporanea || (S.avvisi || {}).daFirmare) return;
   if (document.getElementById("velo") || document.visibilityState !== "visible") return;
   azioni.nhNovita2();
 }
@@ -1592,4 +1599,4 @@ button.pcC{cursor:pointer}.pcC:hover{background:#36363b}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}
 `;
 
-S.nuova = { attiva, voci: () => VOCI_SOCIO.map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe, quieto, allunga };
+S.nuova = { attiva, voci: () => (soloGare() ? VOCI_GARE : VOCI_SOCIO).map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe, quieto, allunga };
