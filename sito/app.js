@@ -4,6 +4,7 @@ import "/pubblico.js?v=20261224i";
 import { controllaAggiornamento, aperturaRiuscita, appLocale } from "/aggiorna.js?v=20261224i";
 import { mostraPopupScaduto, controllaNuovoBadge } from "/socio.js?v=20261224i";
 import { mostraPopupGara, mostraPopupInviti } from "/gare.js?v=20261224i";
+import { inRampa } from "/onramp.js?v=20261224i";
 import { esitoVending, esitoRicarica } from "/vending.js?v=20261224i";
 import "/rendiconti.js?v=20261224i";
 import "/contabilita.js?v=20261224i";
@@ -108,7 +109,7 @@ export function impostaArea() {
     const nav = (u && u.soloGare ? NAV_GARE : NAV_SOCIO).map((x) => ({ ...x }));
     const av = S.avvisi || {};
     const voce = (id) => nav.find((x) => x.id === id);
-    if (voce("altroSocio") && ((av.abbonamentoScaduto && !av.prossimoAbbonamento) || av.abbonamentoInScadenza)) voce("altroSocio").pallino = true;
+    if (voce("altroSocio") && ((av.abbonamentoScaduto && !av.prossimoAbbonamento && !inRampa()) || av.abbonamentoInScadenza)) voce("altroSocio").pallino = true;
     if (av.certificatoScaduto || av.tesseramentoScaduto) voce("profilo").pallino = true;
     // competizione nuova non ancora aperta dall'utente
     if (av.gareNuove) { const v = voce("altroSocio") || voce("gare"); if (v) v.pallino = true; }
@@ -221,7 +222,7 @@ async function prosegui() {
   setTimeout(precarica, 3000);
   setTimeout(rientroNexi, 900); // l'app era stata chiusa mentre si pagava in Safari
   if (S.area === "socio" && dropinInSospeso() && !nexiInCorso()) setTimeout(mostraDropinDaPagare, 1200);
-  if (S.area === "socio" && !S.utente.soloGare && !garaDopo && !S.avvisi.masterKey && ((S.avvisi.abbonamentoScaduto && !S.avvisi.prossimoAbbonamento) || S.avvisi.abbonamentoInScadenza)) mostraPopupScaduto(S.avvisi.abbonamentoScaduto ? "scaduto" : "promemoria");
+  if (S.area === "socio" && !S.utente.soloGare && !garaDopo && !S.avvisi.masterKey && ((S.avvisi.abbonamentoScaduto && !S.avvisi.prossimoAbbonamento && !inRampa()) || S.avvisi.abbonamentoInScadenza)) mostraPopupScaduto(S.avvisi.abbonamentoScaduto ? "scaduto" : "promemoria");
 }
 azioni.riavvia = () => avvia();
 // ── il server chiede di aggiornare l'app (file sotto la versione minima): schermata con il tasto "Aggiorna ora" ──
@@ -452,10 +453,12 @@ async function esitoNexi(p) {
       if (dropin) return prenotaDropinPagato(dropin, s);
       await aggiornaMe().catch(() => {});
       chiudiPopup();
+      // On-Ramp appena comprato: si sceglie subito quando venire (onramp.js)
+      const rampa = !s.rata && (((S.avvisi || {}).personal || {}).dettagli || []).find((x) => x.onramp && x.dispoAttiva && !x.dispo && !(x.usati || 0));
       popup({
         titolo: "Pagamento riuscito",
         corpo: `<div class="avviso ok">${s.rata ? `Rata ${s.rata} pagata, grazie! ${s.attivato ? "Trovi la ricevuta in Abbonamento." : "La ricevuta arriva tra pochi istanti."}` : s.attivato ? "Il tuo abbonamento è attivo. Riceverai la conferma su WhatsApp." : "Pagamento ricevuto: l'abbonamento si attiva tra pochi istanti."}</div>`,
-        piede: `${s.ricevutaId ? `<button class="btn full" data-act="apriRicevuta" data-id="${s.ricevutaId}">Vedi la ricevuta</button>` : ""}<button class="btn pri full" data-act="vai" data-to="palinsesto">Prenota una classe</button>`,
+        piede: `${s.ricevutaId ? `<button class="btn full" data-act="apriRicevuta" data-id="${s.ricevutaId}">Vedi la ricevuta</button>` : ""}${rampa ? `<button class="btn pri full" data-act="orApri" data-id="${h(rampa.id)}">Scegli quando puoi venire</button>` : `<button class="btn pri full" data-act="vai" data-to="palinsesto">Prenota una classe</button>`}`,
       });
       return;
     }

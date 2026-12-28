@@ -2,6 +2,7 @@
 import { htmlRateBarre, TIPI_ABB, imgSicura, SESSI, htmlSesso, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, euro2, dataIt, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, icona, RUOLI, htmlRicevuta, htmlDocumento, apiVeloce, posizioneTelefono, htmlBadge, htmlMedaglia, scaricaTesto, eMinorenne, conGenitore , htmlBio, API, vibra, htmlCerca, htmlCoach, caricaFotoStaff, scorriAllApertura, VERSIONE_WEB } from "/core.js?v=20261224i";
 import { mostraAvvisoBadge, barraRitmo, numRitmo, messaggioRitmo } from "/socio.js?v=20261224i";
 import { htmlErgRiposo, descSchermo } from "/gare.js?v=20261224i";
+import { htmlPulsantePT } from "/onramp.js?v=20261224i";
 
 const ruolo = () => (S.utente && S.utente.ruolo) || "";
 const segr = () => ["admin", "segreteria", "coach"].includes(ruolo()); // i coach hanno le stesse funzioni della segreteria
@@ -402,6 +403,7 @@ schermi.pt = {
     const delGiorno = (d) => ag.pt.filter((p) => p.data === d);
     const qui = delGiorno(gs);
     return `<button class="btn pri full" data-act="nuovoPT">+ Nuovo PT</button>
+      ${htmlPulsantePT(ag.onramp)}
       <div class="giorni">${giorni.map((d) => { const n = delGiorno(d).length; return `<button class="giorno" data-act="ptGiorno" data-d="${d}" aria-pressed="${d === gs}"><small>${d === o ? "Oggi" : giornoBreve(d)}</small><b>${numGiorno(d)}</b><small>${n ? `${n} PT` : "&nbsp;"}</small></button>`; }).join("")}</div>
       <h3>${h(giornoLungo(gs))}</h3>
       ${qui.length ? `<div class="lista">${qui.map((p) => `<button class="el" data-act="apriPT" data-id="${p.id}">

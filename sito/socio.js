@@ -1,5 +1,6 @@
 // GrossBox App – area socio: palinsesto, prenotazioni, abbonamento con Nexi, profilo.
 import { eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
+import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
 import { aggiornaMe } from "/app.js?v=20261224i";
 
 // ── Palinsesto ──
@@ -93,7 +94,7 @@ function htmlPalinsesto() {
   const g = pal.find((x) => x.data === S.cache.giorno) || pal[0];
   const av = S.avvisi || {};
   const nh = S.cache.newsHome || [];
-  return `${htmlAvvisiSocio()}${nh.length ? `<div class="listaNews">${htmlNews(nh.slice(0, 2), true)}</div>${nh.length > 2 ? '<button class="btn ghost sm" data-act="tab" data-to="news">Tutte le news</button>' : ""}` : ""}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey ? `<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>` : ""}
+  return `${htmlAvvisiSocio()}${nh.length ? `<div class="listaNews">${htmlNews(nh.slice(0, 2), true)}</div>${nh.length > 2 ? '<button class="btn ghost sm" data-act="tab" data-to="news">Tutte le news</button>' : ""}` : ""}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey && !inRampa() ? `<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>` : ""}
     ${htmlNavSettimana()}
     <div class="giorni" role="group" aria-label="Scegli il giorno">${pal.map((x) => `<button class="giorno" data-act="scegliGiorno" data-d="${x.data}" aria-pressed="${x.data === g.data}"><small>${x.data === oggi() ? "Oggi" : giornoBreve(x.data)}</small><b>${numGiorno(x.data)}</b></button>`).join("")}</div>
     <h3>${h(giornoLungo(g.data))}</h3>
@@ -333,7 +334,7 @@ schermi.abbonamento = {
     const p = S.cache.pag;
     // pacchetti Personal: crediti dei personal training, separati dall'abbonamento delle classi
     const pt = av.personal ? `<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Personal training</h3><span class="badge ${av.personal.crediti ? "ok" : "warn"}">${av.personal.crediti} ${av.personal.crediti === 1 ? "credito" : "crediti"}</span></div>
-      <span class="small muted">${h(av.personal.pacchetti.join(", "))}${av.personal.fine ? ` · validi fino al ${dataIt(av.personal.fine)}` : ""}</span></div>` : "";
+      <span class="small muted">${h(av.personal.pacchetti.join(", "))}${av.personal.fine ? ` · validi fino al ${dataIt(av.personal.fine)}` : ""}</span>${S.nuova && S.nuova.attiva() ? "" : (av.personal.dettagli || []).filter((x) => x.onramp).slice(0, 1).map(htmlDispoScheda).join("")}</div>` : "";
     return `${stato}${htmlRateSocio(av.rata, a, av.rateAuto)}${prossimo}${htmlSospensioniSocio(av.sospensioni)}${pt}<div>${tess}</div>
       <button class="btn pri full" data-act="apriRinnovo">${a ? "Rinnova abbonamento" : "Acquista abbonamento"}</button>
       <h3>Pagamenti e ricevute</h3>
@@ -822,7 +823,7 @@ schermi.altroSocio = {
   titolo: "Altro", tab: "altroSocio",
   html: () => {
     const av = S.avvisi || {};
-    const statoAbb = av.abbonamentoScaduto && av.prossimoAbbonamento ? `<span class="badge ok">Dal ${dataIt(av.prossimoAbbonamento.inizio)}</span>` : av.abbonamentoScaduto ? '<span class="badge bad">Scaduto</span>' : av.abbonamentoInScadenza ? '<span class="badge warn">In scadenza</span>' : "";
+    const statoAbb = av.abbonamentoScaduto && av.prossimoAbbonamento ? `<span class="badge ok">Dal ${dataIt(av.prossimoAbbonamento.inizio)}</span>` : inRampa() ? '<span class="badge ok">On-Ramp</span>' : av.abbonamentoScaduto ? '<span class="badge bad">Scaduto</span>' : av.abbonamentoInScadenza ? '<span class="badge warn">In scadenza</span>' : "";
     return `<div class="lista">${S.nuova ? S.nuova.righe() : ""}
       <button class="el" data-act="vai" data-to="abbonamento"><span class="elIco">${icona("card")}</span><div class="cosa"><b>Abbonamento</b><span class="small muted">Il tuo abbonamento, rinnovo e pagamenti</span></div>${statoAbb}${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="prenotazioni"><span class="elIco">${icona("check")}</span><div class="cosa"><b>Prenotazioni</b><span class="small muted">Le classi prenotate e lo storico</span></div>${icona("chev", "chev")}</button>

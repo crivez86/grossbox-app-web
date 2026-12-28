@@ -2,6 +2,7 @@
 // Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
 // Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
 import { VERSIONE_WEB, conferma, S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
+import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // ── interruttore (su questo telefono) ──
@@ -265,7 +266,7 @@ function htmlSistema() {
   const av = S.avvisi || {}, u = S.utente || {}, a = av.abbonamento, v = [];
   const giorni = a && a.fine ? Math.round((ms(a.fine, "12:00") - ms(oggi(), "12:00")) / 864e5) : null;
   if (!av.daApprovare && !av.masterKey) {
-    if (av.abbonamentoScaduto && !av.prossimoAbbonamento) v.push(["giallo", "Rinnova", av.ultimoAbbonamento ? "L'abbonamento è scaduto" : "Non hai un abbonamento", "apriRinnovo"]);
+    if (av.abbonamentoScaduto && !av.prossimoAbbonamento && !inRampa()) v.push(["giallo", "Rinnova", av.ultimoAbbonamento ? "L'abbonamento è scaduto" : "Non hai un abbonamento", "apriRinnovo"]);
     else if (av.abbonamentoInScadenza) v.push(["giallo", "Rinnova", giorni === null ? "L'abbonamento sta per scadere" : giorni <= 0 ? "L'abbonamento scade oggi" : giorni === 1 ? "L'abbonamento scade domani" : `L'abbonamento scade tra ${giorni} giorni`, "apriRinnovo"]);
   }
   if (av.certificatoScaduto && !av.certificatoInVerifica) v.push(["rosso", "Carica", av.certificatoRifiutato ? "Il certificato non è stato accettato" : u.certScadenza ? "Il certificato medico è scaduto" : "Manca il certificato medico", "tab"]);
@@ -373,8 +374,8 @@ function htmlRampa(x) {
   const pr = x.prossima, manca = n - f;
   return `<section class="nhC nhRamp" aria-label="On-Ramp: ${f} lezioni su ${n}"><span class="nhAbT"><b>On-Ramp</b><span class="nhRampN"><b>${f}</b> su ${n}</span></span>
     <svg viewBox="0 0 326 118" width="100%" aria-hidden="true">${g}</svg>
-    <span class="nhAbF"><span>${pr ? `Lezione ${f + 1}: ${h(giornoLungo(pr.data))} alle ${h(pr.ora)}` : `Lezione ${f + 1}: scegli il giorno con lo staff`}</span></span>
-    <span class="nhAbR">${manca === 1 ? "Ultima lezione, poi arriva il diploma" : `Ancora ${manca} lezioni e arriva il diploma`}${x.fine ? ` · entro il ${giornoMese(x.fine)}` : ""}</span></section>`;
+    <span class="nhAbF"><span>${pr ? `Lezione ${f + 1}: ${h(giornoLungo(pr.data))} alle ${h(pr.ora)}` : x.dispoAttiva ? `Lezione ${f + 1}: da fissare` : `Lezione ${f + 1}: scegli il giorno con lo staff`}</span></span>
+    <span class="nhAbR">${manca === 1 ? "Ultima lezione, poi arriva il diploma" : `Ancora ${manca} lezioni e arriva il diploma`}${x.fine ? ` · entro il ${giornoMese(x.fine)}` : ""}</span>${htmlDispoScheda(x)}</section>`;
 }
 function htmlPersonal(x) {
   const tot = x.tot || 0, resta = Math.max(0, tot - (x.usati || 0)), pr = x.prossima;
@@ -457,7 +458,7 @@ function htmlFondo() {
     const nota = fine ? "Hai finito di pagarle" : ra ? `${ra.scaduta ? "Scaduta" : "Prossima"} il ${dataIt(ra.scad)}` : male ? "Addebito non riuscito: scrivi allo staff" : au.prossima ? `Prossimo addebito il ${dataIt(au.prossima)}` : "Addebito automatico";
     tre = `<button type="button" class="nhC nhRate${male ? " male" : ""}" data-act="vai" data-to="abbonamento"><span class="nhRateT"><b>Rate</b><span>${nota}</span></span>${htmlMesi(x, male, dateRate(x))}</button>`;
   }
-  return `${uno}${due}${tre}${htmlPacchetti()}`;
+  return `${uno}${due}${tre}${inRampa() ? "" : htmlPacchetti()}`;
 }
 
 schermi.homeSocio = {
@@ -480,7 +481,7 @@ schermi.homeSocio = {
     const g = giornoHome(), del = mieProssime().filter((p) => p.data === g);
     // un riquadro con dati sbagliati non deve far sparire tutta la Home
     const pezzo = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
-    return ultimoHtml = `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlNovita)}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
+    return ultimoHtml = `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlNovita)}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${inRampa() ? pezzo(htmlPacchetti) : ""}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
   },
 };
 azioni.nhGiorno = (el) => {
@@ -707,7 +708,7 @@ azioni.pcSett = async (el) => {
   P.html = (...a) => {
     if (!attiva()) return prima.html(...a);
     const pal = S.cache.pal.giorni, g = pal.find((x) => x.data === S.cache.giorno) || pal[0], av = S.avvisi || {};
-    const avvisi = `${htmlAvvisiSocio()}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey ? '<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>' : ""}`;
+    const avvisi = `${htmlAvvisiSocio()}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey && !inRampa() ? '<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>' : ""}`;
     if (suPc()) return `${avvisi}${htmlSettPc(settDi(S.cache.pal, S.cache.palDal || oggi()), false)}`;
     return `${avvisi}
       <div class="giorni" role="group" aria-label="Scegli il giorno">${pal.map((x) => bottoneGiorno(x.data, g.data, "scegliGiorno")).join("")}</div>
