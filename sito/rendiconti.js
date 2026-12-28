@@ -8,6 +8,9 @@ const ore = (min) => {
 };
 const testoOre = (min) => `${ore(min)} ${Math.round((Number(min) || 0)) === 60 ? "ora" : "ore"}`;
 const tariffa = (t) => `${euro2(Math.round((Number(t) || 0) * 100))}/h`;
+// voci fisse del mese (pulizia, programmazione) e quanto manca per arrivare al compenso minimo: [testo, centesimi]
+const vociFisse = (p) => (p.fisso ? [...(p.fisso.voci || []).filter((v) => v.cent), ...(p.fisso.integrazioneCent ? [{ n: `Per arrivare al minimo di ${euro2(p.fisso.minimoCent)}${p.fisso.mesi > 1 ? " al mese" : ""}`, cent: p.fisso.integrazioneCent }] : [])] : []);
+const minimoSaltato = (p) => !!(p.minimoCent && !(p.fisso && p.fisso.mesi));   // periodo senza un mese intero: il minimo non si applica
 const nomeP = (p) => `${p.cognome} ${p.nome}`.trim() || "Senza nome";
 const primoDelMese = (iso) => `${iso.slice(0, 7)}-01`;
 const ultimoDelMese = (iso) => addGiorni(primoDelMese(addGiorni(primoDelMese(iso), 32)), -1);
@@ -45,9 +48,10 @@ schermi.rendiconti = {
       ${r.nonTenute && r.nonTenute.length ? `<div class="card"><div class="riga tra"><span class="small">${r.nonTenute.length} ${r.nonTenute.length === 1 ? "classe segnata" : "classi segnate"} come non ${r.nonTenute.length === 1 ? "tenuta" : "tenute"}</span><button class="btn sm" data-act="rendVediNonTenute">Vedi</button></div></div>` : ""}
       ${r.staff.length ? `<div class="lista">${r.staff.map((p) => `<button class="el" data-act="rendApri" data-id="${h(p.id)}"><div class="cosa"><b>${h(nomeP(p))}${p.exStaff ? ' <span class="badge">Non più staff</span>' : ""}</b>
           <span class="small muted">${p.classi.length} ${p.classi.length === 1 ? "classe" : "classi"} · ${testoOre(p.minClassi)}${p.pt.length ? ` · ${p.pt.length} PT · ${testoOre(p.minPT)}` : ""}</span>
+          ${p.fisso && p.fisso.integrazioneCent ? `<span class="small muted">Minimo garantito: ${euro2(p.fisso.minimoCent)}${p.fisso.mesi > 1 ? " al mese" : ""}</span>` : minimoSaltato(p) ? '<span class="small muted">Minimo e fissi solo sul mese intero</span>' : ""}
           ${(p.classi.length && !p.tariffaClassi) || (p.pt.length && !p.tariffaPersonal) ? '<span class="small" style="color:var(--warn,#b26a00)">Tariffa oraria non impostata</span>' : ""}</div>
           <b class="num">${euro2(p.totaleCent)}</b></button>`).join("")}</div>` : '<p class="vuoto">Nessuna classe o personal dello staff nel periodo.</p>'}
-      <p class="small muted">Contano le classi del palinsesto già iniziate, date al coach di quel giorno (sostituzioni comprese), e i personal non disdetti. Una classe che non si è tenuta: apri la persona e tocca «Non tenuta». Le tariffe orarie si impostano nella scheda di ogni membro dello staff.</p>`;
+      <p class="small muted">Contano le classi del palinsesto già iniziate, date al coach di quel giorno (sostituzioni comprese), e i personal non disdetti. Una classe che non si è tenuta: apri la persona e tocca «Non tenuta». Le tariffe orarie e il compenso minimo al mese si impostano nella scheda di ogni membro dello staff.</p>`;
   },
 };
 moduliInvio.fRend = async (f, d) => {
@@ -70,7 +74,9 @@ azioni.rendApri = (el) => {
     corpo: `<p class="small muted">${h(RUOLI[p.ruolo] || (p.exStaff ? "Non più staff" : p.ruolo))} · ${h(testoPeriodo(r.dal, r.al))}${p.codiceFiscale ? ` · C.F. ${h(p.codiceFiscale)}` : ""}</p>
       <div class="card"><div class="stack small">
         ${riga(`Classi: ${p.classi.length} · ${testoOre(p.minClassi)} × ${tariffa(p.tariffaClassi)}`, euro2(p.centClassi))}
-        ${riga(`Personal: ${p.pt.length} · ${testoOre(p.minPT)} × ${tariffa(p.tariffaPersonal)}`, euro2(p.centPT))}</div>
+        ${riga(`Personal: ${p.pt.length} · ${testoOre(p.minPT)} × ${tariffa(p.tariffaPersonal)}`, euro2(p.centPT))}
+        ${vociFisse(p).map((v) => riga(h(v.n), euro2(v.cent))).join("")}</div>
+        ${minimoSaltato(p) ? '<p class="small muted">Il minimo e le voci fisse contano solo se il periodo comprende un mese intero.</p>' : ""}
         <div class="totale"><span>Totale</span><span>${euro2(p.totaleCent)}</span></div></div>
       ${p.classi.length ? `<h3>Classi</h3><div class="lista rend">${p.classi.map((c) => `<div class="el"><div class="cosa"><b>${giornoBreve(c.data)} ${dataIt(c.data).slice(0, 5)} · ${h(c.ora)} · ${h(c.tipo)}</b><span class="small muted">${testoOre(c.durata)} · ${c.iscritti} ${c.iscritti === 1 ? "iscritto" : "iscritti"} dall'app</span></div><div class="stack" style="align-items:flex-end;gap:6px"><span class="num">${euro2(c.importoCent)}</span><button class="btn sm" data-act="rendNonTenuta" data-slot="${h(c.slotId)}" data-data="${h(c.data)}" data-persona="${h(p.id)}">Non tenuta</button></div></div>`).join("")}</div>` : ""}
       ${p.pt.length ? `<h3>Personal training</h3><div class="lista rend">${p.pt.map((c) => `<div class="el"><div class="cosa"><b>${giornoBreve(c.data)} ${dataIt(c.data).slice(0, 5)} · ${h(c.ora)} · ${h(c.cliente)}</b><span class="small muted">${testoOre(c.durata)}${c.assente ? " · cliente assente" : ""}</span></div><span class="num">${euro2(c.importoCent)}</span></div>`).join("")}</div>` : ""}`,
@@ -160,6 +166,7 @@ export function pdfRendiconto(r, persone, riepilogo) {
     intestaTabella(cr);
     rigaTabella(cr, ["Classi", String(p.classi.length), ore(p.minClassi), tariffa(p.tariffaClassi), euro2(p.centClassi)]);
     rigaTabella(cr, ["Personal training", String(p.pt.length), ore(p.minPT), tariffa(p.tariffaPersonal), euro2(p.centPT)]);
+    vociFisse(p).forEach((v) => rigaTabella([{ x: X, w: 390 }, { x: 450, w: 95, dx: 1 }], [v.n, euro2(v.cent)]));
     y += 4; linea(y + 8, "0.5"); y -= 8;
     rigaTabella(cr, ["Totale compenso", "", ore(p.minClassi + p.minPT), "", euro2(p.totaleCent)], true);
     y -= 14;
