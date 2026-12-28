@@ -584,7 +584,7 @@ const bottoneGiorno = (d, scelto, act) => `<button class="giorno" data-act="${ac
 let allungando = false;
 async function altriGiorni() {
   const st = S.schermo === "oggi", chiave = st ? "sPal" : "pal", pal = S.cache[chiave];
-  if (allungando || !attiva() || !["oggi", "palinsesto"].includes(S.schermo) || !pal || !pal.giorni.length || pal.giorni.length >= MAX_GIORNI) return;
+  if (allungando || !attiva() || suPc() || !["oggi", "palinsesto"].includes(S.schermo) || !pal || !pal.giorni.length || pal.giorni.length >= MAX_GIORNI) return;
   allungando = true;
   try {
     const p = await apiVeloce("palinsesto", { dal: addGiorni(ultimoDi(pal), 1), giorni: 7, ...(st ? { staff: 1 } : {}) });
@@ -604,11 +604,92 @@ function preparaGiorni() {
   if (!pal || !pal.giorni.length) return;
   if (pal.giorni.length < 15 || sc >= addGiorni(ultimoDi(pal), -3)) setTimeout(altriGiorni, 700);
 }
+// ── versione PC: sette giorni nella stessa schermata. Righe = orari, colonne = giorni ──
+let pcVa = false;
+const suPc = () => attiva() && document.body.classList.contains("nhPc");
+const lunediOra = () => addGiorni(oggi(), -((new Date(`${oggi()}T12:00:00`).getDay() + 6) % 7));
+const dataPc = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+const eOpen = (c) => /open\s*gym/i.test(c.tipo || "");
+const adessoPc = () => new Date().toLocaleString("sv-SE", { timeZone: "Europe/Rome", hour12: false }).slice(0, 16);
+function statoPc(c) {
+  const [o, m] = String(c.ora).split(":").map(Number), f = o * 60 + m + (Number(c.durata) || 60), ora = adessoPc();
+  return ora < `${c.data} ${c.ora}` ? "" : ora < `${c.data} ${String(Math.floor(f / 60)).padStart(2, "0")}:${String(f % 60).padStart(2, "0")}` ? "ora" : "fin";
+}
+function cellaPc(c, st) {
+  const pieno = c.prenotati >= c.posti, open = eOpen(c), s = statoPc(c), mia = c.mia && ["PRENOTATO", "ATTESA", "PRESENTE"].includes(c.mia.stato);
+  const nome = open ? "Open" : h(String(c.tipo || "").replace(/\s*\/\s*/g, " / ")), coach = open ? "" : h(String(c.coach || (st ? "Senza coach" : "")).split(" ")[0]);
+  const num = `<span class="pcN${pieno ? " pieno" : ""}">${c.prenotati}/${c.posti}${c.attesa ? ` <small>+${c.attesa}</small>` : ""}</span>`;
+  const cl = `pcC ${open ? "open" : ""} ${s} ${c.annullata ? "ann" : ""} ${mia ? "mia" : ""}`, colore = `style="--c:${h(c.colore || "#fd7205")};--q:${Math.min(1, c.posti ? c.prenotati / c.posti : 0)}"`;
+  const testo = `<span class="pcT"><b>${nome}</b>${c.annullata ? "<small>Cancellata</small>" : open ? "" : `<small>${num}${c.bloccata ? " Bloccata" : ` ${coach}`}</small>`}</span>`, aLato = open && !c.annullata ? num : "";
+  const etichetta = `${h(c.tipo)} ${h(giornoLungo(c.data))} alle ${h(c.ora)}, ${c.prenotati} iscritti su ${c.posti}`;
+  if (st) return `<button type="button" class="${cl}" ${colore} data-act="apriClasse" data-slot="${c.slotId}" data-data="${c.data}" aria-label="${etichetta}" title="${etichetta}${c.coach ? ` · ${h(c.coach)}` : ""}">${testo}${aLato}</button>`;
+  // soci: gli stessi pulsanti della scheda normale (prenota, lista d'attesa, disdici), solo più piccoli
+  const t = document.createElement("template"); t.innerHTML = htmlClasse(c);
+  const b = t.content.querySelector(".azione button"), chi = t.content.querySelector('[data-act="vediIscritti"]');
+  let az = "";
+  if (b) {
+    const attesa = b.dataset.act === "prenota" && pieno, dis = b.dataset.act === "disdici";
+    b.className = `pcB${dis ? " dis" : attesa ? " att" : ""}`; b.type = "button";
+    b.setAttribute("aria-label", `${dis ? "Disdici" : attesa ? "Lista d'attesa" : "Prenota"}: ${c.tipo} ${giornoLungo(c.data)} alle ${c.ora}`); b.title = dis ? "Disdici" : attesa ? "Lista d'attesa" : "Prenota";
+    b.textContent = dis ? "×" : "+"; az = b.outerHTML;
+  }
+  return `<div class="${cl}" ${colore}>${chi ? `<button type="button" class="pcI" data-act="vediIscritti" data-slot="${c.slotId}" data-data="${c.data}" aria-label="${etichetta}: vedi chi c'è">${testo}${aLato}</button>` : `<span class="pcI">${testo}${aLato}</span>`}${az}</div>`;
+}
+function htmlSettPc(giorni, st) {
+  const f = S.cache.pcTipo || "", va = (c) => !f || (f === "og") === eOpen(c), puoi = st && (S.utente.ruolo === "admin" || (S.utente.permessi || {}).modPalinsesto);
+  const ore = [...new Set(giorni.flatMap((g) => (g.chiusura ? [] : g.classi.filter(va).map((c) => c.ora))))].sort();
+  const dal = giorni[0].data, al = giorni[giorni.length - 1].data, qui = st ? dal === lunediOra() : dal <= oggi();
+  const barra = `<div class="pcBarra"><button type="button" class="btn sm" data-act="pcSett" data-dir="-1" ${!st && qui ? "disabled" : ""} aria-label="Sette giorni prima">‹</button><b>${h(dataPc(dal))} – ${h(dataPc(al))}</b><button type="button" class="btn sm" data-act="pcSett" data-dir="1" aria-label="Sette giorni dopo">›</button>${qui ? "" : '<button type="button" class="btn sm ghost" data-act="pcSett" data-dir="0">Oggi</button>'}
+    <span class="pcFil" role="group" aria-label="Quali classi vedere">${[["", "Tutte"], ["coach", "Con coach"], ["og", "Open Gym"]].map(([k, n]) => `<button type="button" class="btn sm ${f === k ? "pri" : "ghost"}" data-act="pcTipo" data-f="${k}" aria-pressed="${f === k}">${n}</button>`).join("")}</span></div>`;
+  const testa = giorni.map((g) => `<div class="pcG${g.data === oggi() ? " oggi" : ""}"><small>${g.data === oggi() ? "Oggi" : giornoBreve(g.data)}</small><b>${numGiorno(g.data)}</b>${puoi && !g.chiusura && g.data >= oggi() ? `<button type="button" class="pcPiu" data-act="classeUnGiorno" data-data="${g.data}" title="Aggiungi una classe" aria-label="Aggiungi una classe ${h(giornoLungo(g.data))}">+</button>` : ""}${g.chiusura ? `<em title="${h(g.chiusura)}">Chiuso</em>` : ""}</div>`).join("");
+  const righe = ore.map((o) => {
+    const celle = giorni.map((g) => (g.chiusura ? [] : g.classi.filter((c) => c.ora === o && va(c))));
+    return `<span class="pcO${celle.some((l) => l.some((c) => !eOpen(c))) ? " su" : ""}">${h(o)}</span>${celle.map((l, i) => `<div class="pcV${giorni[i].data === oggi() ? " oggi" : ""}">${l.map((c) => cellaPc(c, st)).join("")}</div>`).join("")}`;
+  }).join("");
+  return `${barra}${ore.length ? `<div class="pcSet"><span></span>${testa}${righe}</div>` : `<div class="pcSet"><span></span>${testa}</div><p class="vuoto">Nessuna classe in questi giorni.</p>`}`;
+}
+// palinsesto lasciato aperto sul monitor: numeri aggiornati ogni minuto, se non si sta facendo altro
+setInterval(async () => {
+  if (document.hidden || !suPc() || !["oggi", "palinsesto"].includes(S.schermo) || document.getElementById("velo") || pcVa) return;
+  const st = S.schermo === "oggi", v = numeroVai(), chiave = st ? "sPal" : "pal", dal = st ? S.cache.sPalDal : S.cache.palDal;
+  if (!dal || !S.cache[chiave]) return;
+  try {
+    const p = await api("palinsesto", { dal: !st && dal < oggi() ? oggi() : dal, giorni: 7, ...(st ? { staff: 1 } : {}) });
+    if (numeroVai() !== v || document.getElementById("velo") || pcVa || (st ? S.cache.sPalDal : S.cache.palDal) !== dal) return;
+    S.cache[chiave] = p; if (!st && dal < oggi()) S.cache.palDal = oggi();
+    const y = window.scrollY, f = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
+    ridisegna(); window.scrollTo(0, y);
+    if (f.slot) { const b = document.querySelector(`#app [data-act="${f.act}"][data-slot="${f.slot}"][data-data="${f.data}"]`); if (b) b.focus({ preventScroll: true }); }
+  } catch (e) { /* restano i numeri di prima */ }
+}, 60000);
+// tastiera: frecce = settimana prima/dopo, "/" = cerca, Esc = chiude la finestra
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && suPc() && !document.querySelector(".lightbox")) { const x = document.querySelector("#velo .chiudi"); if (x) { e.preventDefault(); x.click(); } return; }
+  if (!suPc() || e.ctrlKey || e.metaKey || e.altKey || document.getElementById("velo") || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || (e.target || {}).isContentEditable) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const b = document.querySelector(`#app [data-act="pcSett"][data-dir="${e.key === "ArrowLeft" ? -1 : 1}"]`); if (b && !b.disabled) { e.preventDefault(); azioni.pcSett(b); } }
+  else if (e.key === "/") { const c = document.querySelector("#app .cercaBox input"); if (c) { e.preventDefault(); c.focus(); } }
+});
+const settDi = (p, dal) => { const l = p.giorni.filter((g) => g.data >= dal).slice(0, 7); return l.length ? l : p.giorni.slice(0, 7); };
+azioni.pcTipo = (el) => { S.cache.pcTipo = el.dataset.f; const y = window.scrollY; ridisegna(); window.scrollTo(0, y); };
+azioni.pcSett = async (el) => {
+  if (pcVa) return;
+  const st = S.schermo === "oggi", dir = Number(el.dataset.dir), base = st ? lunediOra() : oggi(), ora = (st ? S.cache.sPalDal : S.cache.palDal) || base;
+  let dal = dir ? addGiorni(ora, dir * 7) : base;
+  if (!st && dal < oggi()) dal = oggi();
+  pcVa = true; el.disabled = true;
+  try {
+    const p = await api("palinsesto", { dal, giorni: 7, ...(st ? { staff: 1 } : {}) });
+    if (S.schermo !== (st ? "oggi" : "palinsesto")) return;
+    if (st) { S.cache.sPal = p; S.cache.sPalDal = dal; S.cache.sGiorno = p.giorni.some((g) => g.data === oggi()) ? oggi() : dal; } else { S.cache.pal = p; S.cache.palDal = dal; S.cache.giorno = dal; }
+    ridisegna();
+  } catch (e) { el.disabled = false; toast(e.message, true); } finally { pcVa = false; }
+};
 {
   const P = schermi.palinsesto, prima = { carica: P.carica, html: P.html };
   let aperto = -1;
   P.carica = async (...a) => {
     if (!attiva()) return prima.carica(...a);
+    if (suPc() && aperto === numeroVai() && S.cache.palDal > oggi()) { S.cache.pal = await apiVeloce("palinsesto", { dal: S.cache.palDal, giorni: 7 }); return; }
     const vecchio = S.cache.pal && S.cache.palDal === oggi() ? S.cache.pal : null, scelto = S.cache.giorno;
     await prima.carica(...a);
     S.cache.pal = await allunga(S.cache.pal, vecchio, {});
@@ -619,7 +700,9 @@ function preparaGiorni() {
   P.html = (...a) => {
     if (!attiva()) return prima.html(...a);
     const pal = S.cache.pal.giorni, g = pal.find((x) => x.data === S.cache.giorno) || pal[0], av = S.avvisi || {};
-    return `${htmlAvvisiSocio()}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey ? '<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>' : ""}
+    const avvisi = `${htmlAvvisiSocio()}${av.abbonamentoScaduto && !av.daApprovare && !av.masterKey ? '<div class="avviso bad"><div>Il tuo abbonamento è scaduto.<br><button class="btn pri sm" data-act="tab" data-to="abbonamento">Rinnova ora</button></div></div>' : ""}`;
+    if (suPc()) return `${avvisi}${htmlSettPc(settDi(S.cache.pal, S.cache.palDal || oggi()), false)}`;
+    return `${avvisi}
       <div class="giorni" role="group" aria-label="Scegli il giorno">${pal.map((x) => bottoneGiorno(x.data, g.data, "scegliGiorno")).join("")}</div>
       <h3>${h(giornoLungo(g.data))}</h3>
       ${g.chiusura ? `<div class="avviso info">Box chiuso: ${h(g.chiusura)}</div>` : !g.classi.length ? '<p class="vuoto">Nessuna classe in programma.</p>' : `<div class="stack" style="gap:8px">${g.classi.map(htmlClasse).join("")}</div>`}`;
@@ -834,11 +917,16 @@ function vestiStaff() {
     d.html = (...a) => (attiva() ? sicuro(() => htmlCockpitNuovo(o.html(...a)), o.html(...a)) : o.html(...a));
   });
   vesti("oggi", (d, o) => {
+    d.carica = async (...a) => { if (suPc() && !S.cache.sPalDal) { S.cache.sPalDal = lunediOra(); S.cache.sPal = null; } return o.carica(...a); };
     d.html = (...a) => {
       const html = o.html(...a);
       if (!attiva()) return html;
       return sicuro(() => {
         const t = document.createElement("template"); t.innerHTML = html;
+        if (suPc()) {
+          const su = []; for (const x of t.content.children) { if (x.matches(".giorni") || x.querySelector('[data-act="sPalSettimana"]')) break; su.push(x.outerHTML); }
+          return `<div class="pcSu">${su.join("")}</div>${htmlSettPc(settDi(S.cache.sPal, S.cache.sPalDal || lunediOra()), true)}`;
+        }
         // via la riga delle settimane; il calendario per le date lontane (anche passate) va accanto al giorno
         const freccia = t.content.querySelector('[data-act="sPalSettimana"]'), riga = freccia && freccia.parentElement;
         const titolo = t.content.querySelector(".giorni + .riga");
@@ -883,7 +971,7 @@ function chrome(def, voci, top, nav) {
   if (def.nav === false || !voci.length) { spegni(); return false; }
   const b = document.body, st = staff(), casa = S.schermo === (st ? "cockpit" : "homeSocio"), VOCI = vociOra(), tab = tabOra(def), u = S.utente, av = S.avvisi || {};
   stile();
-  b.classList.add("nuova"); b.classList.toggle("nhLite", LEGGERO); b.classList.toggle("nhCasa", casa); b.classList.toggle("nhStaff", st); b.classList.remove("no-nav");
+  b.classList.add("nuova"); segnaPc(); b.classList.toggle("nhLite", LEGGERO); b.classList.toggle("nhCasa", casa); b.classList.toggle("nhStaff", st); b.classList.remove("no-nav");
   let f = document.getElementById("nhFondo");
   if (!f) { f = document.createElement("div"); f.id = "nhFondo"; f.innerHTML = FONDO; b.insertBefore(f, b.firstChild); }
   dataInAlto = oggi();
@@ -1112,6 +1200,11 @@ function htmlRisultatiBeta() {
 }
 const rigaBeta = (u, piu) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeIntero(u))}</b><span class="small muted">${isStaff(u) ? "Staff: vede anche l'area staff nuova" : "Utente"}</span></div><button type="button" class="btn sm ${piu ? "pri" : ""}" data-act="nhBeta" data-id="${h(u._id)}" data-si="${piu ? 1 : 0}" aria-label="${piu ? "Aggiungi" : "Togli"} ${h(nomeIntero(u))}">${piu ? "Aggiungi" : "Togli"}</button></div>`;
 // nuova grafica a chi si registra da una data in poi (server: betaIscritti); null finché il server non lo gestisce
+// PC = schermo largo e mouse (non tablet né telefoni girati): si aggiorna da solo se si ridimensiona la finestra
+const mqPc = window.matchMedia("(min-width:1024px) and (hover:hover) and (pointer:fine)");
+// per ora solo per l'admin (prova)
+const segnaPc = () => document.body.classList.toggle("nhPc", mqPc.matches && document.body.classList.contains("nuova") && (S.utente || {}).ruolo === "admin");
+if (mqPc.addEventListener) mqPc.addEventListener("change", () => { segnaPc(); if (attiva() && ["oggi", "palinsesto"].includes(S.schermo)) ridisegna(); });
 const segnaNuovi = (b) => { S.cache.betaDal = typeof b.iscrittiDal === "string" ? b.iscrittiDal : null; S.cache.betaNuovi = b.nuovi; };
 const htmlBetaNuovi = () => {
   const dal = S.cache.betaDal, n = S.cache.betaNuovi;
@@ -1427,6 +1520,73 @@ body.nhStaff #nhFondo svg{filter:saturate(.25) brightness(.8);opacity:.28}body.n
 .nhRiempL .n{font:700 17px/1 var(--display);color:#b4b4b0}.nhRiempL .n b{font-size:25px;color:#f4f4f2}.nhRiempL .n.piena b{color:#fd7205}.nhRiempL svg{grid-column:2/4;width:100%;height:18px;display:block}.nhRiempL small{grid-column:2/4;font-size:13px;color:#ffb06b;font-weight:600}.nhRiempL .via{opacity:.55}
 .nhTuttiDett{width:100%;min-height:62px;padding:10px 18px;display:flex;align-items:center;gap:12px;font-size:13px!important;line-height:1.35!important;color:#c4c4c0}.nhTuttiDett span{flex:1}.nhTuttiDett b{font-size:16px;color:#f4f4f2}.nhTuttiDett svg{width:20px;height:20px;transition:transform .2s;transform:rotate(90deg)}.nhTuttiDett[aria-expanded="true"] svg{transform:rotate(-90deg)}
 body.nhStaff .nhApri svg{width:24px;height:24px}
+/* ── versione PC: schermo largo + mouse. Menu a sinistra, contenuti su più colonne ── */
+body.nuova.nhPc{padding-left:236px}
+.nhPc .top,.nhPc main{max-width:1280px!important;padding-left:32px!important;padding-right:32px!important}
+.nhPc main{padding-bottom:28px!important}
+.nhPc .top .nhSin img{display:none}
+.nhPc .nhTit b{font-size:32px}
+body.nuova.nhPc .nav{left:16px;right:auto;top:16px;bottom:16px;width:204px;max-width:none;height:auto;margin:0;padding:140px 12px 12px;border-radius:26px;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;overflow-y:auto}
+.nhPc .nav::before{content:"";position:absolute;left:14px;right:14px;top:18px;height:102px;background:url("${LOGO}") 50% -53px/168px auto no-repeat}
+.nhPc .nhInd{display:none}
+body.nuova.nhPc .nav button,body.nuova.nhPc .nav.nhTante button,body.nuova.nhPc .nav :is(.nhPorta,.nhTv){flex:none;flex-direction:row;justify-content:flex-start;gap:14px;min-height:50px;padding:0 14px;border-radius:16px;font-size:16px;letter-spacing:0;font-weight:600;color:#e2e2de;cursor:pointer}
+body.nuova.nhPc .nav button:hover{background:rgba(255,255,255,.08)}
+body.nuova.nhPc .nav button[aria-current="page"]{background:linear-gradient(160deg,#ff9a45,#fd7205 55%,#ee6500);color:#111;font-weight:700}
+body.nuova.nhPc .nav :is(.nhPorta,.nhTv) i{width:25px;height:25px;margin:0;border:0;background:none;box-shadow:none;color:inherit}
+body.nuova.nhPc .nav :is(.nhPorta,.nhTv) i svg{width:25px;height:25px}
+body.nuova.nhPc .nav .pallino{position:static;order:9;margin:0 0 0 auto}
+.nhPc .nhC,.nhPc .el,.nhPc .classe,.nhPc .btn{transition:filter .15s}
+.nhPc button.nhC:hover,.nhPc button.el:hover,.nhPc .classe:hover,.nhPc .btn:hover{filter:brightness(1.18)}
+.nhPc .pop{max-width:680px}
+/* finestre a tutto schermo (iscritti, schede): pannello a destra, sotto si continua a vedere il palinsesto */
+.nhPc .velo:has(>.pop.full){align-items:stretch;justify-content:flex-end;background:rgba(0,0,0,.45)}
+.nhPc .pop.full{width:min(560px,94vw);max-width:none;height:100vh;max-height:100vh;border-radius:26px 0 0 26px;animation:pcPan .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes pcPan{from{transform:translateX(60px);opacity:0}}
+/* schermate con tante schede: due colonne, nello stesso ordine */
+.nhPc main:not(:has(>.wodgiorno)):has(>.card~.card~.card){display:block;columns:2;column-gap:18px}
+.nhPc main:not(:has(>.wodgiorno)):has(>.card~.card~.card)>*{break-inside:avoid;margin:0 0 16px}
+.nhPc main:not(:has(>.wodgiorno)):has(>.card~.card~.card)>h3{break-after:avoid}
+.nhPc main:not(:has(>.wodgiorno)):has(>.card~.card~.card)>:is(.avviso,.seg,.tiles,.cercaBox,.giorni,.nh,.pcSu,.pcBarra,.pcSet){column-span:all}
+.nhPc .cnt:has(>.card~.card~.card){display:block;columns:2;column-gap:18px}.nhPc .cnt:has(>.card~.card~.card)>*{break-inside:avoid;margin:0 0 16px}.nhPc .cnt:has(>.card~.card~.card)>:is(.riga,.filtri,.sel,.tiles){column-span:all}
+.nhPc .cnt>.tiles:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.nhPc main:has(>.card+.card):not(:has(>.card~.card~.card)):not(:has(>.wodgiorno)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.nhPc main:has(>.card+.card):not(:has(>.card~.card~.card)):not(:has(>.wodgiorno))>:not(.card){grid-column:1/-1}
+.nhPc main>.btn.full{max-width:460px}
+.nhPc main>.lista:has(>.el:nth-child(7)):not(:has(>.lista)){display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:0 1px}
+.nhPc .nh{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;align-items:start}
+.nhPc .nh>*{grid-column:1/-1;margin:0!important}
+.nhPc .nhCk>.nhEntr,.nhPc .nhCk>.nhAnno{grid-column:span 6;height:100%}
+.nhPc .nhCk>.nhDue,.nhPc .nhCk>.nhFlusso,.nhPc .nhCk>.nhSalute{grid-column:span 4;height:100%}
+.nhPc .nh>.nhRitmo,.nhPc .nh>.nhMeda{grid-column:span 6;height:100%}
+.nhPc .nh>.nhPosto,.nhPc .nh>.nhAbbo{grid-column:span 6;height:100%}
+.nhPc main>.stack:has(>.classe){display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.nhPc #elencoSoci>.lista,.nhPc #listaAltro{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:0 1px}
+.nhPc .giorni{justify-content:flex-start}
+.nhPc:has(main>.pcSet) .top{max-width:none!important}
+.nhPc main:has(>.pcSet){max-width:none!important;gap:8px;padding-top:6px;padding-bottom:12px!important}
+.pcSu{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}.pcSu>*{flex:1 1 300px;margin:0!important}.pcSu>.card{padding:4px 14px!important}.pcSu>.card svg.chev,.pcSu .avatar{max-height:32px}.pcSu>.card .small{display:none}.pcSu>.card b::before{content:"Al box: "}.pcSu .btn{min-height:40px}
+.pcBarra{display:flex;align-items:center;gap:10px}.pcBarra>b{font:700 26px/1 var(--display);text-transform:uppercase;min-width:280px;text-align:center}.pcFil{display:flex;gap:6px;margin-left:auto}
+.pcSet{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:0 8px}
+.pcG{position:sticky;top:60px;z-index:3;display:flex;align-items:center;gap:8px;padding:4px 10px;margin-bottom:4px;border-radius:12px;background:#1f1f22}
+.pcG small{font-size:14px;color:#c4c4c0;text-transform:capitalize}.pcG b{font:700 26px/1 var(--display)}.pcG em{margin-left:auto;font-style:normal;font-size:13px;color:#ff8a7a}
+.pcG.oggi{background:#f4f4f2;color:#111}.pcG.oggi small{color:#333}
+.pcPiu{margin-left:auto;width:28px;height:28px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:inherit;font-size:19px;line-height:1;cursor:pointer}.pcG.oggi .pcPiu{background:rgba(0,0,0,.12)}.pcPiu:hover{background:#fd7205;color:#111}
+.pcO{font:600 14px/1 var(--body,inherit);color:#8d8d90;text-align:right;padding-top:4px}.pcO.su{color:#f4f4f2}
+.pcV{padding:1px 0;display:flex;flex-direction:column;gap:2px;border-top:1px solid rgba(255,255,255,.06)}.pcV.oggi{background:linear-gradient(rgba(255,255,255,.05),rgba(255,255,255,.05))}
+.pcC{position:relative;flex:1;display:flex;align-items:center;gap:6px;width:100%;min-width:0;padding:2px 6px 3px 12px;border:0;border-radius:9px;background:#29292d;color:#f4f4f2;text-align:left;font:inherit;overflow:hidden;min-height:38px}
+button.pcC{cursor:pointer}.pcC:hover{background:#36363b}
+.pcC::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.pcC::after{content:"";position:absolute;left:4px;bottom:0;height:3px;width:calc((100% - 4px)*var(--q));background:var(--c);opacity:.75}
+.pcC.open{min-height:21px;padding:0 6px 0 12px;border-radius:7px;background:#19191c;color:#b4b4b0}.pcC.open::before{opacity:.45}.pcC.open::after{display:none}
+.pcI{flex:1;min-width:0;display:flex;align-items:center;gap:6px;border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left}button.pcI{cursor:pointer}
+.pcT{flex:1;min-width:0;display:flex;flex-direction:column}.pcT b{font-size:14.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pcC.open .pcT b{font-weight:500;font-size:13px}.pcT small{font-size:12.5px;color:#b4b4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcN{flex:none;font:700 15px/1 var(--display);color:#f4f4f2}.pcC.open .pcN{font-size:13px;font-weight:600;color:inherit}.pcN.pieno{color:#ffc23d}.pcN small{font-size:12px;color:#ffc23d}
+.pcC.fin{opacity:.45}.pcC.ora{box-shadow:inset 0 0 0 2px #fd7205}.pcC.ann{opacity:.45}.pcC.ann b{text-decoration:line-through}
+.pcC.mia{background:linear-gradient(160deg,#ff9a45,#fd7205 60%);color:#111}.pcC.mia .pcT small,.pcC.mia .pcN,.pcC.mia .pcN small{color:#111}.pcC.mia::before,.pcC.mia::after{display:none}
+.pcB{flex:none;width:30px;height:30px;border-radius:9px;border:0;background:#fd7205;color:#111;font:700 21px/1 var(--display);cursor:pointer}.pcB:hover{filter:brightness(1.15)}.pcB.att{background:#ffc23d}.pcB.dis{background:rgba(0,0,0,.22);color:#111}.pcC.open .pcB{width:24px;height:19px;font-size:16px;border-radius:6px;background:rgba(253,114,5,.22);color:#ffb06b}
+@media (min-height:1000px){.nhPc .pcC{min-height:46px}.nhPc .pcC.open{min-height:26px}.nhPc .pcO{padding-top:7px}}
+@media (min-width:1700px){.pcT b{font-size:16px}.pcT small{font-size:14px}.pcC.open .pcT b{font-size:14px}}
+@media (max-width:1240px){.pcSet{gap:0 5px;grid-template-columns:44px repeat(7,minmax(0,1fr))}.pcT b{font-size:13px}.pcN{font-size:15px}.pcC{padding-left:9px;padding-right:5px}.pcBarra>b{min-width:0;font-size:22px}}
+.nhPc main:has(>.wodgiorno){columns:auto!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));align-items:start}.nhPc main:has(>.wodgiorno)>*{grid-column:1/-1}.nhPc main:has(>.wodgiorno)>.wodgiorno{grid-column:auto}
 @media (max-width:359px){body.nuova .top .nhSin img{width:62px}.nhOra{font-size:76px}.nhTit b{font-size:19px}.nhScelta h2{font-size:26px}.nhSceltaT h2:not(:last-child){font-size:21px}.nhModo button{padding:0 9px}.nhPrenT{padding-right:96px}.nhMeda{column-gap:12px;padding:14px 14px 10px}.nhMedaT .nome{font-size:40px}.nhWodT h2{font-size:24px}}
 @media (max-width:319px){.nhSceltaT{flex-wrap:wrap}.nhOre b{font-size:28px}}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}

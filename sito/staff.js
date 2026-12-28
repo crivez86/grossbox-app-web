@@ -161,7 +161,7 @@ function scorriAllaClasseOra() {
   if (!qui || qui === classi[0]) return;
   const top = document.querySelector(".top"), striscia = document.querySelector("#app .giorni");
   const y = qui.getBoundingClientRect().top + window.scrollY - (top ? top.offsetHeight : 0) - (striscia ? striscia.offsetHeight : 0) - 12;
-  window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+  if (!document.body.classList.contains("nhPc")) window.scrollTo({ top: Math.max(0, y), behavior: "auto" });   // sul PC le classi stanno in più colonne
 }
 azioni.apriAppello = (el) => vai("appello", { slot: el.dataset.slot, data: el.dataset.data });
 // ── iscritti della classe in un popup sopra il palinsesto: chiudendolo il palinsesto resta dov'era ──

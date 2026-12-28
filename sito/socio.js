@@ -28,7 +28,7 @@ schermi.palinsesto = {
     if (!prima || prima === classi[0]) return;
     const top = document.querySelector(".top"), striscia = document.querySelector("#app .giorni");
     const y = prima.getBoundingClientRect().top + window.scrollY - (top ? top.offsetHeight : 0) - (striscia ? striscia.offsetHeight : 0) - 12;
-    window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+    if (!document.body.classList.contains("nhPc")) window.scrollTo({ top: Math.max(0, y), behavior: "auto" });   // sul PC le classi stanno in più colonne
   },
 };
 // banner del certificato medico: si chiude con la X e ricompare a ogni apertura dell'app (solo in memoria)
