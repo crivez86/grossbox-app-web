@@ -617,7 +617,7 @@ function statoPc(c) {
 }
 function cellaPc(c, st) {
   const pieno = c.prenotati >= c.posti, open = eOpen(c), s = statoPc(c), mia = c.mia && ["PRENOTATO", "ATTESA", "PRESENTE"].includes(c.mia.stato);
-  const nome = open ? "Open" : h(String(c.tipo || "").replace(/\s*\/\s*/g, " / ")), coach = open ? "" : h(String(c.coach || (st ? "Senza coach" : "")).split(" ")[0]);
+  const nome = open ? "Open" : h(String(c.tipo || "").replace(/\s*\/\s*/g, " / ")), coach = open ? "" : c.coach ? h(String(c.coach).split(" ")[0]) : st ? "Senza coach" : "";
   const num = `<span class="pcN${pieno ? " pieno" : ""}">${c.prenotati}/${c.posti}${c.attesa ? ` <small>+${c.attesa}</small>` : ""}</span>`;
   const cl = `pcC ${open ? "open" : ""} ${s} ${c.annullata ? "ann" : ""} ${mia ? "mia" : ""}`, colore = `style="--c:${h(c.colore || "#fd7205")};--q:${Math.min(1, c.posti ? c.prenotati / c.posti : 0)}"`;
   const testo = `<span class="pcT"><b>${nome}</b>${c.annullata ? "<small>Cancellata</small>" : open ? "" : `<small>${num}${c.bloccata ? " Bloccata" : ` ${coach}`}</small>`}</span>`, aLato = open && !c.annullata ? num : "";
