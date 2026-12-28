@@ -2712,17 +2712,21 @@ schermi.statistiche = {
   titolo: "Statistiche", get tab() { return daCockpit("statistiche") ? "cockpit" : "altro"; }, get indietro() { return daCockpit("statistiche") ? "cockpit" : "altro"; },
   carica: async () => {
     S.cache.statMesi = S.cache.statMesi || 12;
-    [S.cache.stat, S.cache.statBoiler] = await Promise.all([api("statistiche", { mesi: S.cache.statMesi }), api("boilerAccensione", { giorni: 30 }).catch(() => null)]);
+    // "cruscotto" dà le entrate scritte solo in Contabilità (Wellhub, quote a mano, eventi): il totale è lo stesso del Cockpit
+    [S.cache.stat, S.cache.statBoiler, S.cache.statCr] = await Promise.all([api("statistiche", { mesi: S.cache.statMesi }), api("boilerAccensione", { giorni: 30 }).catch(() => null), puo("cockpit") && puo("ckIncassi") ? api("cruscotto").catch(() => null) : null]);
   },
   html: () => {
     const st = S.cache.stat, k = st.kpi, nM = S.cache.statMesi;
     const delta = k.incassoMesePrecCent ? (k.incassoMeseCent - k.incassoMesePrecCent) / k.incassoMesePrecCent : null;
     const tasso = k.tassoRinnovo === null ? "—" : perc(k.tassoRinnovo);
+    const cr = S.cache.statCr, bu = cr && cr.budget, mese = MESI_LUNGHI[Number(st.oggi.slice(5, 7)) - 1];
+    const altre = bu && bu.ok && typeof bu.entrateAltre === "number" ? bu.entrateAltre : null;   // null = non si sa: resta il solo incasso dell'app
     const maxPiano = Math.max(1, ...st.perPiano.map((p) => p.incassoCent));
     return `<div class="seg" role="group" aria-label="Periodo">${[6, 12, 24].map((n) => `<button class="btn sm ${n === nM ? "pri" : ""}" data-act="statPeriodo" data-n="${n}">${n} mesi</button>`).join("")}</div>
       <div class="kpi">
         ${k.ripartizione ? `<div><span class="small muted">Soci abbonati</span><b>${k.ripartizione.soci}</b><span class="tiny muted">${testoAltri(k.ripartizione)}</span></div>` : `<div><span class="small muted">Utenti con abbonamento attivo</span><b>${k.attiviOggi}</b><span class="tiny muted">su ${k.sociRegistrati} registrati</span></div>`}
-        <div><span class="small muted">Incasso di ${MESI_LUNGHI[Number(st.oggi.slice(5, 7)) - 1]}</span><b>${euro(k.incassoMeseCent)}</b><span class="tiny muted">${delta === null ? "mese scorso: —" : `${delta >= 0 ? "▲" : "▼"} ${perc(Math.abs(delta))} sul mese scorso`}</span></div>
+        ${altre !== null ? `<div><span class="small muted">Entrate di ${mese}</span><b>${euro(k.incassoMeseCent + altre)}</b><span class="tiny muted">di cui dall'app ${euro(k.incassoMeseCent)}</span></div>`
+          : `<div><span class="small muted">Incasso dall'app di ${mese}</span><b>${euro(k.incassoMeseCent)}</b><span class="tiny muted">${delta === null ? "mese scorso: —" : `${delta >= 0 ? "▲" : "▼"} ${perc(Math.abs(delta))} sul mese scorso`}</span></div>`}
         <div><span class="small muted">Abbonamenti venduti nel mese</span><b>${k.venditeMese}</b><span class="tiny muted">di cui ${k.nuoviMese} ${k.nuoviMese === 1 ? "nuovo utente" : "nuovi utenti"}</span></div>
         <div><span class="small muted">In scadenza nei prossimi 30 giorni</span><b>${k.scadenze30}</b><span class="tiny muted">tasso di rinnovo ${tasso}</span></div>
       </div>
@@ -2730,9 +2734,9 @@ schermi.statistiche = {
       ${grafico("Utenti con abbonamento attivo", st.serie, (r) => r.attiviNelMese, (v) => String(v), "Utenti con almeno un giorno di abbonamento nel mese")}
       ${grafico("Incasso abbonamenti", st.serie, (r) => r.abbonamentiCent, (v) => euro(v), "Ricevute valide con un abbonamento, per mese")}
       <div class="card" style="gap:8px"><h3 style="margin:0">Mese per mese</h3><div class="scorri"><table class="tab">
-        <thead><tr><th>Mese</th><th>Attivi</th><th>Nuovi</th><th>Rinnovi</th><th>Incasso totale</th></tr></thead>
+        <thead><tr><th>Mese</th><th>Attivi</th><th>Nuovi</th><th>Rinnovi</th><th>Incasso app</th></tr></thead>
         <tbody>${st.serie.slice().reverse().map((r) => `<tr><td>${meseBreve(r.mese)} ${r.mese.slice(2, 4)}</td><td>${r.attiviNelMese}</td><td>${r.nuovi}</td><td>${r.rinnovi}</td><td>${euro(r.incassoCent)}</td></tr>`).join("")}</tbody></table></div>
-        <span class="tiny muted">Attivi: utenti con un abbonamento valido almeno un giorno del mese. Incasso totale: tutte le ricevute valide, tesseramenti compresi.</span></div>
+        <span class="tiny muted">Attivi: utenti con un abbonamento valido almeno un giorno del mese. Incasso app: tutte le ricevute valide fatte dall'app, tesseramenti compresi. Wellhub, quote a mano ed eventi sono in Contabilità.</span></div>
       <div class="card" style="gap:10px"><h3 style="margin:0">Vendite per abbonamento <span class="small muted">· ultimi ${nM} mesi</span></h3>
         ${st.perPiano.length ? st.perPiano.map((p) => `<div class="pianoStat"><div class="riga tra"><b>${h(p.nome)}</b><span>${euro(p.incassoCent)}</span></div>
           <div class="traccia"><span style="width:${Math.max(1, Math.round((p.incassoCent / maxPiano) * 100))}%"></span></div>
