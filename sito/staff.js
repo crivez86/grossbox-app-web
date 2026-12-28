@@ -5369,6 +5369,17 @@ function htmlCockpit() {
     <span class="tiny muted">${v.soci && v.incassi ? `${c.nuoviMese} ${c.nuoviMese === 1 ? "nuovo iscritto" : "nuovi iscritti"} nel mese · ` : ""}aggiornato alle ${new Date(S.cache.cruscIl || Date.now()).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</span>`;
 }
 
+// autonomia di cassa con i valori veri: saldi dei conti e spese medie, letti dal gestionale ogni volta
+const htmlCassaViva = (c) => {
+  const riga = (n, x, st = "") => `<div class="riga tra" style="flex-wrap:nowrap${st}"><span>${h(n)}</span><b>${euroT(x)}</b></div>`, spiega = (x) => `<p class="small muted infoTesto" style="margin:0" hidden>${x}</p>`, sopra = ";border-top:1px solid var(--line);padding-top:4px", v = c.vere;
+  return `<div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Autonomia di cassa${INFO_BTN}</h3>${c.mesi != null ? `<span class="badge ${c.mesi < 2 ? "bad" : c.mesi < 4 ? "warn" : "ok"}">${String(Math.round(c.mesi * 10) / 10).replace(".", ",")} mesi</span>` : ""}</div>
+        <b style="font-family:var(--display);font-size:30px;line-height:1.1">${euroT(c.totale)}</b><span class="small muted">disponibili, dai conti del gestionale</span>
+        <div class="stack small" style="gap:2px">${c.conti.map((x) => riga(x.nome, x.cent)).join("")}</div>
+        <div class="stack small" style="gap:2px;margin-top:4px">${v ? `<span class="muted">Spese medie al mese, da ${meseBreve(v.mesi[0])} a ${meseBreve(v.mesi[2])}</span>${v.voci.map((x) => riga(x.nome, x.cent)).join("")}${riga("Totale al mese", v.cent, sopra)}`
+    : `${riga("Compensi coach", c.compensiCent || 0)}${riga("Affitto", c.affittoCent)}${riga("Bollette", c.bolletteCent)}${riga("Abbonamenti (servizi)", c.abbonamentiCent)}${riga("Spese stimate al mese", c.uscitaMese, sopra)}`}</div>
+        ${admin() ? `<button class="btn sm" data-act="contaVista" data-v="conti">Vedi o correggi i saldi</button>` : ""}
+        ${spiega(`Per quanti mesi il box pagherebbe le sue spese se da domani non entrasse più niente: soldi sui conti diviso ${v ? "la media delle uscite vere degli ultimi 3 mesi chiusi" : "le spese stimate di un mese"}. I valori arrivano dal gestionale: se un saldo non torna, correggilo in Contabilità, Conti.`)}</div>`;
+};
 // ── Salute del box (admin, o chi ha "Cockpit: salute del box"): ricavo ricorrente, abbandoni, margine, valore di un socio, autonomia di cassa ──
 const perc1 = (x) => `${(Math.round(x * 1000) / 10).toString().replace(".", ",")}%`;
 const INFO_BTN = '<button type="button" class="infoBtn" data-act="infoApri" aria-expanded="false" aria-label="Come si calcola">i</button>';
@@ -5435,7 +5446,7 @@ schermi.cockpit = {
           ${ap.attivi.n ? `<span class="small">I ${ap.attivi.n} soci con l'abbonamento in corso finora hanno pagato in media ${euroT(ap.attivi.media)} (e continuano).</span>` : ""}` : ""}
         ${k.ltv.cent ? `<span class="small">${ap && ap.ex.n ? "Stima con i numeri di oggi" : "Stima"}: ${euroT(m.arpu)} al mese × ${Math.round(k.ltv.mesi)} mesi di permanenza media = <b>${euroT(k.ltv.cent)}</b></span>` : ""}
         ${spiega(`Quanto paga un socio in tutto il tempo che resta. Il dato reale viene da «Pagamenti Ricevuti» della scheda di ogni cliente su App Palestre${ap ? ` (letto il ${dataIt(String(ap.il).slice(0, 10))})` : ""}; la stima è la spesa media al mese per i mesi che un socio resta in media (1 ÷ abbandoni).`)}</div>
-      <div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Autonomia di cassa${INFO_BTN}</h3>${c && c.mesi != null ? `<span class="badge ${c.mesi < 2 ? "bad" : c.mesi < 4 ? "warn" : "ok"}">${String(Math.round(c.mesi * 10) / 10).replace(".", ",")} mesi</span>` : ""}</div>
+      ${c && c.conti ? htmlCassaViva(c) : `<div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Autonomia di cassa${INFO_BTN}</h3>${c && c.mesi != null ? `<span class="badge ${c.mesi < 2 ? "bad" : c.mesi < 4 ? "warn" : "ok"}">${String(Math.round(c.mesi * 10) / 10).replace(".", ",")} mesi</span>` : ""}</div>
         ${c && c.totale != null ? `<b style="font-family:var(--display);font-size:30px;line-height:1.1">${euroT(c.totale)}</b><span class="small muted">disponibili${c.il ? `, aggiornati il ${dataIt(String(c.il).slice(0, 10))}` : ""}</span>` : '<span class="small">Scrivi quanti soldi ha il box per calcolare i mesi di autonomia.</span>'}
         ${c ? `<div class="stack small" style="gap:2px">
           <div class="riga tra" style="flex-wrap:nowrap"><span>Compensi coach (lezioni di ${c.compensiMese ? `${meseBreve(c.compensiMese)} ${c.compensiMese.slice(0, 4)}` : "—"})</span><b>${c.compensiCent != null ? euroT(c.compensiCent) : "—"}</b></div>
@@ -5444,7 +5455,7 @@ schermi.cockpit = {
           <div class="riga tra"><span>Abbonamenti (servizi)</span><b>${euroT(c.abbonamentiCent)}</b></div>
           <div class="riga tra" style="border-top:1px solid var(--line);padding-top:4px"><span>Uscite di un mese</span><b>${euroT(c.uscitaMese)}</b></div></div>` : ""}
         ${admin() ? `<button class="btn sm" data-act="kpiCassa">${c && c.totale != null ? "Aggiorna la cassa e le spese fisse" : "Scrivi la cassa disponibile"}</button>` : ""}
-        ${spiega("Per quanti mesi il box pagherebbe le sue spese se da domani non entrasse più niente: cassa disponibile diviso le uscite di un mese (compensi calcolati dalle lezioni del mese scorso, come in Rendiconti staff, più affitto, bollette e abbonamenti).")}</div>
+        ${spiega("Per quanti mesi il box pagherebbe le sue spese se da domani non entrasse più niente: cassa disponibile diviso le uscite di un mese (compensi calcolati dalle lezioni del mese scorso, come in Rendiconti staff, più affitto, bollette e abbonamenti).")}</div>`}
       <button class="btn full" data-act="kpiAggiorna">Ricalcola</button>
 `;
   },
