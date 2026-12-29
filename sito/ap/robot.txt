@@ -935,39 +935,57 @@ def stampa(lezioni):
 def confronta(lezioni, coda, registro, adesso=None):
     """Fase 2: confronta, lezione per lezione, chi è prenotato dall'app con chi è prenotato su App Palestre.
     Restituisce le scritture da fare, per ogni lezione quanti posti là sono "nostri" (da non contare due volte)
-    e le chiavi di chi è prenotato solo là (le lezioni senza prenotazioni dall'app non ci sono: tutti)."""
+    e le chiavi di chi è prenotato solo là (le lezioni senza prenotazioni dall'app non ci sono: tutti).
+    Ogni prenotazione di App Palestre si conta una volta sola (29/12/2026: prima chi disdiceva e riprenotava dall'app
+    contava doppio e nascondeva un altro prenotato)."""
     adesso = adesso or datetime.now()
     # su App Palestre la stessa lezione settimanale ha lo stesso codice ogni settimana: conta anche la data
     per_id = {(l["id"], l["d"]): l for l in lezioni}
-    azioni, nostri, attivi, solo_la = [], {}, set(), {}
+    azioni, nostri, solo_la = [], {}, {}
+    attivi = {p["pid"] for c in coda for p in c.get("persone") or []}
     for c in coda:
         l = per_id.get((c["id"], c.get("d")))
         if not l:
             continue
         inizio = datetime.fromisoformat("%sT%s" % (l["d"], l["o"]))
         chi = list(l.get("_chi") or [])
-        dentro = 0
-        for p in c.get("persone") or []:
-            attivi.add(p["pid"])
+        ids = [str(x) for x in l.get("_ids") or []]
+        if len(ids) != len(chi):
+            ids = [""] * len(chi)
+        nostre = set()                          # posizioni della lista di App Palestre che sono prenotazioni dell'app
+
+        def scritta(r):
+            """Posizione della prenotazione scritta dal robot, se su App Palestre c'è ancora."""
+            if r and r.get("id") == l["id"] and r.get("d") == l["d"] and str(r.get("idp")) in ids:
+                return ids.index(str(r.get("idp")))
+            return None
+        persone = c.get("persone") or []
+        trovate = set()
+        for p in persone:                       # scritte dal robot (anche come Utente Prova)
+            n = scritta(registro.get(p["pid"]))
+            if n is not None:
+                nostre.add(n)
+                trovate.add(p["pid"])
+        for p in persone:                       # stessa persona, prenotata là da sola o con una scrittura precedente
             k = chiave_nome(p.get("nome"), p.get("cognome"))
-            r = registro.get(p["pid"])
-            if not p.get("prova") and k in chi:
-                chi.remove(k)                   # già prenotato là (da solo o dal robot)
-                dentro += 1
-            elif r and r.get("id") == l["id"] and r.get("d") == l["d"] and str(r.get("idp")) in (l.get("_ids") or []):
-                if r.get("chiave") in chi:
-                    chi.remove(r["chiave"])
-                dentro += 1                     # scritto dal robot (anche come Utente Prova)
-            elif inizio > adesso + timedelta(minutes=5):
+            if p.get("prova") or not k:
+                continue
+            for n, x in enumerate(chi):
+                if x == k:
+                    nostre.add(n)
+                    trovate.add(p["pid"])
+        for p in persone:
+            if p["pid"] not in trovate and inizio > adesso + timedelta(minutes=5):
                 azioni.append(("aggiungi", l, p))
-        # scritte dal robot per prenotazioni poi disdette nell'app: là occupano ancora il posto finché non vengono tolte
+        # scritte dal robot per prenotazioni poi disdette nell'app: là restano, ma nell'app non occupano il posto
         for pid, r in registro.items():
-            if r.get("id") == l["id"] and r.get("d") == l["d"] and pid not in attivi and str(r.get("idp")) in (l.get("_ids") or []):
-                dentro += 1
+            n = scritta(r) if pid not in attivi else None
+            if n is not None and n not in nostre:
+                nostre.add(n)
                 if inizio > adesso:
                     azioni.append(("togli", l, dict(r, pid=pid)))
-        nostri[(l["id"], l["d"])] = dentro
-        solo_la[(l["id"], l["d"])] = chi
+        nostri[(l["id"], l["d"])] = len(nostre)
+        solo_la[(l["id"], l["d"])] = [x for n, x in enumerate(chi) if n not in nostre]
     return azioni, nostri, solo_la
 
 
