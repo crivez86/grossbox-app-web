@@ -20,7 +20,8 @@ Comandi (dalla cartella ~/grossbox-ap):
   venv/bin/python apppalestre.py prova       un giro: mostra cosa legge (con --invia lo manda anche all'app)
   venv/bin/python apppalestre.py avvia       giri continui (lo usa il servizio)
   venv/bin/python apppalestre.py installa    avvio automatico all'accensione
-  venv/bin/python apppalestre.py scrittura si|no   fase 2: scrive davvero su App Palestre (si) o solo nel registro (no)
+  venv/bin/python apppalestre.py scrittura si|no   fase 2: scrive davvero su App Palestre (si) o solo nel registro (no);
+                                               vale solo se in questo programma SCRITTURA_SU_AP è True
 
 La chiave per parlare con l'app è quella della porta (~/grossbox-porta/config.json).
 """
@@ -52,6 +53,7 @@ PAUSA_DALLE = (22, 30)     # di notte il robot si ferma…
 PAUSA_FINO = (5, 35)       # …e riparte alle 5:35 (l'app intanto usa l'ultima lettura)
 RICARICA_SEC = 3 * 3600    # ricarica il pannello ogni 3 ore
 REGISTRO = os.path.join(CARTELLA, "scritte.json")   # prenotazioni che il robot ha scritto su App Palestre
+SCRITTURA_SU_AP = False    # dal 29/12/2026 solo lettura: da App Palestre all'app, mai il contrario (True = come prima)
 MAX_SCRITTURE = 8          # scritture al massimo per giro (le altre al giro dopo)
 RATE_OGNI_SEC = 2 * 3600   # le rate scadute si rileggono (da Fatture/Ricevute) quando si riapre il pannello, al massimo ogni 2 ore
 RATE_PENDENTI_SEC = 20 * 60   # se qualcuno ha una rata scaduta, il pannello si riapre ogni 20 minuti per vedere subito il pagamento
@@ -998,9 +1000,12 @@ def un_giro(pannello, invia=True, cfg=None):
     registro = leggi(REGISTRO, {})
     coda = chiama_app({"azione": "apCoda", "chiave": chiave_app(), "giorni": 4}).get("lezioni") or []
     azioni, nostri, solo_la = confronta(lezioni, coda, registro)
-    log("Lette %d lezioni; dall'app %d prenotazioni nei prossimi giorni; da scrivere: %d" % (
-        len(lezioni), sum(len(c.get("persone") or []) for c in coda), len(azioni)))
-    scrivere = bool((cfg or {}).get("scrittura"))
+    if not SCRITTURA_SU_AP:
+        azioni = []     # il confronto serve ancora per non contare due volte chi è in tutte e due le app, ma là non si scrive
+    log("Lette %d lezioni; dall'app %d prenotazioni nei prossimi giorni; %s" % (
+        len(lezioni), sum(len(c.get("persone") or []) for c in coda),
+        "da scrivere: %d" % len(azioni) if SCRITTURA_SU_AP else "solo lettura"))
+    scrivere = SCRITTURA_SU_AP and bool((cfg or {}).get("scrittura"))
     fatte = 0
     ricaricato = False
     # prima le aggiunte (un posto preso dall'app che su App Palestre manca può far superare il limite), poi le tolte
@@ -1067,7 +1072,7 @@ def un_giro(pannello, invia=True, cfg=None):
         chiama_app({"azione": "apFoto", "chiave": chiave_app(), "lezioni": da_inviare, "validoFino": valido_fino(),
                     "esito": "%d lezioni lette, %d posti da App Palestre da oggi%s" % (
                         len(da_inviare), sum(l["n"] for l in da_inviare if l["d"] >= oggi),
-                        ", %d scritture" % fatte if fatte else "") + ", %d liste prenotati" % sum(1 for l in lezioni if l.get("_chi")) })
+                        ", %d scritture" % fatte if fatte else "" if SCRITTURA_SU_AP else ", solo lettura") + ", %d liste prenotati" % sum(1 for l in lezioni if l.get("_chi")) })
     return da_inviare, azioni
 
 
@@ -1118,7 +1123,7 @@ def avvia():
     from playwright.sync_api import sync_playwright
     cfg = leggi(CONFIG, None) or sys.exit("Prima esegui: apppalestre.py configura")
     faulthandler.register(signal.SIGUSR1, all_threads=True)   # "sudo systemctl kill -s USR1 grossbox-ap" mostra dove si trova
-    log("Posti condivisi App Palestre avviato (scrittura %s)" % ("ATTIVA" if cfg.get("scrittura") else "spenta"))
+    log("Posti condivisi App Palestre avviato (scrittura %s)" % ("ATTIVA" if SCRITTURA_SU_AP and cfg.get("scrittura") else "spenta"))
     errori = 0
     firma = firma_file()
 
@@ -1263,6 +1268,8 @@ if __name__ == "__main__":
         c = leggi(CONFIG, None) or sys.exit("Prima esegui: apppalestre.py configura")
         c["scrittura"] = len(sys.argv) > 2 and sys.argv[2].lower() in ("si", "sì", "on", "1")
         scrivi(CONFIG, c)
+        if not SCRITTURA_SU_AP:
+            print("Nota: questo programma è in sola lettura (SCRITTURA_SU_AP = False): su App Palestre non scrive comunque.")
         print("Scrittura su App Palestre:", "ATTIVA" if c["scrittura"] else "spenta (il robot scrive solo nel registro cosa farebbe)")
         subprocess.run(["sudo", "systemctl", "restart", "grossbox-ap"], check=False)
     else:
