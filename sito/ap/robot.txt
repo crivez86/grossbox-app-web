@@ -57,6 +57,7 @@ SCRITTURA_SU_AP = False    # dal 29/12/2026 solo lettura: da App Palestre all'ap
 MAX_SCRITTURE = 8          # scritture al massimo per giro (le altre al giro dopo)
 RATE_OGNI_SEC = 2 * 3600   # le rate scadute si rileggono (da Fatture/Ricevute) quando si riapre il pannello, al massimo ogni 2 ore
 RATE_PENDENTI_SEC = 20 * 60   # se qualcuno ha una rata scaduta, il pannello si riapre ogni 20 minuti per vedere subito il pagamento
+PAGINA_FERMA = True        # tra un giro e l'altro la pagina del pannello si congela (False = come prima)
 RIPARTE_DA_SOLO = True     # quando il collegamento della porta aggiorna questo file, il robot riparte da solo tra un giro e l'altro
 QUESTO_FILE = os.path.abspath(__file__)
 
@@ -1107,6 +1108,55 @@ def attesa():
     return OGNI_SEC
 
 
+def pagine_del_browser():
+    """Processi "renderer" (le pagine) del browser aperto da questo programma: solo i suoi discendenti."""
+    padri, pagine = {}, []
+    for n in os.listdir("/proc"):
+        if not n.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % n) as f:
+                s = f.read()
+            padri[int(n)] = int(s[s.rindex(")") + 2:].split()[1])
+            with open("/proc/%s/cmdline" % n, "rb") as f:
+                if b"--type=renderer" in f.read():
+                    pagine.append(int(n))
+        except (OSError, ValueError, IndexError):
+            pass
+    def mio(n):
+        for _ in range(30):
+            n = padri.get(n, 0)
+            if n == os.getpid():
+                return True
+            if n <= 1:
+                return False
+        return False
+    return [n for n in pagine if mio(n)]
+
+
+def riposa(secondi):
+    """Aspetta il giro dopo con la pagina del pannello congelata: aperta e senza fare nulla teneva occupato un core e mezzo
+    del Raspberry. Non si ricarica e l'accesso resta; browser e collegamento col programma restano vivi. Alla fine riparte sempre."""
+    ferme = []
+    try:
+        if PAGINA_FERMA:
+            for n in pagine_del_browser():
+                try:
+                    os.kill(n, signal.SIGSTOP)
+                    ferme.append(n)
+                except OSError:
+                    pass
+        time.sleep(secondi)
+    finally:
+        for n in ferme:
+            try:
+                os.kill(n, signal.SIGCONT)
+            except OSError:
+                pass
+        if ferme:
+            time.sleep(3)      # la pagina si riprende (rete, orologi) prima di leggere
+
+
 def guardia(secondi):
     """Se un giro resta bloccato troppo a lungo: scrive dove si è fermato e riparte da capo (il servizio lo riavvia)."""
     def scatta():
@@ -1162,7 +1212,7 @@ def avvia():
                             continue
                         log("Inviate %d lezioni" % len(lezioni))
                         errori = reti = 0
-                        time.sleep(attesa())
+                        riposa(attesa())
                 finally:
                     try:
                         pannello.page.screenshot(path=ERRORE_PNG)
