@@ -4053,8 +4053,8 @@ azioni.whSync = (el) => esegui(el, async () => {
   toast(e.saltato ? `Non sincronizzato: ${e.saltato}` : `Wellhub: ${e.creati || 0} lezioni pubblicate, ${e.aggiornati || 0} aggiornate, ${e.tolti || 0} tolte${e.errori ? `, ${e.errori} errori` : ""}`);
   S.cache.wh = await api("wellhubStato"); ridisegna();
 });
-// ── saluto vocale all'ingresso: il Raspberry dice il nome di chi entra (cassa USB o jack); solo l'admin lo imposta ──
-const USCITE_VOCE = [["auto", "Automatica (USB se c'è, altrimenti jack)"], ["usb", "Cassa USB"], ["jack", "Jack audio del Raspberry"]];
+// ── saluto vocale all'ingresso: il Raspberry dice il nome di chi entra (cassa USB, jack o Bluetooth); solo l'admin lo imposta ──
+const USCITE_VOCE = [["auto", "Automatica (USB se c'è, altrimenti jack)"], ["usb", "Cassa USB"], ["jack", "Jack audio del Raspberry"], ["bt", "Cassa Bluetooth"]];
 function htmlVocePorta(p) {
   if (!admin() || !p.voce) return "";
   const v = p.voce;
@@ -4069,9 +4069,63 @@ function htmlVocePorta(p) {
       <label class="campo">Uscita audio<select name="uscita">${USCITE_VOCE.map(([k, t]) => `<option value="${k}" ${v.uscita === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form>
     <button class="btn ghost full" data-act="provaVoce">Fai una prova</button>
-    <span class="tiny muted" id="voceProva">Le modifiche arrivano al Raspberry entro 30 secondi. Il Raspberry Pi 5 non ha il jack: lì serve la cassa USB.</span>
+    <span class="tiny muted" id="voceProva">Le modifiche arrivano al Raspberry entro 30 secondi. Il Raspberry Pi 5 non ha il jack: lì serve la cassa USB o Bluetooth.</span>
+    ${Number(p.versionePi) >= 18 ? `<div class="el" style="cursor:default;display:grid;gap:10px"><div class="cosa"><b>Cassa Bluetooth</b><span class="small muted">Metti la cassa in abbinamento (di solito si tiene premuto il tasto Bluetooth finché la luce lampeggia), vicino al Raspberry della porta, poi cercala da qui. Si collega a un solo apparecchio: scollegala prima dal telefono.</span></div>
+      <button type="button" class="btn full" data-act="btCerca">Cerca casse Bluetooth</button>
+      <div id="btEsito" class="lista" aria-live="polite">${htmlCasseBt()}</div>
+      ${v.uscita === "bt" ? '<button type="button" class="btn ghost full" data-act="btTogli">Dimentica la cassa abbinata</button>' : ""}</div>` : ""}
   </div>`;
 }
+// cassa Bluetooth: ricerca e abbinamento li fa il Raspberry (versione 18), con la stessa strada della prova voce
+function htmlCasseBt() {
+  const l = S.cache.casseBt;
+  if (!l) return "";
+  if (!l.length) return '<p class="small muted" style="margin:0">Nessuna cassa trovata: controlla che sia in abbinamento e riprova.</p>';
+  return l.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(c.nome || "Senza nome")}</b><span class="small muted">${c.collegata ? "Collegata" : c.abbinata ? "Già abbinata" : "Nuova"} · ${h(c.mac.slice(-5))}</span></div><button type="button" class="btn sm ${c.collegata ? "" : "pri"}" data-act="btCollega" data-mac="${h(c.mac)}" aria-label="Collega ${h(c.nome || "cassa")}">Collega</button></div>`).join("");
+}
+const btScrivi = (t, errore) => { const d = document.getElementById("btEsito"); if (d) d.innerHTML = `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>`; };
+// manda la richiesta al Raspberry e aspetta la risposta (fino a circa due minuti)
+async function btChiedi(tipo) {
+  const { richiesta } = await api("diagChiedi", { pi: "porta", tipo });
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const x = await api("diagRisultato", { pi: "porta" });
+    if (x.richiesta && x.richiesta.id !== richiesta.id) throw new Error("È partita un'altra richiesta al Raspberry: riprova.");
+    if (x.pronta && x.risposta && x.risposta.id === richiesta.id) {
+      if (!x.risposta.ok) { const m = /^errore: \w+\((['"])([\s\S]*)\1,?\)$/.exec(x.risposta.testo || ""); throw new Error(m ? m[2].replace(/\\'/g, "'") : x.risposta.testo || "Operazione non riuscita."); }
+      return x.risposta.testo;
+    }
+  }
+  throw new Error("Il Raspberry non ha risposto: riprova tra poco.");
+}
+azioni.btCerca = (el) => esegui(el, async () => {
+  btScrivi("Cerco per circa 30 secondi…");
+  try {
+    S.cache.casseBt = JSON.parse(await btChiedi("bt:CERCA")).casse || [];
+    const d = document.getElementById("btEsito"); if (d) d.innerHTML = htmlCasseBt();
+  } catch (e) { btScrivi(e.message, true); }
+});
+azioni.btCollega = (el) => esegui(el, async () => {
+  btScrivi("Collego la cassa: può servire un minuto…");
+  try {
+    await btChiedi(`bt:COLLEGA=${el.dataset.mac}`);
+    const r = await api("portaVoce", { uscita: "bt" });
+    if (S.cache.porta) S.cache.porta.voce = r.voce;
+    S.cache.casseBt = null;
+    toast("Cassa collegata: tra 30 secondi fai una prova");
+    if (S.schermo === "porta") ridisegna();
+  } catch (e) { btScrivi(e.message, true); }
+});
+azioni.btTogli = (el) => esegui(el, async () => {
+  if (!(await conferma("Dimenticare la cassa Bluetooth?", "La voce torna sull'uscita automatica (USB o jack).", "Dimentica"))) return;
+  try {
+    await btChiedi("bt:TOGLI");
+    const r = await api("portaVoce", { uscita: "auto" });
+    if (S.cache.porta) S.cache.porta.voce = r.voce;
+    S.cache.casseBt = null; toast("Cassa dimenticata");
+    if (S.schermo === "porta") ridisegna();
+  } catch (e) { btScrivi(e.message, true); }
+});
 document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "voceVol") { const s = document.getElementById("voceVolTxt"); if (s) s.textContent = `${e.target.value}%`; }
 });
