@@ -4549,6 +4549,12 @@ schermi.wodtv = {
         ${b.type === "emom" || b.type === "tabata" || b.type === "interval" ? `<label class="campo">Round<input type="number" inputmode="numeric" name="rounds" value="${b.rounds}" min="1" max="99" style="width:96px"></label>` : ""}
         <label class="campo">Preparazione (secondi prima della partenza)<input type="number" inputmode="numeric" name="prep" value="${b.prep}" min="0" max="60" style="width:96px"></label>
         <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Avvia con queste impostazioni</button>`)}</form>
+      <div class="card" style="gap:10px">${testaTv("wod", "WOD sulla TV")}${corpoTv("wod", `
+        <span class="small muted">Giorno mostrato: <b>${giornoTv && giornoTv !== o ? h(giornoLungo(giornoTv)) : "oggi"}</b></span>
+        <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="date" id="tvData" value="${h(giornoTv || o)}" style="flex:1;min-width:0"><button class="btn sm ${!giornoTv || giornoTv === o ? "pri" : ""}" data-act="tvOggi">Oggi</button></div>
+        ${sezioni.length ? `<span class="small muted">Sezione in evidenza</span><div class="seg" style="flex-wrap:wrap">${[""].concat(sezioni).map((n) => `<button class="btn sm ${(n ? n.toLowerCase() === corrente : !sezOk) ? "pri" : ""}" data-act="tvSez" data-sez="${h(n)}">${h(n || "Tutto")}</button>`).join("")}</div>` : '<span class="small muted">Nessun WOD per il giorno mostrato.</span>'}
+        <span class="small muted">Dimensione del testo</span>
+        <div class="riga" style="flex-wrap:nowrap;gap:8px;align-items:center"><button class="btn sm" data-act="tvZoom" data-z="${z - 1}" ${z <= -5 ? "disabled" : ""} aria-label="Testo più piccolo">A−</button><b style="min-width:56px;text-align:center">${z ? `${z > 0 ? "+" : ""}${z * 10}%` : "Auto"}</b><button class="btn sm" data-act="tvZoom" data-z="${z + 1}" ${z >= 5 ? "disabled" : ""} aria-label="Testo più grande">A+</button><button class="btn sm ${z ? "" : "pri"}" data-act="tvZoom" data-z="0">Auto</button></div>`)}</div>
       <div class="card" style="gap:10px">${testaTv("musica", "Musica", badgeMusica())}${corpoTv("musica", `<div id="tvMusica" style="display:flex;flex-direction:column;gap:10px">${htmlMusica()}</div>`)}</div>
       <div class="card" style="gap:10px">${testaTv("comandi", "Comandi TV")}${corpoTv("comandi", `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${[["ricarica", "↻ Aggiorna TV"], ["ruota", "Ruota TV 90"], ["fs", "Schermo intero"], ["suono", "Attiva suono"]].map(([c, t]) => `<button class="btn sm${c === "ricarica" ? " pri" : ""}" style="min-width:0" data-act="tvCmdTv" data-c="${c}">${t}</button>`).join("")}</div>
@@ -4580,12 +4586,6 @@ schermi.wodtv = {
         ${S.cache.tv.erg ? htmlNascostiErg(S.cache.tv.erg, st) : ""}
         ${S.cache.tv.erg ? htmlAggiunteErg(S.cache.tv.erg) : ""}
         ${S.cache.tv.erg ? htmlErgRiposo(S.cache.tv.erg, (titolo, badge, corpo) => `<div style="border-top:1px solid var(--line);padding-top:10px">${testaTv("riposo", titolo, badge, "b")}${corpoTv("riposo", corpo)}</div>`) : ""}`)}</div>
-      <div class="card" style="gap:10px">${testaTv("wod", "WOD sulla TV")}${corpoTv("wod", `
-        <span class="small muted">Giorno mostrato: <b>${giornoTv && giornoTv !== o ? h(giornoLungo(giornoTv)) : "oggi"}</b></span>
-        <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="date" id="tvData" value="${h(giornoTv || o)}" style="flex:1;min-width:0"><button class="btn sm ${!giornoTv || giornoTv === o ? "pri" : ""}" data-act="tvOggi">Oggi</button></div>
-        ${sezioni.length ? `<span class="small muted">Sezione in evidenza</span><div class="seg" style="flex-wrap:wrap">${[""].concat(sezioni).map((n) => `<button class="btn sm ${(n ? n.toLowerCase() === corrente : !sezOk) ? "pri" : ""}" data-act="tvSez" data-sez="${h(n)}">${h(n || "Tutto")}</button>`).join("")}</div>` : '<span class="small muted">Nessun WOD per il giorno mostrato.</span>'}
-        <span class="small muted">Dimensione del testo</span>
-        <div class="riga" style="flex-wrap:nowrap;gap:8px;align-items:center"><button class="btn sm" data-act="tvZoom" data-z="${z - 1}" ${z <= -5 ? "disabled" : ""} aria-label="Testo più piccolo">A−</button><b style="min-width:56px;text-align:center">${z ? `${z > 0 ? "+" : ""}${z * 10}%` : "Auto"}</b><button class="btn sm" data-act="tvZoom" data-z="${z + 1}" ${z >= 5 ? "disabled" : ""} aria-label="Testo più grande">A+</button><button class="btn sm ${z ? "" : "pri"}" data-act="tvZoom" data-z="0">Auto</button></div>`)}</div>
       <div class="riga" style="gap:8px"><a class="btn sm" href="https://www.asdgrossbox.com/week" target="_blank" rel="noopener">WOD della settimana</a></div>
       <span class="tiny muted">Le TV funzionano solo sul Raspberry del box e si comandano solo da qui, con l'accesso «WOD e TV». 15 minuti prima di ogni classe mostrano gli iscritti con le foto.</span>`;
   },
