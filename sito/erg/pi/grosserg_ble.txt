@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 27       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 28       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -967,6 +967,76 @@ def diagnostica_rete():
                    "dhcp4|state change|disconnect|deauth|reason|lease|CTRL-EVENT"], timeout=20)[-6000:] or "(nessuno o non leggibile)"]
     return "\n".join(righe)
 
+def carico(secondi=3):
+    """Processore, processi piu' pesanti e alimentazione: si legge soltanto (/proc e vcgencmd), non cambia nulla.
+    Dei processi si scrive il nome del programma, mai la riga di comando intera."""
+    righe = []
+    def cpu():
+        r = {}
+        with open("/proc/stat") as f:
+            for x in f:
+                p = x.split()
+                if p and p[0].startswith("cpu"):
+                    v = [int(n) for n in p[1:9]]
+                    r[p[0]] = (sum(v), v[3] + v[4])
+        return r
+    def processi():
+        r = {}
+        for n in os.listdir("/proc"):
+            if not n.isdigit():
+                continue
+            try:
+                with open("/proc/%s/stat" % n) as f:
+                    s = f.read()
+                c = s[s.rindex(")") + 2:].split()
+                nome = s[s.index("(") + 1:s.rindex(")")]
+                if nome.startswith("python"):
+                    with open("/proc/%s/cmdline" % n, "rb") as f:
+                        nome = next((os.path.basename(a) for a in f.read().decode("utf-8", "replace").split("\0")[1:] if a.endswith(".py")), nome)
+                r[n] = (nome[:28], int(c[11]) + int(c[12]), int(c[21]) * os.sysconf("SC_PAGE_SIZE") / 1048576)
+            except (OSError, ValueError, IndexError):
+                pass
+        return r
+    try:
+        c1, p1, t = cpu(), processi(), time.time()
+        time.sleep(secondi)
+        c2, p2, t = cpu(), processi(), time.time() - t
+        uso = {k: 100 * (1 - (c2[k][1] - c1[k][1]) / max(1, c2[k][0] - c1[k][0])) for k in c2 if k in c1}
+        righe.append("processore: %.0f%% (media di %d s)" % (uso.pop("cpu", 0), secondi)
+                     + " · per core: " + ", ".join("%.0f%%" % uso[k] for k in sorted(uso)))
+        righe.append("carico medio 1/5/15 minuti: %.2f %.2f %.2f su %d core" % (os.getloadavg() + (os.cpu_count() or 1,)))
+        hz = os.sysconf("SC_CLK_TCK")
+        gruppi = {}
+        for n, (nome, tic, mb) in p2.items():
+            g = gruppi.setdefault(nome, [0, 0, 0])
+            g[0] += 100 * max(0, tic - p1.get(n, (0, tic))[1]) / hz / t
+            g[1] += mb
+            g[2] += 1
+        righe.append("programmi piu' pesanti (processore, 100% = un core intero; memoria):")
+        ordine = sorted(gruppi, key=lambda k: (-gruppi[k][0], -gruppi[k][1]))[:6]
+        ordine += [k for k in sorted(gruppi, key=lambda k: -gruppi[k][1])[:4] if k not in ordine]
+        for k in ordine:
+            righe.append("  %5.1f%%  %5.0f MB  %s%s" % (gruppi[k][0], gruppi[k][1], k, " x%d" % gruppi[k][2] if gruppi[k][2] > 1 else ""))
+    except Exception as e:
+        righe.append("processore: lettura non riuscita (%r)" % e)
+    try:
+        d = "/sys/devices/system/cpu/cpu0/cpufreq/"
+        f = [int(open(d + n).read()) // 1000 for n in ("scaling_cur_freq", "scaling_max_freq")]
+        righe.append("frequenza: %d MHz (massimo %d)" % tuple(f))
+    except Exception:
+        pass
+    v = _cmd(["vcgencmd", "get_throttled"], 5)
+    try:
+        b = int(v.split("=")[1], 16)
+        nomi = {0: "tensione bassa", 1: "frequenza ridotta", 2: "rallentato", 3: "limite di temperatura"}
+        ora = [nomi[i] for i in nomi if b >> i & 1]
+        prima = [nomi[i] for i in nomi if b >> (i + 16) & 1]
+        righe.append("alimentazione e calore: adesso " + (", ".join(ora) or "tutto a posto") + " · da quando e' acceso " + (", ".join(prima) or "nessun problema"))
+    except Exception:
+        righe.append("alimentazione: " + v[:120])
+    return "\n".join(righe)
+
+
 def diagnostica(tipo, race):
     collegati = {k for k, e in race.ergs.items() if e.connected}
     if tipo == "stato":
@@ -981,7 +1051,7 @@ def diagnostica(tipo, race):
                  "servizi: grosserg " + _cmd(["systemctl", "is-active", "grosserg"]) + ", bluetooth " + _cmd(["systemctl", "is-active", "bluetooth"]),
                  "fase: %s, spegnimento monitor: %s" % (race.phase, ("%d min" % (race.riposo_sec // 60)) if race.riposo_sec else "no"),
                  "erg collegati (%d): %s" % (len(collegati), ", ".join(sorted("%s n.%s" % (k, race.ergs[k].lane) for k in collegati)) or "nessuno"),
-                 "", "memoria:", _cmd(["free", "-m"]), "", "disco:", _cmd(["df", "-h", "/"])]
+                 "", "memoria:", _cmd(["free", "-m"]), "", "disco:", _cmd(["df", "-h", "/"]), "", carico()]
         return "\n".join(righe)
     if tipo == "log":
         return _cmd(["journalctl", "-u", "grosserg", "-n", "150", "--no-pager", "-o", "cat"])
