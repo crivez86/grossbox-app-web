@@ -10,7 +10,7 @@ Ogni 5 minuti (ogni minuto dalle 4 alle 7) legge dalla porta gli ingressi (codic
 che li usa per i badge annuali e per accendere i condizionatori dell'OpenGym.
 Dalla versione 14, se al Raspberry è collegata una cassa (USB o, dalla 15, sul jack audio), a ogni ingresso riuscito
 saluta l'utente per nome ("Buongiorno Giulia, buon allenamento!"): la voce italiana (Piper) si scarica da sola la prima
-volta che trova un'uscita audio. Accensione, volume e uscita (automatica, USB o jack) si scelgono dall'app.
+volta che trova un'uscita audio. Accensione, volume e uscita (automatica, USB, jack o, dalla 18, cassa Bluetooth) si scelgono dall'app.
 Quando su grossbox.app c'è una versione nuova di questo programma, si aggiorna da solo;
 tiene aggiornato anche il robot di App Palestre (~/grossbox-ap), se c'è.
 
@@ -29,9 +29,11 @@ Solo Python 3 standard: non serve installare altro.
 """
 import base64
 import getpass
+import glob
 import http.client
 import hashlib
 import json
+import math
 import os
 import platform
 import queue
@@ -46,6 +48,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import wave
 
 CARTELLA = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(CARTELLA, "config.json")
@@ -54,7 +57,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 17       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 18       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -694,6 +697,8 @@ def diagnostica(tipo):
         return "il programma della porta riparte adesso"
     if tipo == "voce:PROVA":
         return prova_voce()
+    if tipo.startswith("bt:"):
+        return diag_bt(tipo[3:])
     if tipo in ("foto:INFO", "foto:ATTIVA"):
         return foto_impostazioni(tipo == "foto:ATTIVA")
     if re.match(r"^foto:Q\d{12}$", tipo):
@@ -937,7 +942,9 @@ def imposta_voce(c):
         VOCE["volume"] = max(0, min(100, int(c.get("volume", VOCE["volume"]))))
     except (TypeError, ValueError):
         pass
-    if c.get("uscita") in ("auto", "usb", "jack"):
+    if c.get("uscita") in ("auto", "usb", "jack", "bt"):
+        if c["uscita"] == "bt" != VOCE["uscita"]:
+            BT_SVEGLIA.set()      # scelta adesso: si collega subito
         VOCE["uscita"] = c["uscita"]
 
 
@@ -961,7 +968,11 @@ def _e_jack(descr):
 
 
 def uscita_audio():
-    """Dove suonare secondo l'uscita scelta nell'app: (numero della scheda, "cassa USB"/"jack"), oppure (None, motivo)."""
+    """Dove suonare secondo l'uscita scelta nell'app: (numero della scheda, "cassa USB"/"jack"), oppure (None, motivo).
+    Per la cassa Bluetooth al posto del numero c'è il nome della sua uscita in PipeWire (testo)."""
+    if VOCE["uscita"] == "bt":
+        nodo = BT["nodo"]
+        return (nodo, "cassa Bluetooth " + BT["nome"]) if nodo else (None, BT["stato"])
     schede = schede_audio()
     usb = next((n for n, d in schede if "usb" in d.lower()), None)
     jack = next((n for n, d in schede if _e_jack(d)), None)
@@ -979,6 +990,305 @@ def uscita_audio():
 
 def scheda_usb():   # nome di prima: la scheda dell'uscita scelta
     return uscita_audio()[0]
+
+
+# ── cassa Bluetooth (dalla versione 18) ──
+# Si cerca e si abbina dall'app (Altro → Porta d'ingresso). Il collegamento lo fa BlueZ (bluetoothctl), il suono passa da
+# PipeWire, che sul Raspberry con lo schermo c'è già: qui non si installa nulla e non serve la password di amministratore.
+BT_FILE = os.path.join(CARTELLA, "cassa-bluetooth.json")
+MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+BT = {"mac": "", "nome": "", "nodo": None, "id": None, "stato": "nessuna cassa Bluetooth abbinata", "volume_su": None}
+BT_SVEGLIA = threading.Event()
+BT_LOCK = threading.RLock()          # una operazione Bluetooth per volta
+BT_RIPROVA = (15, 30, 60, 120)       # cassa spenta o lontana: attese tra un tentativo e l'altro
+BT_VIVA_SEC = 4 * 60                 # suono non udibile ogni 4 minuti: molte casse senza suono si spengono da sole
+BT_VIVA_ORE = (5 * 60 + 30, 22 * 60 + 30)
+
+
+def _amb_audio():
+    """Ambiente della sessione dell'utente: il servizio della porta non ce l'ha, PipeWire sì."""
+    d = "/run/user/%d" % os.getuid()
+    return dict(os.environ, XDG_RUNTIME_DIR=d, DBUS_SESSION_BUS_ADDRESS="unix:path=%s/bus" % d, LC_ALL="C.UTF-8")
+
+
+def _bt(*args, attesa=20):
+    """bluetoothctl con un solo comando: (riuscito, testo senza colori)."""
+    try:
+        r = subprocess.run(["bluetoothctl"] + list(args), capture_output=True, text=True, errors="replace",
+                           timeout=attesa, stdin=subprocess.DEVNULL, env=_amb_audio())
+    except FileNotFoundError:
+        raise RuntimeError("su questo Raspberry manca bluetoothctl (pacchetto bluez)")
+    except subprocess.TimeoutExpired:
+        return False, "tempo scaduto"
+    return r.returncode == 0, re.sub(r"\x1b\[[0-9;]*[A-Za-z]|[\x01\x02\r]", "", (r.stdout or "") + (r.stderr or "")).strip()
+
+
+def _nome_bt(s):
+    return " ".join(re.sub(r"[^\w .,+'()&-]", "", str(s or "")).split())[:40]
+
+
+def bt_info(mac):
+    """Dati di un dispositivo: nome, se è una cassa (o altro audio), se è abbinato e collegato."""
+    t = _bt("info", mac, attesa=10)[1]
+
+    def campo(n):
+        m = re.search(r"^\s*%s:\s*(.+)$" % n, t, re.M)
+        return m.group(1).strip() if m else ""
+    try:
+        classe = int(campo("Class").split()[0], 16)
+    except (IndexError, ValueError):
+        classe = 0
+    audio = "0000110b-" in t.lower() or campo("Icon").startswith("audio") or (classe >> 8 & 31) == 4
+    return {"mac": mac, "nome": _nome_bt(campo("Alias") or campo("Name")), "audio": audio, "abbinata": campo("Paired") == "yes",
+            "collegata": campo("Connected") == "yes", "vista": "RSSI:" in t}
+
+
+def bt_accendi():
+    t = _bt("show", attesa=10)[1]
+    if "Controller" not in t:
+        raise RuntimeError("il Bluetooth del Raspberry non risponde (%s)" % (t.splitlines()[0][:100] if t else "nessuna risposta"))
+    if "Powered: yes" not in t:
+        _cmd(["rfkill", "unblock", "bluetooth"], 10)
+        _bt("power", "on", attesa=10)
+        time.sleep(2)
+        if "Powered: yes" not in _bt("show", attesa=10)[1]:
+            raise RuntimeError("il Bluetooth del Raspberry è spento e non si accende")
+
+
+def bt_elenco():
+    return re.findall(r"^Device ([0-9A-F:]{17}) ", _bt("devices", attesa=10)[1], re.M)
+
+
+class RicercaBt:
+    """Ricerca accesa finché serve: un dispositivo appena trovato si può abbinare solo mentre BlueZ lo ricorda."""
+    def __init__(self, secondi):
+        self.secondi = secondi
+
+    def __enter__(self):
+        self.p = subprocess.Popen(["bluetoothctl", "--timeout", str(self.secondi), "scan", "on"], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_amb_audio())
+        return self
+
+    def __exit__(self, *a):
+        self.p.terminate()
+        try:
+            self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+
+
+def bt_cerca(secondi=18):
+    """Casse Bluetooth nelle vicinanze (solo dispositivi audio: telefoni e orologi non si elencano)."""
+    with BT_LOCK:
+        bt_accendi()
+        with RicercaBt(secondi + 30):
+            time.sleep(secondi)
+            viste = [bt_info(m) for m in bt_elenco()[:60]]
+    casse = [x for x in viste if x["audio"] and (x["vista"] or x["collegata"] or x["abbinata"])]
+    casse.sort(key=lambda x: (not x["collegata"], not x["abbinata"], x["nome"].lower()))
+    return [{k: x[k] for k in ("mac", "nome", "abbinata", "collegata")} for x in casse[:12]]
+
+
+def _wireplumber_sempre():
+    """WirePlumber usa il Bluetooth solo se sullo schermo c'è una sessione aperta: qui deve valere sempre. Una volta sola."""
+    f = os.path.expanduser("~/.config/wireplumber/wireplumber.conf.d/50-grossbox-bluetooth.conf")
+    if os.path.exists(f):
+        return
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    scrivi_testo(f, "wireplumber.profiles = {\n  main = {\n    monitor.bluez.seat-monitoring = disabled\n  }\n}\n")
+    subprocess.run(["systemctl", "--user", "restart", "wireplumber"], capture_output=True, timeout=30, env=_amb_audio())
+    time.sleep(3)
+
+
+def bt_nodo(mac):
+    """(nome, numero) dell'uscita audio della cassa in PipeWire; None se la cassa non è pronta a suonare."""
+    r = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=15, env=_amb_audio())
+    if r.returncode != 0:
+        raise RuntimeError("audio del Raspberry (PipeWire) non raggiungibile: %s" % (r.stderr or "").strip()[-100:])
+    for o in json.loads(r.stdout or "[]"):
+        p = (o.get("info") or {}).get("props") or {}
+        if p.get("media.class") == "Audio/Sink" and (str(p.get("api.bluez5.address", "")).upper() == mac
+                                                     or mac.replace(":", "_") in str(p.get("node.name", "")).upper()):
+            return str(p.get("node.name")), str(o.get("id"))
+    return None
+
+
+def _segna_bt(nodo, stato):
+    BT["nodo"], BT["id"] = nodo or (None, None)
+    BT["volume_su"] = None
+    if stato != BT["stato"]:
+        log("Voce all'ingresso: %s" % stato)
+    BT["stato"] = stato
+
+
+def bt_controlla():
+    """Se la cassa abbinata non è collegata la ricollega. True se è pronta a suonare."""
+    with BT_LOCK:
+        mac = BT["mac"]
+        if not mac:
+            _segna_bt(None, "nessuna cassa Bluetooth abbinata")
+            return False
+        collegata = bt_info(mac)["collegata"]
+        if collegata and BT["nodo"]:
+            return True
+        if not collegata:
+            _segna_bt(None, "cassa Bluetooth %s non collegata (spenta o lontana): riprovo da solo" % BT["nome"])
+            bt_accendi()
+            if not _bt("connect", mac, attesa=25)[0] and not bt_info(mac)["collegata"]:
+                return False
+        n, fine = bt_nodo(mac), time.time() + 12
+        while not n and time.time() < fine:
+            time.sleep(1)
+            n = bt_nodo(mac)
+        if not n:
+            _segna_bt(None, "cassa Bluetooth %s collegata, ma senza audio: riprovo da solo" % BT["nome"])
+            _bt("disconnect", mac, attesa=15)      # al prossimo tentativo si ricollega da capo
+            return False
+        _segna_bt(n, "cassa Bluetooth %s collegata" % BT["nome"])
+        return True
+
+
+def bt_collega(mac):
+    """Abbina, ricorda e collega una cassa trovata con la ricerca."""
+    if not MAC_RE.match(mac):
+        raise RuntimeError("indirizzo della cassa non valido")
+    with BT_LOCK:
+        bt_accendi()
+        _wireplumber_sempre()
+        x = bt_info(mac)
+        if not x["abbinata"]:
+            with RicercaBt(80):
+                for _ in range(20):
+                    x = bt_info(mac)
+                    if x["vista"]:
+                        break
+                    time.sleep(1)
+                if not x["vista"]:
+                    raise RuntimeError("cassa non trovata: rimettila in abbinamento (luce che lampeggia) e riprova")
+                testo = _bt("--agent", "NoInputNoOutput", "pair", mac, attesa=40)[1]
+            x = bt_info(mac)
+            if not x["abbinata"]:
+                m = re.search(r"org\.bluez\.Error\.(\w+)", testo)
+                raise RuntimeError("abbinamento non riuscito (%s): rimetti la cassa in abbinamento e riprova"
+                                   % (m.group(1) if m else testo[-80:] or "nessuna risposta"))
+        if not x["audio"]:
+            _bt("remove", mac, attesa=15)
+            raise RuntimeError("questo dispositivo non è una cassa")
+        _bt("trust", mac, attesa=10)
+        vecchia = BT["mac"]
+        nome = x["nome"] or "senza nome"
+        scrivi_testo(BT_FILE, json.dumps({"mac": mac, "nome": nome}))
+        if vecchia and vecchia != mac:
+            _bt("disconnect", vecchia, attesa=15)
+        BT.update(mac=mac, nome=nome, nodo=None, id=None)
+        if not bt_controlla():
+            raise RuntimeError("cassa abbinata, ma non ancora pronta: %s" % BT["stato"])
+    return "collegata: %s" % nome
+
+
+def bt_togli():
+    with BT_LOCK:
+        mac, nome = BT["mac"], BT["nome"]
+        if not mac:
+            return "nessuna cassa Bluetooth abbinata"
+        _bt("remove", mac, attesa=20)
+        try:
+            os.remove(BT_FILE)
+        except OSError:
+            pass
+        BT.update(mac="", nome="")
+        _segna_bt(None, "nessuna cassa Bluetooth abbinata")
+    return "cassa tolta: %s" % nome
+
+
+def bt_carica():
+    try:
+        d = json.loads(leggi_testo(BT_FILE) or "{}")
+        if MAC_RE.match(str(d.get("mac", ""))):
+            BT.update(mac=d["mac"], nome=_nome_bt(d.get("nome")) or "senza nome", stato="cassa Bluetooth: mi collego…")
+    except (ValueError, AttributeError):
+        pass
+
+
+def _con_silenzio(f, prima=0.8, dopo=0.4):
+    """Le casse Bluetooth mangiano l'inizio (si svegliano quando arriva il suono): un po' di silenzio prima e dopo."""
+    g = f[:-4] + "-bt.wav"
+    if not os.path.exists(g):
+        with wave.open(f, "rb") as a:
+            par, dati = a.getparams(), a.readframes(a.getnframes())
+        passo = par.nchannels * par.sampwidth
+        with wave.open(g + ".tmp", "wb") as b:
+            b.setparams(par)
+            b.writeframes(bytes(int(par.framerate * prima) * passo) + dati + bytes(int(par.framerate * dopo) * passo))
+        os.replace(g + ".tmp", g)
+    return g
+
+
+def _suono_muto():
+    """Un secondo a 40 Hz bassissimo: non si sente, ma per la cassa è suono e non si spegne."""
+    f = os.path.join(VOCE_DIR, "sveglia.wav")
+    if not os.path.exists(f):
+        os.makedirs(VOCE_DIR, exist_ok=True)
+        with wave.open(f + ".tmp", "wb") as w:
+            w.setparams((1, 2, 22050, 0, "NONE", ""))
+            w.writeframes(b"".join(int(30 * math.sin(2 * math.pi * 40 * i / 22050)).to_bytes(2, "little", signed=True) for i in range(22050)))
+        os.replace(f + ".tmp", f)
+    return f
+
+
+def suona_bt(f, nodo):
+    if VOCE["volume"] <= 0:
+        return
+    if BT["volume_su"] != (nodo, VOCE["volume"]) and BT["id"]:
+        for c in (["set-mute", BT["id"], "0"], ["set-volume", BT["id"], "%.2f" % (VOCE["volume"] / 100)]):
+            subprocess.run(["wpctl"] + c, capture_output=True, timeout=10, env=_amb_audio())
+        BT["volume_su"] = (nodo, VOCE["volume"])
+    r = subprocess.run(["pw-play", "--target", nodo, _con_silenzio(f)], capture_output=True, text=True, timeout=30, env=_amb_audio())
+    if r.returncode != 0:
+        BT["nodo"] = None          # il giro della cassa la ricontrolla subito
+        BT_SVEGLIA.set()
+        raise RuntimeError("cassa Bluetooth: riproduzione non riuscita: %s" % (r.stderr or "").strip()[-150:])
+
+
+def giro_bt():
+    """Tiene collegata la cassa Bluetooth quando è l'uscita scelta. Se manca, il resto della porta non se ne accorge."""
+    bt_carica()
+    falliti, ultimo_suono = 0, time.time()
+    while True:
+        pausa = 15
+        try:
+            if VOCE["uscita"] == "bt" and VOCE["attiva"] and BT["mac"]:
+                if bt_controlla():
+                    falliti = 0
+                    t = time.localtime()
+                    if time.time() - ultimo_suono > BT_VIVA_SEC and BT_VIVA_ORE[0] <= t.tm_hour * 60 + t.tm_min < BT_VIVA_ORE[1]:
+                        ultimo_suono = time.time()
+                        subprocess.run(["pw-play", "--target", BT["nodo"], _suono_muto()], capture_output=True, timeout=15, env=_amb_audio())
+                else:
+                    pausa = BT_RIPROVA[min(falliti, len(BT_RIPROVA) - 1)]
+                    falliti += 1
+        except Exception as e:
+            pausa = 60
+            _segna_bt(None, "cassa Bluetooth: %s" % str(e)[:140])
+        BT_SVEGLIA.wait(pausa)
+        BT_SVEGLIA.clear()
+
+
+def diag_bt(cosa):
+    if cosa == "CERCA":
+        return json.dumps({"casse": bt_cerca()}, ensure_ascii=False)
+    if cosa == "TOGLI":
+        return bt_togli()
+    if cosa.startswith("COLLEGA="):
+        return bt_collega(cosa[8:].upper())
+    if cosa == "INFO":       # sola lettura
+        return "\n".join(["cassa: " + BT["stato"], "utente %d, gruppi %s" % (os.getuid(), _cmd(["id", "-nG"])),
+                          "programmi: " + ", ".join("%s %s" % (x, "sì" if shutil.which(x) else "NO") for x in ("bluetoothctl", "pw-dump", "pw-play", "wpctl", "rfkill")),
+                          "modulo audio Bluetooth: " + ("sì" if glob.glob("/usr/lib/*/spa-0.2/bluez5/libspa-bluez5.so") else "NO"),
+                          "servizio bluetooth: " + _cmd(["systemctl", "is-active", "bluetooth"]), _bt("--version")[1], _bt("show")[1][:1500],
+                          subprocess.run(["wpctl", "status"], capture_output=True, text=True, timeout=15, env=_amb_audio()).stdout[:2500]])
+    raise ValueError("comando Bluetooth sconosciuto")
 
 
 def modello_pi():
@@ -1090,6 +1400,8 @@ def giro_prepara():
 
 
 def suona(f, scheda):
+    if isinstance(scheda, str):
+        return suona_bt(f, scheda)
     if VOCE.get("volume_su") != (scheda, VOCE["volume"]):      # volume dell'uscita: quando cambia scheda o volume
         for ctl in ("PCM", "Speaker", "Master", "Headphone"):
             subprocess.run(["amixer", "-q", "-c", str(scheda), "sset", ctl, "%d%%" % VOCE["volume"], "unmute"],
@@ -1216,6 +1528,7 @@ def avvia():
     threading.Thread(target=giro_comandi, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_ingressi, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_voce, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_bt, daemon=True).start()
     threading.Thread(target=giro_parla, daemon=True).start()
     threading.Thread(target=giro_prepara, daemon=True).start()
     while True:
