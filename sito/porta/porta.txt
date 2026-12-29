@@ -11,6 +11,8 @@ che li usa per i badge annuali e per accendere i condizionatori dell'OpenGym.
 Dalla versione 14, se al Raspberry è collegata una cassa (USB o, dalla 15, sul jack audio), a ogni ingresso riuscito
 saluta l'utente per nome ("Buongiorno Giulia, buon allenamento!"): la voce italiana (Piper) si scarica da sola la prima
 volta che trova un'uscita audio. Accensione, volume e uscita (automatica, USB, jack o, dalla 18, cassa Bluetooth) si scelgono dall'app.
+Dalla 19 il saluto può usare una voce più naturale generata online (Speko, tramite l'app: qui non c'è nessuna chiave);
+ogni saluto si scarica una volta sola e resta sul Raspberry. Se il servizio non risponde si usa la voce interna (Paola).
 Quando su grossbox.app c'è una versione nuova di questo programma, si aggiorna da solo;
 tiene aggiornato anche il robot di App Palestre (~/grossbox-ap), se c'è.
 
@@ -57,7 +59,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 18       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 19       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -909,7 +911,8 @@ VOCE_RIPETI_DOPO = 30            # la porta registra a volte due eventi per lo s
 VOCE_MAX_RITARDO = 45            # un ingresso più vecchio di così non si saluta più (es. dopo un'interruzione di rete)
 MINOR_OK = (1, 2, 38, 75, 181)   # accessi riusciti (come nel server)
 SALUTI = {}                      # employeeNo della porta -> nome da dire; arriva con l'elenco degli utenti
-VOCE = {"attiva": True, "volume": 90, "uscita": "auto", "stato": "in attesa", "pronta": False, "ultimo_download": 0}
+VOCE = {"attiva": True, "volume": 90, "uscita": "auto", "stato": "in attesa", "pronta": False, "ultimo_download": 0,
+        "motore": "piper", "speko_dal": 0, "speko_err": ""}
 VOCE_CODA = queue.Queue(maxsize=10)
 
 
@@ -942,6 +945,10 @@ def imposta_voce(c):
         VOCE["volume"] = max(0, min(100, int(c.get("volume", VOCE["volume"]))))
     except (TypeError, ValueError):
         pass
+    if c.get("motore") in ("speko", "piper"):
+        if c["motore"] != VOCE["motore"]:
+            VOCE["speko_dal"] = 0
+        VOCE["motore"] = c["motore"]
     if c.get("uscita") in ("auto", "usb", "jack", "bt"):
         if c["uscita"] == "bt" != VOCE["uscita"]:
             BT_SVEGLIA.set()      # scelta adesso: si collega subito
@@ -970,9 +977,13 @@ def _e_jack(descr):
 def uscita_audio():
     """Dove suonare secondo l'uscita scelta nell'app: (numero della scheda, "cassa USB"/"jack"), oppure (None, motivo).
     Per la cassa Bluetooth al posto del numero c'è il nome della sua uscita in PipeWire (testo)."""
-    if VOCE["uscita"] == "bt":
+    # "automatica": la cassa Bluetooth abbinata, se è collegata; altrimenti USB, altrimenti jack
+    if VOCE["uscita"] == "bt" or (VOCE["uscita"] == "auto" and BT["mac"]):
         nodo = BT["nodo"]
-        return (nodo, "cassa Bluetooth " + BT["nome"]) if nodo else (None, BT["stato"])
+        if nodo:
+            return nodo, "cassa Bluetooth " + BT["nome"]
+        if VOCE["uscita"] == "bt":
+            return None, BT["stato"]
     schede = schede_audio()
     usb = next((n for n, d in schede if "usb" in d.lower()), None)
     jack = next((n for n, d in schede if _e_jack(d)), None)
@@ -1258,7 +1269,7 @@ def giro_bt():
     while True:
         pausa = 15
         try:
-            if VOCE["uscita"] == "bt" and VOCE["attiva"] and BT["mac"]:
+            if VOCE["uscita"] in ("bt", "auto") and VOCE["attiva"] and BT["mac"]:
                 if bt_controlla():
                     falliti = 0
                     t = time.localtime()
@@ -1366,10 +1377,48 @@ def saluto(nome, t=None):
 WAV_LOCK = threading.Lock()
 
 
+def file_speko(testo):
+    return os.path.join(VOCE_DIR, "frasi", "s1-" + hashlib.sha256(testo.encode("utf-8")).hexdigest()[:24] + ".wav")
+
+
+def scarica_speko(testo):
+    """Chiede all'app l'audio della frase con la voce naturale (l'app chiama Speko con la sua chiave) e lo tiene per sempre."""
+    f = file_speko(testo)
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    r = chiama_app({"azione": "portaVoceAudio", "chiave": leggi(CONFIG, {}).get("chiave", ""), "testo": testo}, attesa=15)
+    dati = base64.b64decode(r.get("audio") or "")
+    if len(dati) < 8000 or len(dati) % 2:
+        raise RuntimeError("audio non valido (%d byte)" % len(dati))
+    tmp = "%s.%d.tmp" % (f, threading.get_ident())
+    with wave.open(tmp, "wb") as w:
+        w.setparams((1, 2, int(r.get("hz") or 24000), 0, "NONE", ""))
+        w.writeframes(dati)
+    os.replace(tmp, f)
+    return f
+
+
 def wav_di(testo, piano=False):
     """File audio della frase (fatti una volta e tenuti: lo stesso saluto riparte subito)."""
     cartella = os.path.join(VOCE_DIR, "frasi")
     os.makedirs(cartella, exist_ok=True)
+    if VOCE["motore"] == "speko":
+        f = file_speko(testo)
+        if os.path.exists(f):
+            return f
+        if time.time() >= VOCE["speko_dal"]:
+            try:
+                f = scarica_speko(testo)
+                if VOCE["speko_err"]:
+                    log("Voce naturale di nuovo disponibile.")
+                VOCE["speko_err"] = ""
+                return f
+            except Exception as e:      # mai senza saluto: si usa la voce interna e si riprova più tardi
+                m = str(e)[:140]
+                fermo = any(x in m for x in ("configurat", "Limite", "HTTP 401", "HTTP 402", "HTTP 403"))
+                VOCE["speko_dal"] = time.time() + (1800 if fermo else 300)
+                if m != VOCE["speko_err"]:
+                    log("Voce naturale non disponibile, uso la voce interna: %s" % m)
+                VOCE["speko_err"] = m
     f = os.path.join(cartella, hashlib.sha256(testo.encode("utf-8")).hexdigest()[:24] + ".wav")
     if os.path.exists(f):
         return f
@@ -1390,6 +1439,15 @@ def giro_prepara():
         time.sleep(120)
         try:
             if not (VOCE["attiva"] and VOCE["pronta"] and scheda_usb() is not None):
+                continue
+            if VOCE["motore"] == "speko":
+                # voce naturale: solo il saluto di questa fascia oraria, uno ogni 3 secondi, e ci si ferma al primo problema
+                for nome in sorted(set(SALUTI.values())):
+                    if VOCE["motore"] != "speko" or time.time() < VOCE["speko_dal"] or not VOCE["attiva"]:
+                        break
+                    if not os.path.exists(file_speko(saluto(nome))):
+                        wav_di(saluto(nome), piano=True)
+                        time.sleep(3)
                 continue
             for nome in sorted(set(SALUTI.values())):
                 for ora in (8, 15, 20):   # buongiorno, buon pomeriggio, buonasera
@@ -1444,10 +1502,14 @@ def prova_voce():
     if not prepara_voce():
         return "voce non ancora pronta: " + VOCE["stato"]
     try:
-        suona(wav_di("Prova della voce di GrossBox. Buon allenamento!"), scheda)
+        VOCE["speko_dal"] = 0        # la prova riprova sempre la voce naturale
+        f = wav_di("Prova della voce di GrossBox. Buon allenamento!")
+        suona(f, scheda)
     except Exception as e:
         return "prova non riuscita: %s" % e
-    return "prova riuscita: %s, volume %d%% (%d persone da salutare)" % (dove, VOCE["volume"], len(SALUTI))
+    quale = "voce naturale" if os.path.basename(f).startswith("s1-") else "voce interna Paola" + (
+        " (quella naturale non è disponibile: %s)" % VOCE["speko_err"] if VOCE["motore"] == "speko" and VOCE["speko_err"] else "")
+    return "prova riuscita: %s, volume %d%%, %s (%d persone da salutare)" % (dove, VOCE["volume"], quale, len(SALUTI))
 
 
 def giro_voce(cfg):
@@ -1474,6 +1536,8 @@ def giro_voce(cfg):
                 time.sleep(60)
                 continue
             stato = "attiva su %s, volume %d%%" % (dove, VOCE["volume"])
+            if VOCE["motore"] == "speko":
+                stato += " · voce naturale" if not VOCE["speko_err"] else " · voce interna (naturale non disponibile)"
             if VOCE["stato"] != stato and not (ultimo_errore and VOCE["stato"].startswith("errore")):
                 if not VOCE["stato"].startswith("attiva su %s" % dove):
                     log("Voce all'ingresso %s." % stato)

@@ -4054,7 +4054,7 @@ azioni.whSync = (el) => esegui(el, async () => {
   S.cache.wh = await api("wellhubStato"); ridisegna();
 });
 // ── saluto vocale all'ingresso: il Raspberry dice il nome di chi entra (cassa USB, jack o Bluetooth); solo l'admin lo imposta ──
-const USCITE_VOCE = [["auto", "Automatica (USB se c'è, altrimenti jack)"], ["usb", "Cassa USB"], ["jack", "Jack audio del Raspberry"], ["bt", "Cassa Bluetooth"]];
+const USCITE_VOCE = [["auto", "Automatica (Bluetooth se abbinata, poi USB, poi jack)"], ["usb", "Cassa USB"], ["jack", "Jack audio del Raspberry"], ["bt", "Cassa Bluetooth"]];
 function htmlVocePorta(p) {
   if (!admin() || !p.voce) return "";
   const v = p.voce;
@@ -4066,14 +4066,14 @@ function htmlVocePorta(p) {
     <form class="form" data-form="vocePorta">
       <label class="check"><input type="checkbox" name="attiva" ${v.attiva ? "checked" : ""}><span>Saluto vocale acceso</span></label>
       <label class="campo">Volume <b id="voceVolTxt">${v.volume}%</b><input id="voceVol" type="range" name="volume" min="0" max="100" step="5" value="${v.volume}" style="width:100%" aria-label="Volume del saluto"></label>
-      <label class="campo">Uscita audio<select name="uscita">${USCITE_VOCE.map(([k, t]) => `<option value="${k}" ${v.uscita === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      ${v.motore ? `<label class="campo">Voce<select name="motore"><option value="speko" ${v.motore === "speko" ? "selected" : ""}>Naturale (online, con la voce interna di riserva)</option><option value="piper" ${v.motore === "piper" ? "selected" : ""}>Interna del Raspberry (Paola)</option></select></label>` : ""}<label class="campo">Uscita audio<select name="uscita">${USCITE_VOCE.map(([k, t]) => `<option value="${k}" ${v.uscita === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form>
     <button class="btn ghost full" data-act="provaVoce">Fai una prova</button>
     <span class="tiny muted" id="voceProva">Le modifiche arrivano al Raspberry entro 30 secondi. Il Raspberry Pi 5 non ha il jack: lì serve la cassa USB o Bluetooth.</span>
     ${Number(p.versionePi) >= 18 ? `<div style="display:grid;gap:10px;margin-top:8px"><div><h4 style="margin:0 0 6px">Cassa Bluetooth</h4><span class="small muted">Metti la cassa in abbinamento (di solito si tiene premuto il tasto Bluetooth finché la luce lampeggia), vicino al Raspberry della porta, poi cercala da qui. Si collega a un solo apparecchio: scollegala prima dal telefono.</span></div>
       <button type="button" class="btn full" data-act="btCerca">Cerca casse Bluetooth</button>
       <div id="btEsito" aria-live="polite">${htmlCasseBt()}</div>
-      ${v.uscita === "bt" ? '<button type="button" class="btn ghost full" data-act="btTogli">Dimentica la cassa abbinata</button>' : ""}</div>` : ""}
+      <button type="button" class="btn ghost full" data-act="btTogli">Dimentica la cassa abbinata</button></div>` : ""}
   </div>`;
 }
 // cassa Bluetooth: ricerca e abbinamento li fa il Raspberry (versione 18), con la stessa strada della prova voce
@@ -4130,7 +4130,7 @@ document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "voceVol") { const s = document.getElementById("voceVolTxt"); if (s) s.textContent = `${e.target.value}%`; }
 });
 moduliInvio.vocePorta = async (f, d) => {
-  const r = await api("portaVoce", { attiva: !!f.attiva.checked, volume: Number(d.volume), uscita: d.uscita });
+  const r = await api("portaVoce", { attiva: !!f.attiva.checked, volume: Number(d.volume), uscita: d.uscita, ...(d.motore ? { motore: d.motore } : {}) });
   if (S.cache.porta) S.cache.porta.voce = r.voce;
   toast("Salvato: arriva al Raspberry entro 30 secondi"); vai("porta");
 };
