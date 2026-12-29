@@ -13,6 +13,7 @@ saluta l'utente per nome ("Buongiorno Giulia, buon allenamento!"): la voce itali
 volta che trova un'uscita audio. Accensione, volume e uscita (automatica, USB, jack o, dalla 18, cassa Bluetooth) si scelgono dall'app.
 Dalla 19 il saluto può usare una voce più naturale generata online (Speko, tramite l'app: qui non c'è nessuna chiave);
 ogni saluto si scarica una volta sola e resta sul Raspberry. Se il servizio non risponde si usa la voce interna (Paola).
+Dalla 20 c'è anche Serena, voce interna più naturale (it_IT-serena-high di Marco Baccarani, Committa, licenza CC BY 4.0).
 Quando su grossbox.app c'è una versione nuova di questo programma, si aggiorna da solo;
 tiene aggiornato anche il robot di App Palestre (~/grossbox-ap), se c'è.
 
@@ -59,7 +60,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 19       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 20       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -906,6 +907,10 @@ VOCE_DIR = os.path.expanduser("~/grossbox-voce")
 PIPER_PACCHETTO = "piper-tts==1.9.2"
 VOCE_VENV = os.path.join(VOCE_DIR, "venv")
 VOCE_MODELLO = "https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/paola/medium/it_IT-paola-medium.onnx"
+# "Serena" (dalla versione 20): voce italiana più naturale per Piper, gira qui senza internet e senza costi (~114 MB).
+# it_IT-serena-high di Marco Baccarani, Committa - https://huggingface.co/committa/it_IT-serena-high - licenza CC BY 4.0
+SERENA_MODELLO = "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx"
+SERENA = {"dal": 0, "err": "", "lock": threading.Lock()}
 VOCE_OGNI_SECONDI = 1            # ogni quanto si guardano gli ingressi appena fatti
 VOCE_RIPETI_DOPO = 30            # la porta registra a volte due eventi per lo stesso ingresso: un saluto ogni 30 secondi
 VOCE_MAX_RITARDO = 45            # un ingresso più vecchio di così non si saluta più (es. dopo un'interruzione di rete)
@@ -945,9 +950,10 @@ def imposta_voce(c):
         VOCE["volume"] = max(0, min(100, int(c.get("volume", VOCE["volume"]))))
     except (TypeError, ValueError):
         pass
-    if c.get("motore") in ("speko", "piper"):
+    if c.get("motore") in ("speko", "piper", "serena"):
         if c["motore"] != VOCE["motore"]:
             VOCE["speko_dal"] = 0
+            SERENA["dal"] = 0
         VOCE["motore"] = c["motore"]
     if c.get("uscita") in ("auto", "usb", "jack", "bt"):
         if c["uscita"] == "bt" != VOCE["uscita"]:
@@ -1366,6 +1372,58 @@ def prepara_voce():
     return True
 
 
+def modello_serena():
+    return os.path.join(VOCE_DIR, "it_IT-serena-high.onnx")
+
+
+def serena_pronta():
+    return os.path.exists(modello_serena()) and os.path.exists(modello_serena() + ".json")
+
+
+def prepara_serena():
+    """Scarica la voce Serena se manca (riprova al massimo una volta all'ora): intanto si saluta con Paola."""
+    if serena_pronta():
+        return True
+    if time.time() < SERENA["dal"] or not SERENA["lock"].acquire(blocking=False):
+        return False
+    try:
+        log("Voce all'ingresso: scarico la voce Serena (una volta sola, circa 114 MB).")
+        if not os.path.exists(modello_serena()):
+            _scarica_file(SERENA_MODELLO, modello_serena(), 90000000)
+        _scarica_file(SERENA_MODELLO + ".json", modello_serena() + ".json", 1000)
+        with open(modello_serena() + ".json", encoding="utf-8") as f:
+            json.load(f)
+        SERENA["err"] = ""
+        log("Voce Serena pronta.")
+        return True
+    except Exception as e:
+        SERENA["dal"] = time.time() + 3600
+        SERENA["err"] = str(e)[:140]
+        if os.path.exists(modello_serena() + ".json"):
+            os.remove(modello_serena() + ".json")
+        log("Voce Serena non scaricata, uso Paola: %s" % e)
+        return False
+    finally:
+        SERENA["lock"].release()
+
+
+def sintesi(testo, modello, f, piano=False):
+    """Fa dire la frase a Piper con il modello indicato e la salva in f (una alla volta)."""
+    with WAV_LOCK:
+        if os.path.exists(f):
+            return f
+        r = subprocess.run((["nice", "-n", "19"] if piano else []) + [piper_bin(), "-m", modello, "-f", f + ".tmp.wav"],
+                           input=testo + "\n", text=True, capture_output=True, timeout=120, cwd=VOCE_DIR)
+        if r.returncode != 0 or not os.path.exists(f + ".tmp.wav"):
+            raise RuntimeError("sintesi non riuscita: %s" % (r.stderr or r.stdout or "").strip()[-200:])
+        os.replace(f + ".tmp.wav", f)
+    return f
+
+
+def file_serena(testo):
+    return os.path.join(VOCE_DIR, "frasi", "se-" + hashlib.sha256(testo.encode("utf-8")).hexdigest()[:24] + ".wav")
+
+
 def saluto(nome, t=None):
     ora = time.localtime(t).tm_hour
     inizio = "Buongiorno" if 4 <= ora < 13 else ("Buon pomeriggio" if ora < 18 else "Buonasera")
@@ -1419,18 +1477,23 @@ def wav_di(testo, piano=False):
                 if m != VOCE["speko_err"]:
                     log("Voce naturale non disponibile, uso la voce interna: %s" % m)
                 VOCE["speko_err"] = m
+    if VOCE["motore"] == "serena" and serena_pronta():
+        f = file_serena(testo)
+        if os.path.exists(f):
+            return f
+        if time.time() >= SERENA["dal"]:
+            try:
+                f = sintesi(testo, modello_serena(), f, piano)
+                SERENA["err"] = ""
+                return f
+            except Exception as e:      # mai senza saluto: si usa Paola e si riprova più tardi
+                SERENA["dal"] = time.time() + 600
+                SERENA["err"] = str(e)[:140]
+                log("Voce Serena non riuscita, uso Paola: %s" % e)
     f = os.path.join(cartella, hashlib.sha256(testo.encode("utf-8")).hexdigest()[:24] + ".wav")
     if os.path.exists(f):
         return f
-    with WAV_LOCK:
-        if os.path.exists(f):
-            return f
-        r = subprocess.run((["nice", "-n", "19"] if piano else []) + [piper_bin(), "-m", modello_voce(), "-f", f + ".tmp.wav"],
-                           input=testo + "\n", text=True, capture_output=True, timeout=120, cwd=VOCE_DIR)
-        if r.returncode != 0 or not os.path.exists(f + ".tmp.wav"):
-            raise RuntimeError("sintesi non riuscita: %s" % (r.stderr or r.stdout or "").strip()[-200:])
-        os.replace(f + ".tmp.wav", f)
-    return f
+    return sintesi(testo, modello_voce(), f, piano)
 
 
 def giro_prepara():
@@ -1449,7 +1512,12 @@ def giro_prepara():
                         wav_di(saluto(nome), piano=True)
                         time.sleep(3)
                 continue
+            motore = VOCE["motore"]
+            if motore == "serena" and (not prepara_serena() or time.time() < SERENA["dal"]):
+                continue
             for nome in sorted(set(SALUTI.values())):
+                if VOCE["motore"] != motore or not VOCE["attiva"] or (motore == "serena" and time.time() < SERENA["dal"]):
+                    break
                 for ora in (8, 15, 20):   # buongiorno, buon pomeriggio, buonasera
                     t = time.mktime(time.localtime()[:3] + (ora, 0, 0, 0, 0, -1))
                     wav_di(saluto(nome, t), piano=True)
@@ -1503,11 +1571,17 @@ def prova_voce():
         return "voce non ancora pronta: " + VOCE["stato"]
     try:
         VOCE["speko_dal"] = 0        # la prova riprova sempre la voce naturale
+        if VOCE["motore"] == "serena":
+            SERENA["dal"] = 0
+            if not serena_pronta():
+                threading.Thread(target=prepara_serena, daemon=True).start()
+                return "la voce Serena si sta scaricando: riprova tra qualche minuto (intanto saluta Paola)"
         f = wav_di("Prova della voce di GrossBox. Buon allenamento!")
         suona(f, scheda)
     except Exception as e:
         return "prova non riuscita: %s" % e
-    quale = "voce naturale" if os.path.basename(f).startswith("s1-") else "voce interna Paola" + (
+    quale = "voce Serena" if os.path.basename(f).startswith("se-") else "voce naturale" if os.path.basename(f).startswith("s1-") else "voce interna Paola" + (
+        " (Serena non è riuscita: %s)" % SERENA["err"] if VOCE["motore"] == "serena" and SERENA["err"] else "") + (
         " (quella naturale non è disponibile: %s)" % VOCE["speko_err"] if VOCE["motore"] == "speko" and VOCE["speko_err"] else "")
     return "prova riuscita: %s, volume %d%%, %s (%d persone da salutare)" % (dove, VOCE["volume"], quale, len(SALUTI))
 
@@ -1536,6 +1610,8 @@ def giro_voce(cfg):
                 time.sleep(60)
                 continue
             stato = "attiva su %s, volume %d%%" % (dove, VOCE["volume"])
+            if VOCE["motore"] == "serena":
+                stato += " · voce Serena" if serena_pronta() and not SERENA["err"] else " · voce Paola (Serena non ancora pronta)"
             if VOCE["motore"] == "speko":
                 stato += " · voce naturale" if not VOCE["speko_err"] else " · voce interna (naturale non disponibile)"
             if VOCE["stato"] != stato and not (ultimo_errore and VOCE["stato"].startswith("errore")):
