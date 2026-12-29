@@ -4070,9 +4070,9 @@ function htmlVocePorta(p) {
       <p class="errore" role="alert"></p><button class="btn full" type="submit">Salva</button></form>
     <button class="btn ghost full" data-act="provaVoce">Fai una prova</button>
     <span class="tiny muted" id="voceProva">Le modifiche arrivano al Raspberry entro 30 secondi. Il Raspberry Pi 5 non ha il jack: lì serve la cassa USB o Bluetooth.</span>
-    ${Number(p.versionePi) >= 18 ? `<div class="el" style="cursor:default;display:grid;gap:10px"><div class="cosa"><b>Cassa Bluetooth</b><span class="small muted">Metti la cassa in abbinamento (di solito si tiene premuto il tasto Bluetooth finché la luce lampeggia), vicino al Raspberry della porta, poi cercala da qui. Si collega a un solo apparecchio: scollegala prima dal telefono.</span></div>
+    ${Number(p.versionePi) >= 18 ? `<div style="display:grid;gap:10px;margin-top:8px"><div><h4 style="margin:0 0 6px">Cassa Bluetooth</h4><span class="small muted">Metti la cassa in abbinamento (di solito si tiene premuto il tasto Bluetooth finché la luce lampeggia), vicino al Raspberry della porta, poi cercala da qui. Si collega a un solo apparecchio: scollegala prima dal telefono.</span></div>
       <button type="button" class="btn full" data-act="btCerca">Cerca casse Bluetooth</button>
-      <div id="btEsito" class="lista" aria-live="polite">${htmlCasseBt()}</div>
+      <div id="btEsito" aria-live="polite">${htmlCasseBt()}</div>
       ${v.uscita === "bt" ? '<button type="button" class="btn ghost full" data-act="btTogli">Dimentica la cassa abbinata</button>' : ""}</div>` : ""}
   </div>`;
 }
@@ -4081,7 +4081,7 @@ function htmlCasseBt() {
   const l = S.cache.casseBt;
   if (!l) return "";
   if (!l.length) return '<p class="small muted" style="margin:0">Nessuna cassa trovata: controlla che sia in abbinamento e riprova.</p>';
-  return l.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(c.nome || "Senza nome")}</b><span class="small muted">${c.collegata ? "Collegata" : c.abbinata ? "Già abbinata" : "Nuova"} · ${h(c.mac.slice(-5))}</span></div><button type="button" class="btn sm ${c.collegata ? "" : "pri"}" data-act="btCollega" data-mac="${h(c.mac)}" aria-label="Collega ${h(c.nome || "cassa")}">Collega</button></div>`).join("");
+  return `<div class="lista">${l.map((c) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(c.nome || "Senza nome")}</b><span class="small muted">${c.collegata ? "Collegata" : c.abbinata ? "Già abbinata" : "Nuova"} · ${h(c.mac.slice(-5))}</span></div><button type="button" class="btn sm ${c.collegata ? "" : "pri"}" data-act="btCollega" data-mac="${h(c.mac)}" aria-label="Collega ${h(c.nome || "cassa")}">Collega</button></div>`).join("")}</div>`;
 }
 const btScrivi = (t, errore) => { const d = document.getElementById("btEsito"); if (d) d.innerHTML = `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>`; };
 // manda la richiesta al Raspberry e aspetta la risposta (fino a circa due minuti)
