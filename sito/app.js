@@ -73,7 +73,7 @@ async function cercaRinnovo() {
   } catch (e) { /* senza rete resta l'avviso normale */ }
 }
 
-// ── nuova Home in prova (nuova.js): la carica solo l'account del titolare (impronta del suo id) e i beta tester scelti da lui (utente.beta dal server) ──
+// ── grafica 2.0 (nuova.js): dal 29/12/2026 è per tutti, senza interruttore per tornare a quella di prima ──
 function impronta(s) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (const x of s) { const c = x.charCodeAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
@@ -82,15 +82,10 @@ function impronta(s) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 S.titolare = (u) => !!(u && u._id) && impronta(`gb${u._id}`) === "1dpa7io8n0l";
-// "beta" arriva solo con la risposta "me": le altre risposte con l'utente non lo hanno e non devono spegnere la prova
-let betaId = "";
-S.perProva = (u) => {
-  if (!u || !u._id) return false;
-  if (typeof u.beta === "boolean") betaId = u.beta ? u._id : betaId === u._id ? "" : betaId;
-  return !!u.soloGare || S.titolare(u) || betaId === u._id;   // chi è iscritto solo alle gare vede sempre la nuova grafica
-};
+S.perProva = (u) => !!(u && u._id);
 async function caricaNuova() {
   if (S.nuova || !S.perProva(S.utente)) return;
+  try { localStorage.removeItem("gbNuovaHome"); } catch (e) { /* niente */ }
   try { await import("/nuova.js?v=20261224i"); } catch (e) { console.warn("Nuova Home", e); } // se non si carica resta l'app di sempre
 }
 S.rifaiNav = () => impostaArea();
@@ -176,6 +171,7 @@ export async function avvia() {
     if (vecchio && vecchio.utente) { S.utente = vecchio.utente; S.avvisi = vecchio.avvisi; S.offlineIl = quandoRisposta("me"); await prosegui(); return; }
     impostaNav([]);
     document.getElementById("app").innerHTML = e && e.codice === "AGGIORNA" ? htmlAggiorna() : `<div class="card"><p class="errore">${h(e.message)}</p><button class="btn" data-act="riavvia">Riprova</button></div>`;
+    if (e && e.codice === "AGGIORNA") aggiornaSubito();
     return;
   }
   await prosegui();
@@ -239,7 +235,18 @@ S.mostraAggiorna = () => {
   chiudiPopup();
   const a = document.getElementById("app");
   if (a) a.innerHTML = htmlAggiorna();
+  aggiornaSubito();
 };
+// parte da sola (il tasto resta se non riesce); al massimo una volta ogni 10 minuti, per non ricaricare di continuo
+function aggiornaSubito() {
+  if (appNativa() && !appLocale()) return;   // versioni vecchie dell'app: serve lo store
+  try {
+    if (Date.now() - Number(localStorage.getItem("gbAggSubito") || 0) < 600000) return;
+    localStorage.setItem("gbAggSubito", String(Date.now()));
+  } catch (e) { return; }
+  const b = document.querySelector('[data-act="aggiornaOra"]');
+  if (b) azioni.aggiornaOra(b);
+}
 azioni.aggiornaOra = async (el) => {
   const scrivi = (t) => { const s = document.getElementById("aggiornaStato"); if (s) s.textContent = t; };
   el.disabled = true; el.textContent = "Aggiornamento…";
@@ -674,29 +681,57 @@ if (piattaformaApp() === "android") {
     });
   } catch (e) { console.warn("Tasto indietro", e); }
 }
-// app iPhone/Android: quando una versione nuova è scaricata compare un avviso per passarci subito,
-// senza dover chiudere e riaprire l'app. Si controlla all'apertura e ogni volta che si torna nell'app.
-let ultimoControllo = 0;
+// ── aggiornamenti da soli (29/12/2026): nessun avviso e nessun tasto ──
+// L'app iPhone/Android scarica la versione nuova in sottofondo; nel browser basta ricaricare la pagina.
+// Si passa alla versione nuova all'apertura dell'app, oppure quando ci si torna dopo almeno 3 minuti: mai mentre
+// la si sta usando, con una finestra aperta, con un modulo iniziato o con un pagamento in corso.
+const ASSENZA_MIN = 3 * 60000;
+let ultimoControllo = 0, uscitaIl = 0, webNuova = "";
+const versioneQui = () => window.GB_LOCALE || ((document.querySelector('script[src*="/app.js"]') || {}).src || "").split("v=")[1] || "";
+function versionePronta() {
+  try {
+    if (!appLocale()) return webNuova;
+    const L = localStorage, pr = L.getItem("gbAggPronto");
+    return pr && pr !== window.GB_LOCALE && pr !== L.getItem("gbAggNo") && L.getItem("gbAggPercorso") ? pr : "";
+  } catch (e) { return ""; }
+}
 async function cercaNuovaVersione() {
   ultimoControllo = Date.now();
-  try { await controllaAggiornamento(); } catch (e) { /* niente */ }
+  if (appLocale()) { try { await controllaAggiornamento(); } catch (e) { /* niente */ } }
+  else {
+    try {
+      const t = await (await fetch(`/index.html?nc=${Date.now()}`, { cache: "no-store" })).text();
+      const v = (t.match(/\/app\.js\?v=([\w-]+)/) || [])[1] || "";
+      webNuova = v && versioneQui() && v !== versioneQui() ? v : "";
+    } catch (e) { /* senza rete: si riprova al rientro */ }
+  }
   controllaStore();
-  try {
-    const L = localStorage, pr = L.getItem("gbAggPronto"), V = window.GB_LOCALE;
-    if (V && pr && pr !== V && pr !== L.getItem("gbAggNo") && L.getItem("gbAggPercorso")) avvisoNuovaVersione();
-  } catch (e) { /* niente */ }
 }
-function avvisoNuovaVersione() {
-  if (document.getElementById("gbNuova")) return;
-  const d = document.createElement("div");
-  d.id = "gbNuova";
-  d.setAttribute("role", "status");
-  d.style.cssText = "position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom, 0px) + 78px);z-index:9000;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--raised,#202020);border:1px solid var(--acc,#fd7205);box-shadow:0 6px 24px rgba(0,0,0,.5)";
-  d.innerHTML = '<span style="flex:1;font-size:14px">È pronta una nuova versione dell\'app</span><button type="button" class="btn sm pri" style="flex:none">Aggiorna</button><button type="button" class="btn sm ghost" style="flex:none" aria-label="Più tardi">✕</button>';
-  const [agg, chiudi] = d.querySelectorAll("button");
-  agg.onclick = () => { agg.disabled = true; agg.textContent = "…"; location.reload(); };
-  chiudi.onclick = () => d.remove();
-  document.body.appendChild(d);
+// qualcosa a metà: finestra aperta, campo attivo o modulo con dati scritti, pagamento o apertura della porta in corso
+function occupato() {
+  if (document.getElementById("velo") || nexiInCorso()) return true;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  return [...document.querySelectorAll("#app input, #app textarea, #app select, #app canvas")].some((c) => (c.tagName === "CANVAS" ? !!c.closest("form") : c.tagName === "SELECT" ? [...c.options].some((o) => o.selected !== o.defaultSelected) && c.options[0] && !c.options[0].selected
+    : c.type === "checkbox" || c.type === "radio" ? c.checked !== c.defaultChecked : c.type === "file" ? c.files.length > 0 : c.type !== "hidden" && c.value !== c.defaultValue));
+}
+function aggiornaDaSolo(assenza) {
+  const v = versionePronta();
+  if (!v || assenza < ASSENZA_MIN || occupato()) return false;
+  try {
+    // un solo tentativo ogni 6 ore per versione: se il cambio non riesce non si ricarica di continuo
+    const [pv, quando] = String(localStorage.getItem("gbAggAuto") || "").split("|");
+    if (pv === v && Date.now() - Number(quando || 0) < 6 * 3600e3) return false;
+    localStorage.setItem("gbAggAuto", `${v}|${Date.now()}`);
+  } catch (e) { return false; }
+  location.reload();
+  return true;
+}
+function rientro() {
+  const assenza = uscitaIl ? Date.now() - uscitaIl : 0;
+  uscitaIl = 0;
+  if (aggiornaDaSolo(assenza)) return;
+  if (Date.now() - ultimoControllo > 5 * 60000) setTimeout(() => cercaNuovaVersione().then(() => { if (!appLocale() && assenza >= ASSENZA_MIN) aggiornaDaSolo(assenza); }), 300);
 }
 // app installata più vecchia di quella pubblicata su App Store / Google Play: avviso con il tasto che apre
 // la pagina dell'app nello store, dove basta premere "Aggiorna". "Più tardi" lo nasconde per un giorno.
@@ -719,13 +754,17 @@ async function controllaStore() {
     if (!r || r.attivo === false) return;
     const nuova = String(r[piatt] || "").trim();
     if (!VER_RE.test(nuova) || confrontaVer(nuova, mia) <= 0) return;
+    // di solito il telefono si aggiorna da solo dallo store: l'avviso esce solo a chi dopo 7 giorni ha ancora la versione vecchia
+    const [vv, vista] = String(localStorage.getItem("gbStoreVista") || "").split("|");
+    if (vv !== nuova) { localStorage.setItem("gbStoreVista", `${nuova}|${Date.now()}`); return; }
+    if (Date.now() - Number(vista || 0) < 7 * 24 * 3600e3) return;
     const [nv, quando] = String(localStorage.getItem("gbStoreNo") || "").split("|");
     if (nv === nuova && Date.now() - Number(quando || 0) < 24 * 3600e3) return;
     avvisoStore(piatt, nuova, piatt === "ios" ? r.iosUrl : r.androidUrl);
   } catch (e) { /* niente */ }
 }
 function avvisoStore(piatt, nuova, url) {
-  if (!url || document.getElementById("gbStore") || document.getElementById("gbNuova")) return;
+  if (!url || document.getElementById("gbStore")) return;
   const d = document.createElement("div");
   d.id = "gbStore";
   d.setAttribute("role", "status");
@@ -738,11 +777,9 @@ function avvisoStore(piatt, nuova, url) {
 }
 if (appNativa()) {
   try {
-    window.Capacitor.nativeCallback("App", "addListener", { eventName: "appStateChange" }, (s) => {
-      if (s && s.isActive && Date.now() - ultimoControllo > 5 * 60 * 1000) setTimeout(() => cercaNuovaVersione(), 1500);
-    });
+    window.Capacitor.nativeCallback("App", "addListener", { eventName: "appStateChange" }, (x) => { if (x && x.isActive) rientro(); else if (!uscitaIl) uscitaIl = Date.now(); });
   } catch (e) { console.warn("Ritorno nell'app", e); }
-}
+} else document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rientro(); else if (!uscitaIl) uscitaIl = Date.now(); });
 function disattivaPush() {
   if (!appNativa()) return;
   try { localStorage.removeItem("gb_push"); } catch (e) {}

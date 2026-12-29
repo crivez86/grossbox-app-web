@@ -1,20 +1,16 @@
-// GrossBox App – PROVA della nuova Home del socio ("Via di mezzo"), con menu a vetro e animazioni.
-// Si carica solo per chi è abilitato alla prova (app.js, caricaNuova) e si spegne dall'interruttore in Altro.
-// Per tutti gli altri questo file non viene nemmeno aperto: l'app resta quella di prima.
+// GrossBox App – grafica 2.0: Home del socio, area staff, menu a vetro e animazioni. Dal 29/12/2026 è per tutti.
+// Se questo file non si carica (es. senza rete) l'app resta quella di prima.
 import { VERSIONE_WEB, conferma, S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
 import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
-// ── interruttore (su questo telefono) ──
-const CHIAVE = "gbNuovaHome";
 // "v2" (la 2.0 è per tutti) arriva solo con la risposta "me", come "beta"
 let due20 = false;
 const due = () => { if (S.utente && typeof S.utente.v2 === "boolean") { due20 = S.utente.v2; delete S.utente.v2; } return due20; };
-const accesa = () => { try { return localStorage.getItem(CHIAVE) !== "0"; } catch (e) { return true; } };
 const soloGare = () => !!(S.utente && S.utente.soloGare);   // iscritti da fuori con GrossCompetition: menu e Home delle gare
 const permesso = () => !!(S.utente && S.perProva && S.perProva(S.utente));
 const staff = () => S.area === "staff" && isStaff(S.utente);
-const attiva = () => (S.area === "socio" || staff()) && permesso() && (accesa() || soloGare());
+const attiva = () => (S.area === "socio" || staff()) && permesso();
 
 const VOCI_SOCIO = [
   { id: "homeSocio", nome: "Home", icona: "" },
@@ -1173,9 +1169,8 @@ function righe() {
   if (!permesso()) return "";
   const on = attiva();
   return `${on && isStaff(S.utente) && !staff() ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
-    <button class="el" role="switch" aria-checked="${on}" data-act="nhInterruttore"><span class="elIco">${icona("cellulare")}</span><div class="cosa"><b>Nuova grafica${due() ? "" : " (prova)"}</b><span class="small muted">${due() ? (on ? "Non ti trovi bene? Spegnila e torni a quella di prima" : "Accendila per usare la versione 2.0") : S.titolare(S.utente) ? "Utente e staff: la vedi tu e i beta tester" : "Sei tra i primi a provarla: spegnila per tornare a quella di prima"}</span></div><span class="badge ${on ? "ok" : ""}">${on ? "Accesa" : "Spenta"}</span></button>${on ? `
-    <button class="el" data-act="nhNovita2"><span class="elIco">${icona("news")}</span><div class="cosa"><b>Novità della versione 2.0</b><span class="small muted">GrossBox 2.0${VERSIONE_WEB ? ` · ${h(VERSIONE_WEB)}` : ""}</span></div>${icona("chev", "chev")}</button>` : ""}${staff() && S.utente.ruolo === "admin" && S.titolare(S.utente) ? `
-    <button class="el" data-act="vai" data-to="betaTester"><span class="elIco">${icona("users")}</span><div class="cosa"><b>Beta tester e lancio 2.0</b><span class="small muted">${due() ? "La versione 2.0 è accesa per tutti" : "Scegli chi vede la nuova grafica"}</span></div>${icona("chev", "chev")}</button>` : ""}`;
+    ${on ? `
+    <button class="el" data-act="nhNovita2"><span class="elIco">${icona("news")}</span><div class="cosa"><b>Novità della versione 2.0</b><span class="small muted">GrossBox 2.0${VERSIONE_WEB ? ` · ${h(VERSIONE_WEB)}` : ""}</span></div>${icona("chev", "chev")}</button>` : ""}`;
 }
 // ── versione 2.0: la finestra delle novità si apre da sola una volta (quando la 2.0 è per tutti), poi si ritrova in Altro ──
 const VISTA_20 = "gbNovita20", vista20 = () => { try { return localStorage.getItem(VISTA_20) || ""; } catch (e) { return "tutto"; } };
@@ -1188,7 +1183,7 @@ azioni.nhNovita2 = () => {
   try { localStorage.setItem(VISTA_20, `${vista20()} ${area}`.trim()); } catch (e) { /* si riaprirà */ }
   popup({ titolo: "Novità", corpo: `<div class="nhN20"><p class="nhN20T" aria-label="GrossBox 2.0"><span aria-hidden="true">GrossBox</span><b aria-hidden="true">2.0</b></p><div class="nhN20G" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i style="--i:${i};background:${i < 7 ? "#f4f4f2" : i < 14 ? "#ffc23d" : "#fd7205"}"></i>`).join("")}</div>
     <ul>${NOVITA_20[area].map((x) => (area === "staff" && x[0] === "cal" && vedeConti() ? ["cal", "L'anno in un grafico", "Entrate e uscite mese per mese: tocca un mese per vedere i numeri."] : x)).map(([k, t, d], i) => `<li style="--i:${i}"><i>${ic(k)}</i><span><b>${t}</b>${d}</span></li>`).join("")}</ul>
-    <button type="button" class="nhPri" data-act="chiudiPopup">Iniziamo</button><p class="small muted" style="margin:0;text-align:center">Preferisci la grafica di prima? La ritrovi in Altro.</p></div>` });
+    <button type="button" class="nhPri" data-act="chiudiPopup">Iniziamo</button></div>` });
 };
 // solo a schermata ferma, sulla Home e senza altre finestre aperte
 function forseNovita20() {
@@ -1197,84 +1192,11 @@ function forseNovita20() {
   azioni.nhNovita2();
 }
 setInterval(forseNovita20, 3500);
-// ── beta tester: chi, oltre al titolare, vede la nuova grafica (Altro dello staff, solo il titolare) ──
-const semplice = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const nomeIntero = (u) => `${u.nome || ""} ${u.cognome || ""}`.trim();
-function htmlRisultatiBeta() {
-  const q = semplice(S.cache.betaCerca).trim(), dentro = new Set((S.cache.beta || []).map((u) => u._id));
-  if (q.length < 2) return '<p class="small muted" style="margin:0">Scrivi almeno 2 lettere del nome.</p>';
-  const l = (S.cache.betaUtenti || []).filter((u) => !dentro.has(u._id) && !S.titolare(u) && u.stato !== "DISATTIVO" && q.split(/\s+/).every((x) => semplice(nomeIntero(u)).includes(x)));
-  return l.length ? `<div class="lista">${l.slice(0, 12).map((u) => rigaBeta(u, true)).join("")}</div>${l.length > 12 ? `<p class="tiny muted" style="margin:0">Altri ${l.length - 12}: scrivi anche il cognome.</p>` : ""}` : '<p class="small muted" style="margin:0">Nessun utente da aggiungere con questo nome.</p>';
-}
-const rigaBeta = (u, piu) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeIntero(u))}</b><span class="small muted">${isStaff(u) ? "Staff: vede anche l'area staff nuova" : "Utente"}</span></div><button type="button" class="btn sm ${piu ? "pri" : ""}" data-act="nhBeta" data-id="${h(u._id)}" data-si="${piu ? 1 : 0}" aria-label="${piu ? "Aggiungi" : "Togli"} ${h(nomeIntero(u))}">${piu ? "Aggiungi" : "Togli"}</button></div>`;
-// nuova grafica a chi si registra da una data in poi (server: betaIscritti); null finché il server non lo gestisce
 // PC = schermo largo e mouse (non tablet né telefoni girati): si aggiorna da solo se si ridimensiona la finestra
 const mqPc = window.matchMedia("(min-width:1024px) and (hover:hover) and (pointer:fine)");
 // per ora solo per l'admin (prova)
 const segnaPc = () => document.body.classList.toggle("nhPc", mqPc.matches && document.body.classList.contains("nuova") && (S.utente || {}).ruolo === "admin");
 if (mqPc.addEventListener) mqPc.addEventListener("change", () => { segnaPc(); if (attiva() && ["oggi", "palinsesto"].includes(S.schermo)) ridisegna(); });
-const segnaNuovi = (b) => { S.cache.betaDal = typeof b.iscrittiDal === "string" ? b.iscrittiDal : null; S.cache.betaNuovi = b.nuovi; };
-const htmlBetaNuovi = () => {
-  const dal = S.cache.betaDal, n = S.cache.betaNuovi;
-  if (dal === null || dal === undefined || S.cache.v2Tutti) return "";
-  return `<div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Nuovi iscritti</h3><span class="badge ${dal ? "ok" : ""}">${dal ? "Accesa" : "Spenta"}</span></div>
-        <p class="small" style="margin:0">${dal ? `Chi si è registrato dal <b>${dataIt(dal)}</b> in poi vede subito la nuova grafica, anche i prossimi.${typeof n === "number" ? ` Finora: <b>${n}</b> ${n === 1 ? "persona" : "persone"}.` : ""}` : "Scegli una data: chi si registra da quel giorno in poi vede subito la nuova grafica."}</p>
-        <label class="campo">Registrati dal<input type="date" id="nhBetaDal" value="${h(dal || oggi())}"></label>
-        <div class="riga" style="gap:8px;flex-wrap:nowrap"><button type="button" class="btn ${dal ? "" : "pri"}" style="flex:1" data-act="nhBetaNuovi" data-si="1">${dal ? "Cambia data" : "Accendi"}</button>${dal ? '<button type="button" class="btn" style="flex:1" data-act="nhBetaNuovi" data-si="0">Spegni</button>' : ""}</div></div>`;
-};
-azioni.nhBetaNuovi = async (el) => {
-  if (el.disabled) return;
-  const si = el.dataset.si === "1", dal = si ? (document.getElementById("nhBetaDal") || {}).value : "";
-  if (si && !dal) { toast("Scegli una data", true); return; }
-  el.disabled = true;
-  try {
-    segnaNuovi(await api("betaIscritti", { dal })); vibra();
-    toast(si ? "Fatto: la vedono dalla prossima apertura" : "Spenta per i nuovi iscritti");
-    if (S.schermo === "betaTester") ridisegna();
-  } catch (e) { el.disabled = false; toast(e.message, true); }
-};
-schermi.betaTester = {
-  titolo: "Beta tester", tab: "altro", indietro: "altro",
-  carica: async () => {
-    const [b, s] = await Promise.all([api("betaTester"), apiVeloce("soci")]);
-    S.cache.beta = b.utenti || []; S.cache.v2Tutti = typeof b.tutti === "boolean" ? b.tutti : null; segnaNuovi(b); S.cache.betaUtenti = s.soci || [];
-  },
-  html: () => {
-    const l = S.cache.beta || [];
-    const tutti = S.cache.v2Tutti;
-    return `${tutti === null || tutti === undefined ? "" : `<div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Versione 2.0 per tutti</h3><span class="badge ${tutti ? "ok" : ""}">${tutti ? "Accesa" : "Spenta"}</span></div>
-        <p class="small" style="margin:0">${tutti ? "Tutti vedono la nuova grafica dalla prossima apertura dell'app. Se la spegni, resta solo ai beta tester." : "Quando la accendi, soci e staff vedono la nuova grafica e la finestra delle novità dalla prossima apertura dell'app. Puoi spegnerla in qualsiasi momento."}</p>
-        <button type="button" class="btn full ${tutti ? "" : "pri"}" data-act="nhLancio" data-si="${tutti ? 0 : 1}">${tutti ? "Spegni per tutti" : "Accendi la 2.0 per tutti"}</button></div>`}
-      <div class="card" style="gap:8px"><p style="margin:0">${tutti ? "La 2.0 è accesa per tutti: questo elenco conta solo se la spegni." : "Chi aggiungi qui vede la nuova grafica <b>dalla prossima apertura dell'app</b> e può spegnerla da Altro. Tutti gli altri restano con quella di sempre."}</p></div>
-      ${htmlBetaNuovi()}
-      <div class="card" style="gap:10px"><div class="riga tra"><h3 style="margin:0">Abilitati</h3><span class="badge ${l.length ? "ok" : ""}">${l.length}</span></div>
-        ${l.length ? `<div class="lista">${l.map((u) => rigaBeta(u, false)).join("")}</div>` : '<p class="small muted" style="margin:0">Nessuno: per ora la vedi solo tu.</p>'}</div>
-      <div class="card" style="gap:10px"><label class="campo">Aggiungi un beta tester<input type="search" id="nhCercaBeta" placeholder="Nome o cognome" autocomplete="off" value="${h(S.cache.betaCerca || "")}"></label><div id="nhTrovati" aria-live="polite">${htmlRisultatiBeta()}</div></div>`;
-  },
-};
-document.addEventListener("input", (e) => { if (e.target.id !== "nhCercaBeta") return; S.cache.betaCerca = e.target.value; const d = document.getElementById("nhTrovati"); if (d) d.innerHTML = htmlRisultatiBeta(); });
-azioni.nhBeta = async (el) => {
-  if (el.disabled) return;
-  const si = el.dataset.si === "1"; el.disabled = true;
-  try {
-    const r = await api("betaTesterSegna", { id: el.dataset.id, si });
-    S.cache.beta = r.utenti || []; if (si) S.cache.betaCerca = "";
-    vibra(); toast(si ? "Aggiunto: la vede dalla prossima apertura" : "Tolto: torna alla grafica di sempre");
-    if (S.schermo === "betaTester") ridisegna();
-  } catch (e) { el.disabled = false; toast(e.message, true); }
-};
-azioni.nhLancio = async (el) => {
-  const si = el.dataset.si === "1";
-  if (!(await conferma(si ? "Accendere la 2.0 per tutti?" : "Spegnere la 2.0 per tutti?", si ? "Soci e staff vedranno la nuova grafica dalla prossima apertura dell'app." : "La nuova grafica resterà solo a te e ai beta tester.", si ? "Accendi per tutti" : "Spegni"))) return;
-  try { const r = await api("betaTutti", { si }); S.cache.v2Tutti = !!r.tutti; due20 = !!r.tutti; toast(si ? "2.0 accesa per tutti" : "2.0 spenta: resta ai beta tester"); if (S.schermo === "betaTester") ridisegna(); } catch (e) { toast(e.message, true); }
-};
-azioni.nhInterruttore = () => {
-  try { localStorage.setItem(CHIAVE, accesa() ? "0" : "1"); } catch (e) { toast("Non riesco a salvare la scelta su questo telefono", true); return; }
-  if (S.rifaiNav) S.rifaiNav();
-  if (!attiva()) spegni();
-  vai(staff() ? "altro" : "altroSocio");
-};
-
 let messo = false;
 function stile() {
   if (messo) return; messo = true;
@@ -1443,7 +1365,7 @@ body.nuova .nav .nhTv[aria-current="page"]{color:#ffb06b}.nhTv[aria-current="pag
 .nhPorta.ok i{background:#3ccf74;border-color:#c9f5da;box-shadow:0 0 0 6px rgba(60,207,116,.3),0 10px 28px rgba(60,207,116,.5)}
 .nhAperta{position:fixed;left:50%;bottom:calc(var(--sab) + 118px);transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:10px;padding:12px 24px;border-radius:999px;background:#3ccf74;color:#06210f;font:700 26px/1 var(--display);text-transform:uppercase;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.5);animation:nhSu .25s ease-out;transition:opacity .3s}
 .nhAperta.via{opacity:0}
-body.nuova #gbNuova,body.nuova #gbStore{bottom:calc(var(--sab) + 116px)!important}
+body.nuova #gbStore{bottom:calc(var(--sab) + 116px)!important}
 body.nuova .velo{animation:nhVelo .2s ease-out}body.nuova .velo .pop{animation:nhSale .25s cubic-bezier(.2,.8,.2,1)}
 .anima .nhScopri{animation:nhDa .6s cubic-bezier(.3,.7,.3,1) .24s backwards}.anima .nhScopri>div{animation:nhA .6s cubic-bezier(.3,.7,.3,1) .24s backwards}
 .anima .giro{animation:nhGiro .65s cubic-bezier(.3,.7,.2,1) .26s backwards}
