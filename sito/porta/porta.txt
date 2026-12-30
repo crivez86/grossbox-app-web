@@ -62,7 +62,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 24       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 25       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -912,6 +912,35 @@ def nvr_telecamere(nvr):
     return [(n, nome or "Telecamera %d" % n, stato.get(n)) for n, nome in canali[:32]]
 
 
+# cose che l'NVR sa fare con ogni telecamera: si chiede soltanto, non si cambia nulla
+NVR_FUNZIONI = (("sirena", "/ISAPI/Event/triggers/notifications/channels/%d/audioAlarm/capabilities?format=json"),
+                ("sirena2", "/ISAPI/Event/triggers/notifications/AudioAlarm/capabilities?format=json&channelID=%d"),
+                ("lampeggiante", "/ISAPI/Event/triggers/notifications/channels/%d/whiteLightAlarm/capabilities?format=json"),
+                ("audio", "/ISAPI/System/TwoWayAudio/channels/%d"),
+                ("intrusione", "/ISAPI/Smart/FieldDetection/%d"), ("linea", "/ISAPI/Smart/LineDetection/%d"))
+
+
+def nvr_modelli(nvr):
+    """Modello di ogni telecamera e funzioni disponibili. Solo nomi e si'/no: niente indirizzi, utenti o numeri di serie."""
+    righe = []
+    for c in _nodi(nvr.xml("/ISAPI/ContentMgmt/InputProxy/channels"), "InputProxyChannel"):
+        n = int(_figlio(c, "id"))
+        fa = []
+        for nome, strada in NVR_FUNZIONI:
+            try:
+                testo = nvr.leggi(strada % n, attesa=8, massimo=200000).decode("utf-8", "replace")
+                acceso = re.search(r"<enabled>\s*(true|false)", testo)
+                fa.append("%s=si%s" % (nome, "" if not acceso else " (accesa)" if acceso.group(1) == "true" else " (spenta)"))
+            except PermissionError:
+                raise
+            except RuntimeError as e:
+                m = re.search(r"errore (\d+)", str(e))
+                fa.append("%s=no %s" % (nome, m.group(1) if m else "?"))
+        righe.append("%d %s: modello %s, firmware %s | %s" % (n, _figlio(c, "name"), _figlio(c, "model") or "non indicato",
+                                                             _figlio(c, "firmwareVersion") or "?", ", ".join(fa)))
+    return "\n".join(righe) or "nessuna telecamera"
+
+
 def nvr_foto(nvr, numero, flussi=("01", "02")):
     """La foto del momento: flusso principale, o quello leggero se la prima manca o pesa troppo."""
     errore = "nessuna foto"
@@ -1116,6 +1145,8 @@ def conta_zone(viste):
         v = viste.get(n)
         return None if v is None else [((a + c) / 2, (b + d) / 2 if y_centro else d) for _, a, b, c, d in v]
     ptz, box3, int1, sopp, boiler, ingresso = punti(4), punti(11), punti(5, True), punti(1), punti(9, True), punti(10, True)
+    if sopp is not None:   # i sacchetti rossi sul tavolino sembrano una persona, ma sono alti la metà di chi sta in fondo al soppalco
+        sopp = [((a + c) / 2, d) for _, a, b, c, d in viste[1] if d - b >= .12]
     if int1 is not None:
         int1 = [p for p in int1 if not _dentro(p[0], p[1], IGNORA_INT1)]
     # corridoio e ingresso: BOX INGRESSO e INT1 ne vedono una parte in comune, quindi vale quella che ne conta di più
@@ -1128,7 +1159,7 @@ def conta_zone(viste):
         None if int1 is None else [p for p in int1 if p[0] > .5 and not _dentro(p[0], p[1], CORRIDOIO_INT1)]) if x is not None]
     return {"sala": max(sala) if sala and (ptz is not None or box3 is not None) else None,
             "corridoio": max(corr) if corr else None,
-            "soppalco": None if sopp is None else sum(not (x > .55 and y < .17) for x, y in sopp),   # in alto a destra si vede la sala
+            "soppalco": None if sopp is None else sum(not (x > .55 and y < .2) for x, y in sopp),   # in alto a destra si vede la sala
             "divano": None if boiler is None else sum(y > .3 for _, y in boiler)}                    # più in alto: vogatori, contati nella sala
 
 
@@ -1261,6 +1292,8 @@ def diag_nvr(cosa):
         raise RuntimeError("NVR non ancora collegato: inserisci utente e password")
     if cosa == "PROVA":
         return nvr_prova(cfg)
+    if cosa == "MODELLI":
+        return nvr_modelli(Nvr(cfg))
     if cosa in ("CONTA", "CONTAFOTO"):
         return json.dumps(conta_giro(cosa == "CONTAFOTO"))
     m = re.match(r"^(FOTO|SERIE)=(\d{1,2}(?:,\d{1,2}){0,3})$", cosa)
