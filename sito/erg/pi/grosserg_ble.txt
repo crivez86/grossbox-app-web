@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 33       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 34       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -1168,6 +1168,18 @@ def _ordine_tv(uscite):
 def _fuori_posto(uscite):
     return [n for n, u, x in _ordine_tv(uscite) if u["pos"] != "%d,0" % x]
 
+def _pagine_scambiate(uscite):
+    """Vero solo se una pagina dice di stare sulla TV sbagliata (se non si sa, si lascia tutto com'e')."""
+    tv = _ordine_tv(uscite)
+    if len(tv) != 2: return False
+    for pagina, (n, u, _) in (("wodtv", tv[0]), ("wodtv90", tv[1])):
+        f = FINESTRE.get(pagina)
+        if not f or time.time() - f[0] > 150: return False
+        m = re.search(r"a (-?\d+)$", f[3])
+        if not m: return False
+        if int(m.group(1)) != int(u["pos"].split(",")[0]): return True
+    return False
+
 def _applica(uscite, modi):
     """Cambia i modi indicati {uscita: [opzioni]} e rimette le TV affiancate (0, 1920, ...) nell'ordine di sempre, in un comando solo:
     le finestre della WOD TV si aprono a 0 (orizzontale) e a 1920 (verticale)."""
@@ -1231,19 +1243,21 @@ def togli_fullhd(perche="chiesto dall'app"):
 def guardiano_schermo():
     """All'avvio e ogni minuto: tiene il Full HD se e' confermato, e chiude da solo la prova non confermata."""
     time.sleep(20)
+    fatti = []                             # interventi dell'ultima ora: mai piu' di 2, per non riaprire di continuo le pagine in classe
     while True:
         try:
             sc = schermo_scelta()
             if sc.get("modo") == "prova" and time.time() > sc.get("fino", 0): togli_fullhd("prova non confermata")
-            elif sc.get("modo") == "fisso":
+            elif sc.get("modo") == "fisso" and len([t for t in fatti if time.time() - t < 3600]) < 2:
                 with SCHERMO_LOCK:
                     esiti = forza_fullhd()
                     if not esiti:
                         adesso = leggi_schermi(_randr()[1])
-                        if len(_ordine_tv(adesso)) > 1 and _fuori_posto(adesso):
+                        if _pagine_scambiate(adesso):
                             c, t = _applica(adesso, {}); esiti = {"posizioni": "ok" if not c else t[:120]}
                 if esiti:
                     log("schermo: Full HD rimesso", esiti)
+                    fatti = [t for t in fatti if time.time() - t < 3600] + [time.time()]
                     if any(v.startswith("ok") for v in esiti.values()): _riapri_pagine()
         except Exception as e:
             log("schermo:", e)
