@@ -62,7 +62,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 21       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 22       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -930,6 +930,76 @@ def nvr_foto(nvr, numero, flussi=("01", "02")):
     raise RuntimeError(errore)
 
 
+def misura_jpeg(d):
+    """Larghezza e altezza di una foto JPEG (0, 0 se non si leggono)."""
+    i = 2
+    while i + 9 < len(d) and d[i] == 0xFF:
+        m = d[i + 1]
+        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(d[i + 7:i + 9], "big"), int.from_bytes(d[i + 5:i + 7], "big")
+        if m == 0xFF:
+            i += 1
+            continue
+        i += 2 + int.from_bytes(d[i + 2:i + 4], "big")
+    return 0, 0
+
+
+NVR_STRADA = {}      # telecamera -> strada che ha dato la foto più grande: si cerca una volta sola
+
+
+def nvr_foto_grande(nvr, numero):
+    """La foto più grande che l'NVR sa dare per questa telecamera."""
+    dim = "?videoResolutionWidth=%d&videoResolutionHeight=%d"
+    base = ["/ISAPI/Streaming/channels/%d01/picture" % numero, "/ISAPI/ContentMgmt/StreamingProxy/channels/%d01/picture" % numero]
+    strade = [NVR_STRADA[numero]] if numero in NVR_STRADA else [b + d for d in (dim % (1920, 1080), dim % (1280, 720), "") for b in base]
+    meglio, area, strada_ok = None, 0, ""
+    for strada in strade:
+        try:
+            dati = nvr.leggi(strada, attesa=20)
+        except RuntimeError:
+            continue
+        w, h = misura_jpeg(dati) if dati[:3] == b"\xff\xd8\xff" else (0, 0)
+        if w * h > area and len(dati) <= 1500000:
+            meglio, area, strada_ok = dati, w * h, strada
+        if w >= 1280 and meglio is dati:
+            break
+    if meglio is None:
+        NVR_STRADA.pop(numero, None)
+        return nvr_foto(nvr, numero)
+    NVR_STRADA[numero] = strada_ok
+    return meglio
+
+
+def nvr_scatta(nvr, chiave, numeri, giri=1, pausa=20):
+    """Foto delle sole telecamere scelte. Con più giri aspetta "pausa" secondi tra l'inizio di uno e il successivo."""
+    nomi = {n: nome for n, nome, _ in nvr_telecamere(nvr)}
+    righe, prossimo = [], time.time() + (pausa if giri > 1 else 0)
+    for g in range(giri):
+        time.sleep(max(0, prossimo - time.time()))
+        prossimo += pausa
+        inizio, scatti = time.time(), []
+        for n in numeri:     # prima tutti gli scatti, vicini tra loro; l'invio all'app viene dopo
+            if n not in nomi:
+                righe.append("%d: telecamera non trovata" % n)
+                continue
+            try:
+                scatti.append((n, iso_locale(time.time())[:25], nvr_foto_grande(nvr, n)))
+            except PermissionError:
+                raise
+            except Exception as e:
+                righe.append("giro %d, %s: foto non riuscita (%s)" % (g + 1, nomi[n], e))
+        durata = time.time() - inizio
+        for n, ora, dati in scatti:
+            try:
+                chiama_app({"azione": "portaFoto", "chiave": chiave, "numero": "NVR%d" % n, "ora": ora,
+                            "nome": ("%d %s" % (g + 1, nomi[n]))[:40], "foto": base64.b64encode(dati).decode("ascii")}, attesa=90)
+                righe.append("giro %d, %s alle %s: %dx%d, %d KB" % ((g + 1, nomi[n], ora[11:19]) + misura_jpeg(dati) + (len(dati) // 1024,)))
+            except Exception as e:
+                righe.append("giro %d, %s: foto non mandata (%s)" % (g + 1, nomi[n], e))
+        righe.append("giro %d: %d scatti in %.1f secondi" % (g + 1, len(scatti), durata))
+    return "\n".join(righe)
+
+
 def _openssl(args, dati=None):
     try:
         r = subprocess.run(["openssl"] + args, input=dati, capture_output=True, timeout=60)
@@ -994,6 +1064,10 @@ def diag_nvr(cosa):
         raise RuntimeError("NVR non ancora collegato: inserisci utente e password")
     if cosa == "PROVA":
         return nvr_prova(cfg)
+    m = re.match(r"^(FOTO|SERIE)=(\d{1,2}(?:,\d{1,2}){0,3})$", cosa)
+    if m:
+        return nvr_scatta(Nvr(cfg), leggi(CONFIG, {}).get("chiave", ""), [int(x) for x in m.group(2).split(",")],
+                          giri=6 if m.group(1) == "SERIE" else 1)
     if cosa == "FOTO":
         nvr, chiave = Nvr(cfg), leggi(CONFIG, {}).get("chiave", "")
         righe = []
