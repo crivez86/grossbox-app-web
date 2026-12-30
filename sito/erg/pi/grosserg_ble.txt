@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 28       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 29       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -501,6 +501,14 @@ class Server:
                     if self.race.tipi.get(int(x.get("lane") or 0)): x["tipo"] = self.race.tipi[int(x["lane"])]
                     righe.append(x)
                 body, ctype, code = js({"ok": True, "online": True, "locale": True, "race_data": {"data": righe}})
+            elif path == "/api/finestra" and method == "POST":
+                try:                                     # la WOD TV dice quanto e' grande la sua finestra (per la diagnostica)
+                    m = json.loads(req.decode("utf-8") or "{}")
+                    if m.get("p") in WODTV_PAGINE:
+                        FINESTRE[m["p"]] = (time.time(), int(m["w"]), int(m["h"]), str(m.get("d"))[:6])
+                except Exception:
+                    pass
+                body, ctype, code = js({"ok": True})
             elif path.strip("/") in WODTV_PAGINE:
                 body, ctype, code = (await asyncio.to_thread(pagina_tv, path.strip("/"))), "text/html; charset=utf-8", "200 OK"
             elif path == "/api/reset" and method == "POST":
@@ -1037,6 +1045,83 @@ def carico(secondi=3):
     return "\n".join(righe)
 
 
+# ------------------------------------------------------------------ schermi delle TV in HDMI
+FINESTRE = {}                          # pagina -> (quando, larghezza, altezza, scala): la misura che vede la WOD TV
+
+def _ambiente_schermo():
+    """Le TV girano nella sessione grafica dello stesso utente: qui si trova da dove comandarle."""
+    amb = dict(os.environ)
+    base = amb.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    amb["XDG_RUNTIME_DIR"] = base
+    try:
+        socket_w = sorted(n for n in os.listdir(base) if n.startswith("wayland-") and not n.endswith(".lock"))
+    except OSError:
+        socket_w = []
+    if socket_w: amb["WAYLAND_DISPLAY"] = socket_w[0]
+    return amb
+
+def _randr(*args):
+    try:
+        r = subprocess.run(["wlr-randr"] + list(args), capture_output=True, text=True, timeout=15, env=_ambiente_schermo())
+        return r.returncode, ((r.stdout or "").strip() or (r.stderr or "").strip())
+    except Exception as e:
+        return 1, "wlr-randr non disponibile: %s" % e
+
+def leggi_schermi(testo):
+    """Uscita di wlr-randr -> {uscita: {"modo": "1920x1080", "modi": [...], "pos": "0,0", "giro": "normal", "acceso": bool}}"""
+    ris, u = {}, None
+    for l in testo.splitlines():
+        if l and not l[0].isspace():
+            u = ris.setdefault(l.split()[0], {"modo": "", "modi": [], "pos": "0,0", "giro": "normal", "scala": "1", "acceso": True})
+            continue
+        if u is None: continue
+        t = l.strip()
+        if t.startswith("Enabled:"): u["acceso"] = t.split(":", 1)[1].strip() == "yes"
+        elif t.startswith("Position:"): u["pos"] = t.split(":", 1)[1].strip().replace(" ", "")
+        elif t.startswith("Transform:"): u["giro"] = t.split(":", 1)[1].strip()
+        elif t.startswith("Scale:"): u["scala"] = t.split(":", 1)[1].strip()
+        elif " px" in t and "x" in t.split()[0]:
+            m = t.split()[0]
+            if m not in u["modi"]: u["modi"].append(m)
+            if "current" in t: u["modo"] = m
+    return ris
+
+def stato_schermi():
+    cod, testo = _randr()
+    if cod: return "schermi: lettura non riuscita (%s)" % testo[:300]
+    righe = []
+    for n, u in leggi_schermi(testo).items():
+        try:
+            w, h = (int(x) for x in u["modo"].split("x")); giusto = abs(w / h - 16 / 9) < 0.02
+        except ValueError:
+            giusto = False
+        righe.append("%s: %s, %s%s, giro %s, posizione %s, scala %s" % (n, "accesa" if u["acceso"] else "spenta", u["modo"] or "nessun modo",
+                     "" if giusto else " (NON 16:9)", u["giro"], u["pos"], u["scala"]))
+        righe.append("  modi della TV: " + ", ".join(u["modi"][:16]))
+    righe.append("misura vista dalle pagine:")
+    for k, (q, w, h, d) in sorted(FINESTRE.items()):
+        righe.append("  /%s: %dx%d (scala %s), %d s fa" % (k, w, h, d, time.time() - q))
+    if not FINESTRE: righe.append("  (le pagine non l'hanno ancora detta)")
+    return "\n".join(righe)
+
+def sistema_schermi():
+    """Rimette ogni TV accesa in Full HD 16:9, senza cambiare giro e ordine, e riapre le pagine."""
+    cod, testo = _randr()
+    if cod: raise RuntimeError(testo[:200])
+    righe = ["prima:", stato_schermi(), ""]
+    for n, u in leggi_schermi(testo).items():
+        if not u["acceso"] or not n.startswith("HDMI"): continue
+        if "1920x1080" not in u["modi"]:
+            righe.append("%s: la TV non offre 1920x1080, lasciata com'e'" % n); continue
+        x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
+        c, t = _randr("--output", n, "--mode", "1920x1080", "--pos", x + ",0", "--transform", u["giro"], "--scale", "1")
+        righe.append("%s: %s" % (n, "Full HD applicato" if not c else "non riuscito: " + t[:200]))
+    FINESTRE.clear()
+    _cmd(["pkill", "-x", "chromium"], 10)     # lo script della TV riapre le pagine da solo dopo 5 secondi
+    time.sleep(35)
+    righe += ["", "dopo:", stato_schermi()]
+    return "\n".join(righe)
+
 def diagnostica(tipo, race):
     collegati = {k for k, e in race.ergs.items() if e.connected}
     if tipo == "stato":
@@ -1077,6 +1162,10 @@ def diagnostica(tipo, race):
         return "erg appesi liberati: %d" % libera_pm5(collegati)
     if tipo == "rete":
         return diagnostica_rete()
+    if tipo == "schermo":
+        return stato_schermi()
+    if tipo == "schermo:fullhd":
+        return sistema_schermi()
     if tipo == "wifi":
         return spegni_risparmio_wifi()
     if tipo == "riavvia":
@@ -1409,6 +1498,24 @@ TV_REGIA = r"""<script>
   setInterval(aggiornaTV, 60000);
   aggiornaIscritti();
   setInterval(aggiornaIscritti, 60000);
+  /* Niente barre nere: se lo schermo non e' proprio 16:9 (fino al 15% di differenza) la pagina si allarga a riempirlo */
+  var stage = document.getElementById('stage'), ultima = '';
+  function riempi(){
+    if (!stage) return;
+    var W = window.innerWidth, H = window.innerHeight, vert = /90/.test(location.pathname), f = stage.style.transform;
+    if (!W || !H) return;
+    var gira = /rotate\((-?\d+)deg\)/.exec(f), g = gira ? Number(gira[1]) : 0, bw = vert ? 1080 : 1920, bh = vert ? 1920 : 1080;
+    var sx = (g % 180 ? H : W) / bw, sy = (g % 180 ? W : H) / bh, d = Math.max(sx, sy) / Math.min(sx, sy);
+    if (d > 1.0005 && d < 1.15) {
+      var n = 'translate(-50%, -50%) rotate(' + g + 'deg) scale(' + sx.toFixed(5) + ', ' + sy.toFixed(5) + ')';
+      if (n !== f) { stage.style.transform = n; stage.style.transformOrigin = '50% 50%'; }
+    }
+    var m = W + 'x' + H;
+    if (m !== ultima) { ultima = m; misura(); }
+  }
+  function misura(){ fetch('/api/finestra', { method: 'POST', body: JSON.stringify({ p: location.pathname.replace(/\//g, ''), w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio }) }).catch(function(){}); }
+  window.addEventListener('resize', riempi);
+  riempi(); setInterval(riempi, 1500); setInterval(misura, 60000);
 })();
 </script>"""
 
