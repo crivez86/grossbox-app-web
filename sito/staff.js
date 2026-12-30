@@ -3063,8 +3063,8 @@ schermi.box = {
         ${sp ? gauge("Spogliatoi", ws == null ? null : ws / 1000, 0, 4, ws == null ? "–" : `${(ws / 1000).toFixed(2).replace(".", ",")} kW`, sp.online ? "" : off, spOggi && spOggi.kwh != null ? `Oggi ${numIt(spOggi.kwh, 1)} kWh` : "", { alto: 3.5 }) : ""}
       </div></div>
       ${htmlStorico()}
-      <div class="card"><h3>Luci</h3><div class="lista">${b.luci.map((l) => `<div class="el conInt"><div class="apri" style="cursor:default"><div class="cosa"><b>${h(l.nome)}${l.online ? "" : off}</b><span class="small muted">${l.on == null ? "Stato sconosciuto" : l.on ? "Accese" : "Spente"}</span></div></div>
-        <label class="interr"><input type="checkbox" role="switch" data-act="boxLuce" data-k="${l.k}" ${l.on ? "checked" : ""} ${l.online ? "" : "disabled"} aria-label="${h(l.nome)}"><span>${l.on ? "ON" : "OFF"}</span></label></div>`).join("")}</div></div>
+      <div class="card"><h3>Luci</h3><div class="lista">${b.luci.map((l) => rigaLuce(l, off)).join("")}</div></div>
+      ${(b.fari || []).length ? `<div class="card"><h3>Fari esterni</h3><div class="lista">${b.fari.map((l) => rigaLuce(l, off, true)).join("")}</div></div>` : ""}
       <div class="card"><div class="riga tra"><h3 style="margin:0">Finestre Box${b.finestre.online ? "" : off}</h3><span class="small muted">${h(STATI_FINESTRE[b.finestre.stato] || b.finestre.stato || "")}${pos}</span></div>
         <div class="riga" style="gap:8px;flex-wrap:nowrap"><button class="btn" style="flex:1" data-act="boxFinestre" data-a="open" ${b.finestre.online ? "" : "disabled"}>Apri</button><button class="btn" style="flex:1" data-act="boxFinestre" data-a="stop" ${b.finestre.online ? "" : "disabled"}>Stop</button><button class="btn" style="flex:1" data-act="boxFinestre" data-a="close" ${b.finestre.online ? "" : "disabled"}>Chiudi</button></div></div>`;
   },
@@ -3855,15 +3855,19 @@ azioni.acsShockOra = async (el) => {
   await comandoAcs(el, { shockOra: true }, "Shock antilegionella avviato");
 };
 azioni.acsShockStop = (el) => comandoAcs(el, { shockStop: true }, "Shock antilegionella fermato");
+function rigaLuce(l, off, faro) {
+  return `<div class="el conInt"><div class="apri" style="cursor:default"><div class="cosa"><b>${h(l.nome)}${l.online ? "" : off}</b><span class="small muted">${l.on == null ? "Stato sconosciuto" : faro ? (l.on ? "Acceso" : "Spento") : l.on ? "Accese" : "Spente"}</span></div></div>
+        <label class="interr"><input type="checkbox" role="switch" data-act="boxLuce" data-k="${l.k}" ${l.on ? "checked" : ""} ${l.online ? "" : "disabled"} aria-label="${h(l.nome)}"><span>${l.on ? "ON" : "OFF"}</span></label></div>`;
+}
 azioni.boxLuce = async (el) => {
-  const l = S.cache.box.luci.find((x) => x.k === el.dataset.k);
+  const l = [...S.cache.box.luci, ...(S.cache.box.fari || [])].find((x) => x.k === el.dataset.k);
   if (!l) return;
   const on = !l.on;
   setTimeout(() => { el.checked = on; }, 0);
   boxOccupatoComando = true;
   await esegui(el, async () => {
     await api("shellyComando", { k: l.k, on });
-    toast(`${l.nome}: ${on ? "accese" : "spente"}`);
+    toast(`${l.nome}: ${/^faro/.test(l.k) ? (on ? "acceso" : "spento") : on ? "accese" : "spente"}`);
     await new Promise((r) => setTimeout(r, 1200)); // il tempo che lo Shelly aggiorni il suo stato nel cloud
     await caricaBox();
   });
