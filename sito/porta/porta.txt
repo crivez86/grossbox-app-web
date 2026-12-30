@@ -62,7 +62,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 22       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 23       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -687,6 +687,7 @@ def diagnostica(tipo):
             "servizi: grossbox-porta " + _cmd(["systemctl", "is-active", "grossbox-porta"])
             + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
             "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
+            "conteggio persone: " + CONTA["stato"],
             "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
             "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
             + " · " + platform.machine() + " · Python " + platform.python_version(),
@@ -1000,6 +1001,183 @@ def nvr_scatta(nvr, chiave, numeri, giri=1, pausa=20):
     return "\n".join(righe)
 
 
+# ── quante persone ci sono al box (dalla versione 23) ──
+# Le foto delle telecamere si analizzano qui, in memoria: niente volti, niente nomi, niente immagini salvate o spedite.
+# All'app vanno solo i numeri. Si accende e si spegne dall'app (Altro -> Porta d'ingresso -> Telecamere).
+# Modello YOLOX-s di Megvii, licenza Apache 2.0 - https://github.com/Megvii-BaseDetection/YOLOX
+OCCHI_DIR = os.path.expanduser("~/grossbox-occhi")
+OCCHI_PY = os.path.join(OCCHI_DIR, "venv", "bin", "python")
+OCCHI_MODELLO = os.path.join(OCCHI_DIR, "yolox_s.onnx")
+OCCHI_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx"
+OCCHI_SHA = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+CONTA = {"attiva": False, "stato": "spenta", "ultimi": [], "lock": threading.Lock(), "sveglia": threading.Event()}
+CONTA_OGNI = 120
+CONTA_DALLE, CONTA_ALLE = 5 * 60 + 30, 23 * 60
+CONTA_RIQUADRI = {4: (3, 2), 11: (3, 2), 5: (2, 2), 1: (2, 1), 9: (2, 1)}   # telecamera -> in quanti pezzi si guarda
+# corridoio davanti al bagno: lo conta INT1; dalla PTZ si vede solo in parte e lì non si conta
+CORRIDOIO_INT1 = [(.25, .33), (.45, .33), (.53, .62), (.55, .97), (.24, .97)]
+CORRIDOIO_PTZ = [(0, .35), (.16, .60), (.25, .61), (.30, .78), (.50, .90), (.60, 1.01), (0, 1.01)]
+OCCHI_PROGRAMMA = """
+import io, json, struct, sys, time
+import numpy as np, onnxruntime as ort
+from PIL import Image
+o = ort.SessionOptions(); o.intra_op_num_threads = 2
+s = ort.InferenceSession(sys.argv[1], o, providers=["CPUExecutionProvider"])
+N, nome = 640, s.get_inputs()[0].name
+g, st = [], []
+for k in (8, 16, 32):
+    y, x = np.mgrid[:N // k, :N // k]; g.append(np.stack((x, y), 2).reshape(-1, 2)); st.append(np.full((x.size, 1), k))
+g, st = np.concatenate(g), np.concatenate(st)
+def pezzo(im, soglia):
+    r = min(N / im.width, N / im.height); w, h = round(im.width * r), round(im.height * r)
+    a = np.full((N, N, 3), 114, np.float32)
+    a[:h, :w] = np.asarray(im.resize((w, h), Image.BILINEAR), np.float32)[:, :, ::-1]
+    p = s.run(None, {nome: a.transpose(2, 0, 1)[None]})[0][0]
+    v = p[:, 4] * p[:, 5]; k = v > soglia
+    c, d = (p[k, :2] + g[k]) * st[k], np.exp(p[k, 2:4]) * st[k]
+    return np.concatenate((c - d / 2, c + d / 2), 1) / r, v[k]
+def vedi(im, nx, ny, soglia, m=.06):
+    B, S = [], []
+    for j in range(ny):
+        for i in range(nx):
+            q = [int(max(0, i / nx - m) * im.width), int(max(0, j / ny - m) * im.height),
+                 int(min(1, (i + 1) / nx + m) * im.width), int(min(1, (j + 1) / ny + m) * im.height)]
+            b, v = pezzo(im.crop(q), soglia); B.append(b + [q[0], q[1], q[0], q[1]]); S.append(v)
+    b, v = np.concatenate(B), np.concatenate(S); resto, out = list(np.argsort(-v)), []
+    area = lambda z: max(1e-6, (z[2] - z[0]) * (z[3] - z[1]))
+    while resto:
+        i = resto.pop(0); out.append(i)
+        def doppio(j):
+            I = max(0, min(b[i][2], b[j][2]) - max(b[i][0], b[j][0])) * max(0, min(b[i][3], b[j][3]) - max(b[i][1], b[j][1]))
+            return I / (area(b[i]) + area(b[j]) - I) > .45 or I / min(area(b[i]), area(b[j])) > .7
+        resto = [j for j in resto if not doppio(j)]
+    return [[round(float(v[i]), 2)] + [round(float(x), 4) for x in b[i] / [im.width, im.height, im.width, im.height]] for i in out]
+ris, t0 = {}, time.time()
+while True:
+    t = sys.stdin.buffer.read(16)
+    if len(t) < 16: break
+    n, nx, ny, lung = struct.unpack(">4I", t)
+    try: ris[n] = vedi(Image.open(io.BytesIO(sys.stdin.buffer.read(lung))).convert("RGB"), nx, ny, .4)
+    except Exception as e: ris[n] = None
+print(json.dumps({"viste": ris, "secondi": round(time.time() - t0, 1)}))
+"""
+
+
+def _occhi_pronti():
+    """Prepara l'ambiente a parte (una volta sola): non tocca la voce né il programma della porta."""
+    os.makedirs(OCCHI_DIR, exist_ok=True)
+    prova = [OCCHI_PY, "-c", "import onnxruntime, numpy, PIL"]
+    if not os.path.exists(OCCHI_PY) or subprocess.run(prova, capture_output=True, timeout=120).returncode != 0:
+        CONTA["stato"] = "installo il programma di conteggio"
+        for args in ([sys.executable, "-m", "venv", os.path.join(OCCHI_DIR, "venv")],
+                     [OCCHI_PY, "-m", "pip", "install", "--disable-pip-version-check", "-q", "--only-binary", ":all:", "onnxruntime", "numpy", "pillow"]):
+            r = subprocess.run(["nice", "-n", "19"] + args, capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0:
+                raise RuntimeError("installazione non riuscita: %s" % (r.stderr or r.stdout).strip()[-200:])
+    if not os.path.exists(OCCHI_MODELLO):
+        CONTA["stato"] = "scarico il modello"
+        nuovo = OCCHI_MODELLO + ".nuovo"
+        _scarica_file(OCCHI_URL, nuovo, 30000000)
+        with open(nuovo, "rb") as f:
+            impronta_file = hashlib.sha256(f.read()).hexdigest()
+        if impronta_file != OCCHI_SHA:
+            os.remove(nuovo)
+            raise RuntimeError("il modello scaricato non è quello previsto")
+        os.replace(nuovo, OCCHI_MODELLO)
+
+
+def _dentro(x, y, poligono):
+    si, j = False, len(poligono) - 1
+    for i in range(len(poligono)):
+        (xi, yi), (xj, yj) = poligono[i], poligono[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            si = not si
+        j = i
+    return si
+
+
+def conta_zone(viste):
+    """Dai riquadri delle persone ai numeri per zona. La sala è vista da PTZ, BOX 3 e INT1: vale la telecamera che ne
+    vede di più, così chi compare in due inquadrature conta una volta sola. None = zona non vista in questo giro."""
+    def punti(n, y_centro=False):
+        v = viste.get(n)
+        return None if v is None else [((a + c) / 2, (b + d) / 2 if y_centro else d) for _, a, b, c, d in v]
+    ptz, box3, int1, sopp, boiler = punti(4), punti(11), punti(5, True), punti(1), punti(9, True)
+    sala = [len(x) for x in (
+        None if ptz is None else [p for p in ptz if not _dentro(p[0], p[1], CORRIDOIO_PTZ)],
+        None if box3 is None else [p for p in box3 if not (p[0] < .33 and p[1] < .15)],     # lì si vede il soppalco
+        None if int1 is None else [p for p in int1 if p[0] > .5 and not _dentro(p[0], p[1], CORRIDOIO_INT1)]) if x is not None]
+    return {"sala": max(sala) if sala and (ptz is not None or box3 is not None) else None,
+            "corridoio": None if int1 is None else sum(_dentro(x, y, CORRIDOIO_INT1) for x, y in int1),
+            "soppalco": None if sopp is None else sum(not (x > .55 and y < .17) for x, y in sopp),   # in alto a destra si vede la sala
+            "divano": None if boiler is None else sum(y > .3 for _, y in boiler)}                    # più in alto: vogatori, contati nella sala
+
+
+def conta_giro(con_foto=False):
+    """Un conteggio: foto di adesso, analisi in un programma a parte con priorità bassa, numeri per zona."""
+    cfg = leggi(NVR_FILE, None)
+    if not cfg:
+        raise RuntimeError("NVR non collegato")
+    with CONTA["lock"]:
+        _occhi_pronti()
+        nvr, foto, inizio = Nvr(cfg), {}, iso_locale(time.time())[:25]
+        for n in CONTA_RIQUADRI:
+            try:
+                foto[n] = nvr_foto_grande(nvr, n)
+            except PermissionError:
+                raise
+            except Exception:
+                pass
+        if not foto:
+            raise RuntimeError("nessuna telecamera risponde")
+        dati = b"".join(b"".join(x.to_bytes(4, "big") for x in (n,) + CONTA_RIQUADRI[n] + (len(d),)) + d for n, d in foto.items())
+        r = subprocess.run(["nice", "-n", "19", OCCHI_PY, "-c", OCCHI_PROGRAMMA, OCCHI_MODELLO], input=dati, capture_output=True, timeout=400)
+        if r.returncode != 0:
+            raise RuntimeError("analisi non riuscita: %s" % r.stderr.decode("utf-8", "replace").strip()[-200:])
+        out = json.loads(r.stdout)
+    viste = {int(k): v for k, v in out["viste"].items()}
+    if con_foto:
+        for n, d in foto.items():
+            chiama_app({"azione": "portaFoto", "chiave": leggi(CONFIG, {}).get("chiave", ""), "numero": "NVR%d" % n, "ora": inizio,
+                        "nome": "conteggio", "foto": base64.b64encode(d).decode("ascii")}, attesa=90)
+    return {"il": inizio, "secondi": out["secondi"], "zone": conta_zone(viste), "viste": viste}
+
+
+def conta_media(ultimi):
+    """Valore di mezzo degli ultimi giri per ogni zona: una persona nascosta per un attimo non fa ballare il numero."""
+    zone = {}
+    for k in ("sala", "corridoio", "soppalco", "divano"):
+        v = sorted(z[k] for z in ultimi if z[k] is not None)
+        zone[k] = v[len(v) // 2] if v else None
+    return zone
+
+
+def giro_conta(cfg):
+    while True:
+        attesa = CONTA_OGNI
+        t = time.localtime()
+        try:
+            if not CONTA["attiva"]:
+                CONTA["stato"], CONTA["ultimi"], attesa = "spenta", [], 3600
+            elif not CONTA_DALLE <= t.tm_hour * 60 + t.tm_min < CONTA_ALLE:
+                CONTA["stato"], CONTA["ultimi"] = "in pausa di notte", []
+            else:
+                inizio = time.time()
+                r = conta_giro()
+                CONTA["ultimi"] = (CONTA["ultimi"] + [r["zone"]])[-3:]
+                if CONTA["attiva"]:
+                    chiama_app({"azione": "portaConta", "chiave": cfg.get("chiave", ""), "zone": conta_media(CONTA["ultimi"])}, attesa=20)
+                CONTA["stato"] = "attiva, %.0f secondi a giro" % r["secondi"]
+                attesa = max(30, CONTA_OGNI - (time.time() - inizio))
+        except Exception as e:
+            stato = "errore: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__)
+            if stato != CONTA["stato"]:
+                log("Conteggio persone, %s" % stato)
+            CONTA["stato"], attesa = stato, 3600 if isinstance(e, PermissionError) else 600   # password rifiutata: non si insiste
+        CONTA["sveglia"].wait(attesa)
+        CONTA["sveglia"].clear()
+
+
 def _openssl(args, dati=None):
     try:
         r = subprocess.run(["openssl"] + args, input=dati, capture_output=True, timeout=60)
@@ -1064,6 +1242,8 @@ def diag_nvr(cosa):
         raise RuntimeError("NVR non ancora collegato: inserisci utente e password")
     if cosa == "PROVA":
         return nvr_prova(cfg)
+    if cosa in ("CONTA", "CONTAFOTO"):
+        return json.dumps(conta_giro(cosa == "CONTAFOTO"))
     m = re.match(r"^(FOTO|SERIE)=(\d{1,2}(?:,\d{1,2}){0,3})$", cosa)
     if m:
         return nvr_scatta(Nvr(cfg), leggi(CONFIG, {}).get("chiave", ""), [int(x) for x in m.group(2).split(",")],
@@ -1138,6 +1318,9 @@ def giro_comandi(cfg):
                 log("Comandi dall'app di nuovo raggiungibili.")
                 ultimo_errore = ""
             imposta_voce(r.get("voce"))
+            if isinstance(r.get("conta"), bool) and r["conta"] != CONTA["attiva"]:
+                CONTA["attiva"] = r["conta"]
+                CONTA["sveglia"].set()
             if r.get("aggiorna"):
                 log("Aggiornamento chiesto dall'app: invio gli accessi e ricarico gli utenti.")
                 AGGIORNA_INGRESSI.set()
@@ -1940,6 +2123,7 @@ def avvia():
     threading.Thread(target=giro_bt, daemon=True).start()
     threading.Thread(target=giro_parla, daemon=True).start()
     threading.Thread(target=giro_prepara, daemon=True).start()
+    threading.Thread(target=giro_conta, args=(cfg,), daemon=True).start()
     while True:
         try:
             sincronizza(cfg)

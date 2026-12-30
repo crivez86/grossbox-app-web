@@ -93,6 +93,16 @@ function htmlAlBoxScheda() {
     ${n ? `<div style="display:flex;align-items:center">${visti.map((p, i) => `<span style="margin-left:${i ? -12 : 0}px;border:2px solid var(--bg, #0c0c0c);border-radius:50%;display:flex">${avatarAlBox(p, 34)}</span>`).join("")}${n > visti.length ? `<span class="small muted" style="margin-left:6px">+${n - visti.length}</span>` : ""}</div>` : ""}
     ${icona("chev", "chev")}</div></div>`;
 }
+// quante persone vedono le telecamere (solo admin): il Raspberry conta e manda solo i numeri, mai le immagini
+const ZONE_CAMERE = [["sala", "Sala"], ["corridoio", "Corridoio"], ["soppalco", "Soppalco"], ["divano", "Zona divano"]];
+function htmlCamere(c) {
+  if (!admin() || !c) return "";
+  const testa = (x) => `<div class="riga tra" style="align-items:center"><div><div class="small muted">Viste dalle telecamere</div>${x}</div></div>`;
+  if (c.totale === null) return `<div class="card" style="gap:8px">${testa('<b style="font-size:20px">In attesa del primo conteggio</b>')}</div>`;
+  return `<div class="card" style="gap:10px">${testa(`<b style="font-size:26px">${c.totale ? `Circa ${c.totale} ${c.totale === 1 ? "persona" : "persone"}` : "Nessuno"}</b>`)}
+    <dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>
+    <span class="tiny muted">Contate alle ${h(c.ora)}, ogni 2 minuti. È una stima: bagni, spogliatoi e ingresso non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
+}
 schermi.alBox = {
   titolo: "Al box adesso", tab: "oggi", indietro: "oggi",
   carica: async () => { if (!S.cache.alBox) { alBoxIl = 0; await caricaAlBox(true); } else caricaAlBox(); },
@@ -102,7 +112,7 @@ schermi.alBox = {
     const righe = b.persone.map((p) => `<li class="iscr">${imgSicura(p.foto) ? `<button type="button" class="avatar avBtn" data-act="vediFoto" data-n="${h(p.nome)}" aria-label="Foto di ${h(p.nome)}"><img src="${imgSicura(p.foto)}" alt="" loading="lazy"></button>` : `<span class="avatar">${h(p.i || "?")}</span>`}
       <span class="nome" style="flex:1;min-width:0">${h(p.nome)}<br><span class="small muted">${[p.porta ? `Entrato alle ${h(p.porta)}` : "", p.classe ? h(p.classe) : ""].filter(Boolean).join(" · ")}</span></span>
       ${p.staff ? '<span class="badge acc">Staff</span>' : p.ap ? '<span class="badge">App Palestre</span>' : ""}</li>`).join("");
-    return `<div class="card"><p class="small muted" style="margin:0">Chi è entrato dalla porta negli ultimi ${b.minuti} minuti e chi è iscritto alle classi in corso${b.classi.length ? ` (${b.classi.map(h).join(", ")})` : ""}. La porta registra solo gli ingressi: chi esce prima resta in lista fino a ${b.minuti} minuti dall'ingresso. Aggiornato alle ${h(b.aggiornato)}.</p></div>
+    return `${htmlCamere(b.camere)}<div class="card"><p class="small muted" style="margin:0">Chi è entrato dalla porta negli ultimi ${b.minuti} minuti e chi è iscritto alle classi in corso${b.classi.length ? ` (${b.classi.map(h).join(", ")})` : ""}. La porta registra solo gli ingressi: chi esce prima resta in lista fino a ${b.minuti} minuti dall'ingresso. Aggiornato alle ${h(b.aggiornato)}.</p></div>
       ${b.persone.length ? `<ul class="listaIscr stack" style="gap:10px;list-style:none;padding:0;margin:0">${righe}</ul>` : '<p class="vuoto">Nessuno al box adesso.</p>'}
       <button class="btn full" style="margin-top:12px" data-act="alBoxAggiorna">Aggiorna</button>`;
   },
@@ -3880,7 +3890,10 @@ const schedePorta = (attiva) => (puo("impPorta") ? `<div class="seg" role="group
 schermi.porta = {
   titolo: "Porta d'ingresso", tab: "altro", indietro: "altro",
   pronto: () => !!S.cache.porta,
-  carica: async () => { S.cache.porta = await apiVeloce("portaStato"); },
+  carica: async () => {
+    const [p, c] = await Promise.all([apiVeloce("portaStato"), admin() ? api("contaPersone").catch(() => null) : null]);
+    S.cache.porta = p; S.cache.conta = c;
+  },
   html: () => {
     const p = S.cache.porta;
     const minuti = p.ultimoContatto ? Math.round((Date.now() - new Date(p.ultimoContatto).getTime()) / 60000) : null;
@@ -4142,6 +4155,8 @@ function htmlNvr(p) {
       <label class="campo">Password<input type="password" name="password" required maxlength="64" autocomplete="new-password"></label>
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva e collega</button></form>
     <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
+    ${Number(p.versionePi) >= 23 && S.cache.conta ? `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="contaPersone" ${S.cache.conta.attiva ? "checked" : ""}><span>Conta le persone al box</span></label>
+      <span class="tiny muted">Ogni 2 minuti dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, SOPPALCO e Boiler. Le immagini restano nel Raspberry e si cancellano subito: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
     <div id="nvrEsito" aria-live="polite">${htmlNvrEsito()}</div>
     <div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nvrProva">Prova il collegamento</button><button type="button" class="btn sm ghost" data-act="nvrTogli">Dimentica i dati</button></div>
   </div>`;
@@ -4151,6 +4166,14 @@ function htmlNvrEsito() {
   if (!n || !n.ok) return "";
   return `<p class="small" style="margin:0 0 6px">${n.modello ? `NVR <b>${h(n.modello)}</b> · ` : ""}${n.telecamere.length} ${n.telecamere.length === 1 ? "telecamera" : "telecamere"}</p>${n.telecamere.length ? `<div class="lista">${n.telecamere.map((t) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(t.nome)}</b><span class="small muted">Canale ${Number(t.n) || ""}</span></div>${t.collegata === null ? "" : `<span class="badge ${t.collegata ? "ok" : "bad"}">${t.collegata ? "In linea" : "Scollegata"}</span>`}</div>`).join("")}</div>` : ""}`;
 }
+document.addEventListener("change", async (e) => {
+  const c = e.target;
+  if (!c || c.id !== "contaPersone") return;
+  c.disabled = true;
+  try { S.cache.conta = await api("contaPersone", { attiva: c.checked }); toast(c.checked ? "Conteggio acceso: il primo numero arriva tra pochi minuti" : "Conteggio spento"); }
+  catch (x) { c.checked = !c.checked; toast(x.message, true); }
+  c.disabled = false;
+});
 const nvrScrivi = (t, errore) => { const d = document.getElementById("nvrEsito"); if (d) d.innerHTML = `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>`; };
 moduliInvio.nvrSalva = async (f, d) => {
   const ip = String(d.ip || "").trim(), utente = String(d.utente || "").trim(), password = String(d.password || "");
