@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 30       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 31       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -505,7 +505,7 @@ class Server:
                 try:                                     # la WOD TV dice quanto e' grande la sua finestra (per la diagnostica)
                     m = json.loads(req.decode("utf-8") or "{}")
                     if m.get("p") in WODTV_PAGINE:
-                        FINESTRE[m["p"]] = (time.time(), int(m["w"]), int(m["h"]), str(m.get("d"))[:6])
+                        FINESTRE[m["p"]] = (time.time(), int(m["w"]), int(m["h"]), "%s, a %d" % (str(m.get("d"))[:6], int(m.get("x") or 0)))
                 except Exception:
                     pass
                 body, ctype, code = js({"ok": True})
@@ -1149,6 +1149,16 @@ def schermo_scelta(nuova=None):
     except Exception:
         return {}
 
+def _applica(uscite, modi):
+    """Cambia i modi indicati {uscita: [opzioni]} e rimette le TV affiancate (0, 1920, ...) nell'ordine di sempre, in un comando solo:
+    le finestre della WOD TV si aprono a 0 (orizzontale) e a 1920 (verticale)."""
+    args, x = [], 0
+    accese = [(n, u) for n, u in uscite.items() if u["acceso"] and n.startswith("HDMI")]
+    for n, u in sorted(accese, key=lambda k: (int((k[1]["pos"].split(",") or ["0"])[0] or 0), k[0])):
+        args += ["--output", n] + modi.get(n, []) + ["--pos", "%d,0" % x, "--transform", u["giro"], "--scale", "1"]
+        x += 1920 if u["giro"] in ("normal", "180") else 1080
+    return _randr(*args) if args else (1, "nessuna TV accesa")
+
 def _uscite_strette():
     """Le TV accese che adesso ricevono un formato diverso dal 16:9."""
     cod, testo = _randr()
@@ -1162,14 +1172,11 @@ def _uscite_strette():
 
 def forza_fullhd():
     """Ritorna {uscita: esito} per le TV non 16:9. Se la TV offre il Full HD si usa quello, altrimenti lo si impone."""
-    esiti = {}
-    for n, u in _uscite_strette().items():
-        x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
-        base = ["--output", n, "--pos", x + ",0", "--transform", u["giro"], "--scale", "1"]
-        modo = ["--mode", "1920x1080"] if "1920x1080" in u["modi"] else ["--custom-mode", "1920x1080@60"]
-        c, t = _randr(*(base + modo))
-        esiti[n] = ("ok " + modo[0][2:]) if not c else "non riuscito: " + t[:200]
-    return esiti
+    strette = _uscite_strette()
+    if not strette: return {}
+    modi = {n: (["--mode", "1920x1080"] if "1920x1080" in u["modi"] else ["--custom-mode", "1920x1080@60"]) for n, u in strette.items()}
+    c, t = _applica(leggi_schermi(_randr()[1]), modi)
+    return {n: ("ok " + modi[n][0][2:]) if not c else "non riuscito: " + t[:200] for n in strette}
 
 def _riapri_pagine():
     FINESTRE.clear()
@@ -1187,12 +1194,10 @@ def prova_fullhd():
 
 def togli_fullhd(perche="chiesto dall'app"):
     with SCHERMO_LOCK:
-        sc = schermo_scelta(); cod, testo = _randr(); fatti = []
-        for n, u in ({} if cod else leggi_schermi(testo)).items():
-            if n in (sc.get("uscite") or []) and u["modi"]:
-                x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
-                c, t = _randr("--output", n, "--mode", u["modi"][0], "--pos", x + ",0", "--transform", u["giro"], "--scale", "1")
-                fatti.append("%s: %s" % (n, u["modi"][0] if not c else t[:120]))
+        sc = schermo_scelta(); uscite = leggi_schermi(_randr()[1])
+        modi = {n: ["--mode", u["modi"][0]] for n, u in uscite.items() if n in (sc.get("uscite") or []) and u["modi"]}
+        c, t = _applica(uscite, modi) if modi else (0, "")
+        fatti = ["%s: %s" % (n, m[1] if not c else t[:120]) for n, m in modi.items()]
         schermo_scelta({})
         _riapri_pagine()
     log("schermo: tolto il Full HD imposto (%s)" % perche, ", ".join(fatti))
@@ -1219,13 +1224,10 @@ def sistema_schermi():
     cod, testo = _randr()
     if cod: raise RuntimeError(testo[:200])
     righe = ["prima:", stato_schermi(), ""]
-    for n, u in leggi_schermi(testo).items():
-        if not u["acceso"] or not n.startswith("HDMI"): continue
-        if "1920x1080" not in u["modi"]:
-            righe.append("%s: la TV non offre 1920x1080, lasciata com'e'" % n); continue
-        x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
-        c, t = _randr("--output", n, "--mode", "1920x1080", "--pos", x + ",0", "--transform", u["giro"], "--scale", "1")
-        righe.append("%s: %s" % (n, "Full HD applicato" if not c else "non riuscito: " + t[:200]))
+    uscite = leggi_schermi(testo)
+    modi = {n: ["--mode", "1920x1080"] for n, u in uscite.items() if "1920x1080" in u["modi"]}
+    c, t = _applica(uscite, modi)
+    righe.append("Full HD e posizioni applicati" if not c else "non riuscito: " + t[:200])
     FINESTRE.clear()
     _cmd(["pkill", "-x", "chromium"], 10)     # lo script della TV riapre le pagine da solo dopo 5 secondi
     time.sleep(35)
@@ -1634,7 +1636,7 @@ TV_REGIA = r"""<script>
     var m = W + 'x' + H;
     if (m !== ultima) { ultima = m; misura(); }
   }
-  function misura(){ fetch('/api/finestra', { method: 'POST', body: JSON.stringify({ p: location.pathname.replace(/\//g, ''), w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio }) }).catch(function(){}); }
+  function misura(){ fetch('/api/finestra', { method: 'POST', body: JSON.stringify({ p: location.pathname.replace(/\//g, ''), w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio, x: window.screenX }) }).catch(function(){}); }
   window.addEventListener('resize', riempi);
   riempi(); setInterval(riempi, 1500); setInterval(misura, 60000);
 })();
