@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 32       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 33       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -1312,7 +1312,7 @@ def diagnostica(tipo, race):
         return prova_fullhd()
     if tipo == "schermo:conferma":
         sc = schermo_scelta()
-        if not sc.get("modo"): raise ValueError("nessuna prova in corso")
+        if not sc.get("modo") and _uscite_strette(): raise ValueError("una TV non e' in 16:9: prima fai la prova")
         schermo_scelta({"modo": "fisso", "uscite": sc.get("uscite") or []})
         return "Full HD confermato: vale anche dopo i riavvii"
     if tipo == "schermo:originale":
