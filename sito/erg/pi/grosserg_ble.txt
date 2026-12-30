@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 31       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 32       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -1149,15 +1149,40 @@ def schermo_scelta(nuova=None):
     except Exception:
         return {}
 
+AVVIO_TV = os.path.expanduser("~/grosserg-tv.sh")
+
+def _ordine_tv(uscite):
+    """[(uscita, dati, x)] delle TV accese: prima l'orizzontale (x 0), poi la verticale, come le apre lo script di avvio delle TV."""
+    vert = "HDMI-A-2"
+    try:
+        with open(AVVIO_TV) as f:
+            m = re.search(r'^PORTA_VERT="([\w-]+)"', f.read(), re.M)
+        if m: vert = m.group(1)
+    except OSError:
+        pass
+    r, x = [], 0
+    for n, u in sorted(((n, u) for n, u in uscite.items() if u["acceso"] and n.startswith("HDMI")), key=lambda k: (k[0] == vert, k[0])):
+        r.append((n, u, x)); x += 1920 if u["giro"] in ("normal", "180") else 1080
+    return r
+
+def _fuori_posto(uscite):
+    return [n for n, u, x in _ordine_tv(uscite) if u["pos"] != "%d,0" % x]
+
 def _applica(uscite, modi):
     """Cambia i modi indicati {uscita: [opzioni]} e rimette le TV affiancate (0, 1920, ...) nell'ordine di sempre, in un comando solo:
     le finestre della WOD TV si aprono a 0 (orizzontale) e a 1920 (verticale)."""
-    args, x = [], 0
-    accese = [(n, u) for n, u in uscite.items() if u["acceso"] and n.startswith("HDMI")]
-    for n, u in sorted(accese, key=lambda k: (int((k[1]["pos"].split(",") or ["0"])[0] or 0), k[0])):
+    args = []
+    for n, u, x in _ordine_tv(uscite):
         args += ["--output", n] + modi.get(n, []) + ["--pos", "%d,0" % x, "--transform", u["giro"], "--scale", "1"]
-        x += 1920 if u["giro"] in ("normal", "180") else 1080
-    return _randr(*args) if args else (1, "nessuna TV accesa")
+    if not args: return 1, "nessuna TV accesa"
+    c, t = _randr(*args)
+    for _ in range(4):
+        if c: break
+        time.sleep(1.5)
+        adesso = leggi_schermi(_randr()[1])
+        if not _fuori_posto(adesso): break
+        _randr(*[a for n, u, x in _ordine_tv(adesso) for a in ("--output", n, "--pos", "%d,0" % x)])
+    return c, t
 
 def _uscite_strette():
     """Le TV accese che adesso ricevono un formato diverso dal 16:9."""
@@ -1211,7 +1236,12 @@ def guardiano_schermo():
             sc = schermo_scelta()
             if sc.get("modo") == "prova" and time.time() > sc.get("fino", 0): togli_fullhd("prova non confermata")
             elif sc.get("modo") == "fisso":
-                with SCHERMO_LOCK: esiti = forza_fullhd()
+                with SCHERMO_LOCK:
+                    esiti = forza_fullhd()
+                    if not esiti:
+                        adesso = leggi_schermi(_randr()[1])
+                        if len(_ordine_tv(adesso)) > 1 and _fuori_posto(adesso):
+                            c, t = _applica(adesso, {}); esiti = {"posizioni": "ok" if not c else t[:120]}
                 if esiti:
                     log("schermo: Full HD rimesso", esiti)
                     if any(v.startswith("ok") for v in esiti.values()): _riapri_pagine()
