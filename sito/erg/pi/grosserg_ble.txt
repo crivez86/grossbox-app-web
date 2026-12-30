@@ -13,9 +13,9 @@ Poi apri nel browser del Raspberry:  http://localhost:8080
 Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avvio).
 """
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
-import shutil, subprocess, threading, urllib.error, urllib.request
+import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 29       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 30       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -1104,6 +1104,116 @@ def stato_schermi():
     if not FINESTRE: righe.append("  (le pagine non l'hanno ancora detta)")
     return "\n".join(righe)
 
+def leggi_edid():
+    """Chiede alle TV la loro carta d'identita' (EDID) sul cavo HDMI: se non risponde nessuno, cavo o TV non si fanno riconoscere."""
+    import fcntl
+    righe = []
+    try:
+        for d in sorted(os.listdir("/sys/class/drm")):
+            if "-HDMI-" in d:
+                with open("/sys/class/drm/%s/status" % d) as f: st = f.read().strip()
+                with open("/sys/class/drm/%s/edid" % d, "rb") as f: n = len(f.read())
+                righe.append("  %s: %s, carta d'identita' %s" % (d.split("-", 1)[1], st, "letta (%d byte)" % n if n else "NON letta"))
+    except OSError as e:
+        righe.append("  uscite: %s" % e)
+    for n in sorted(x for x in os.listdir("/dev") if re.match(r"^i2c-\d+$", x)):
+        try:
+            fd = os.open("/dev/" + n, os.O_RDWR)
+            try:
+                fcntl.ioctl(fd, 0x0703, 0x50); os.write(fd, b"\0"); b = os.read(fd, 128)
+            finally:
+                os.close(fd)
+        except OSError as e:
+            if e.errno == 13: righe.append("  %s: senza permesso" % n)
+            continue
+        if b[:8] == b"\0\xff\xff\xff\xff\xff\xff\0":
+            nome = ""
+            for i in (54, 72, 90, 108):
+                if b[i:i + 4] == b"\0\0\0\xfc": nome = b[i + 5:i + 18].decode("ascii", "replace").strip()
+            righe.append("  %s: adesso risponde una TV: %s" % (n, nome or "senza nome"))
+    return "\n".join(righe)
+
+# Full HD imposto: per le TV che non si fanno riconoscere (senza EDID il Raspberry userebbe 1024x768, con le barre nere).
+# Prima in prova: se non viene confermato torna da solo com'era. Una volta confermato vale sempre, anche dopo i riavvii.
+SCHERMO_PATH = os.path.join(HERE, "schermo.json")
+PROVA_SEC = 45 * 60
+SCHERMO_LOCK = threading.Lock()
+
+def schermo_scelta(nuova=None):
+    if nuova is not None:
+        with open(SCHERMO_PATH + ".nuovo", "w") as f: json.dump(nuova, f)
+        os.replace(SCHERMO_PATH + ".nuovo", SCHERMO_PATH)
+        return nuova
+    try:
+        with open(SCHERMO_PATH) as f: return json.load(f)
+    except Exception:
+        return {}
+
+def _uscite_strette():
+    """Le TV accese che adesso ricevono un formato diverso dal 16:9."""
+    cod, testo = _randr()
+    if cod: raise RuntimeError(testo[:200])
+    r = {}
+    for n, u in leggi_schermi(testo).items():
+        try: w, h = (int(x) for x in u["modo"].split("x"))
+        except ValueError: continue               # modo imposto da noi: non e' nell'elenco della TV
+        if u["acceso"] and n.startswith("HDMI") and abs(w / h - 16 / 9) > 0.02: r[n] = u
+    return r
+
+def forza_fullhd():
+    """Ritorna {uscita: esito} per le TV non 16:9. Se la TV offre il Full HD si usa quello, altrimenti lo si impone."""
+    esiti = {}
+    for n, u in _uscite_strette().items():
+        x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
+        base = ["--output", n, "--pos", x + ",0", "--transform", u["giro"], "--scale", "1"]
+        modo = ["--mode", "1920x1080"] if "1920x1080" in u["modi"] else ["--custom-mode", "1920x1080@60"]
+        c, t = _randr(*(base + modo))
+        esiti[n] = ("ok " + modo[0][2:]) if not c else "non riuscito: " + t[:200]
+    return esiti
+
+def _riapri_pagine():
+    FINESTRE.clear()
+    _cmd(["pkill", "-x", "chromium"], 10)
+
+def prova_fullhd():
+    with SCHERMO_LOCK:
+        esiti = forza_fullhd()
+        if not esiti: return "Tutte le TV sono gia' in 16:9.\n" + stato_schermi()
+        if not any(v.startswith("ok") for v in esiti.values()): raise RuntimeError("; ".join("%s %s" % x for x in esiti.items()))
+        schermo_scelta({"modo": "prova", "fino": time.time() + PROVA_SEC, "uscite": sorted(esiti)})
+        _riapri_pagine()
+    time.sleep(35)
+    return "in prova per %d minuti: %s\n%s" % (PROVA_SEC // 60, ", ".join("%s %s" % x for x in esiti.items()), stato_schermi())
+
+def togli_fullhd(perche="chiesto dall'app"):
+    with SCHERMO_LOCK:
+        sc = schermo_scelta(); cod, testo = _randr(); fatti = []
+        for n, u in ({} if cod else leggi_schermi(testo)).items():
+            if n in (sc.get("uscite") or []) and u["modi"]:
+                x = "1920" if int((u["pos"].split(",") or ["0"])[0] or 0) > 0 else "0"
+                c, t = _randr("--output", n, "--mode", u["modi"][0], "--pos", x + ",0", "--transform", u["giro"], "--scale", "1")
+                fatti.append("%s: %s" % (n, u["modi"][0] if not c else t[:120]))
+        schermo_scelta({})
+        _riapri_pagine()
+    log("schermo: tolto il Full HD imposto (%s)" % perche, ", ".join(fatti))
+    return "tolto: " + (", ".join(fatti) or "nessuna uscita da cambiare")
+
+def guardiano_schermo():
+    """All'avvio e ogni minuto: tiene il Full HD se e' confermato, e chiude da solo la prova non confermata."""
+    time.sleep(20)
+    while True:
+        try:
+            sc = schermo_scelta()
+            if sc.get("modo") == "prova" and time.time() > sc.get("fino", 0): togli_fullhd("prova non confermata")
+            elif sc.get("modo") == "fisso":
+                with SCHERMO_LOCK: esiti = forza_fullhd()
+                if esiti:
+                    log("schermo: Full HD rimesso", esiti)
+                    if any(v.startswith("ok") for v in esiti.values()): _riapri_pagine()
+        except Exception as e:
+            log("schermo:", e)
+        time.sleep(60)
+
 def sistema_schermi():
     """Rimette ogni TV accesa in Full HD 16:9, senza cambiare giro e ordine, e riapre le pagine."""
     cod, testo = _randr()
@@ -1163,7 +1273,18 @@ def diagnostica(tipo, race):
     if tipo == "rete":
         return diagnostica_rete()
     if tipo == "schermo":
-        return stato_schermi()
+        sc = schermo_scelta()
+        return stato_schermi() + "\nriconoscimento:\n" + leggi_edid() + "\nFull HD imposto: " + (
+            "in prova ancora %d minuti" % max(0, (sc.get("fino", 0) - time.time()) // 60) if sc.get("modo") == "prova" else "si'" if sc.get("modo") else "no")
+    if tipo == "schermo:prova":
+        return prova_fullhd()
+    if tipo == "schermo:conferma":
+        sc = schermo_scelta()
+        if not sc.get("modo"): raise ValueError("nessuna prova in corso")
+        schermo_scelta({"modo": "fisso", "uscite": sc.get("uscite") or []})
+        return "Full HD confermato: vale anche dopo i riavvii"
+    if tipo == "schermo:originale":
+        return togli_fullhd()
     if tipo == "schermo:fullhd":
         return sistema_schermi()
     if tipo == "wifi":
@@ -1643,6 +1764,7 @@ async def main():
     if not a.senza_cloud:
         await asyncio.get_running_loop().run_in_executor(None, ripara_pagine)
         srv.cloud = Cloud(cfg, race)
+        threading.Thread(target=guardiano_schermo, daemon=True).start()
         asyncio.create_task(srv.cloud.run())
     log("GrossErg versione %d" % VERSIONE)
     while True:
