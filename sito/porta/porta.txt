@@ -35,6 +35,7 @@ import getpass
 import glob
 import http.client
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -52,6 +53,7 @@ import time
 import urllib.error
 import urllib.request
 import wave
+import xml.etree.ElementTree as ET
 
 CARTELLA = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(CARTELLA, "config.json")
@@ -60,7 +62,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 20       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 21       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -702,6 +704,8 @@ def diagnostica(tipo):
         return prova_voce()
     if tipo.startswith("bt:"):
         return diag_bt(tipo[3:])
+    if tipo.startswith("nvr:"):
+        return diag_nvr(tipo[4:])
     if tipo in ("foto:INFO", "foto:ATTIVA"):
         return foto_impostazioni(tipo == "foto:ATTIVA")
     if re.match(r"^foto:Q\d{12}$", tipo):
@@ -829,12 +833,203 @@ def foto_accessi(numeri, giorni=60, per_codice=4):
     return "\n".join(righe) or "nessun codice valido"
 
 
+# ── NVR delle telecamere (dalla versione 21): sola lettura ──
+# Indirizzo, utente e password si scrivono nell'app (Altro -> Porta d'ingresso, solo admin). Il telefono li cifra con una
+# chiave usa e getta creata qui: il server trasporta solo il testo cifrato, che si apre soltanto su questo Raspberry.
+# Restano in nvr.json, leggibile solo dall'utente del Raspberry. Dall'NVR si leggono elenco telecamere e foto del momento.
+NVR_FILE = os.path.join(CARTELLA, "nvr.json")
+NVR_CHIAVE = {"pem": b"", "il": 0}
+NVR_CHIAVE_DURA = 600
+
+
+class _DigestUnaVolta(urllib.request.HTTPDigestAuthHandler):
+    """Una sola prova con la password: quella di Python insiste 5 volte e l'NVR bloccherebbe l'accesso."""
+    def http_error_401(self, req, fp, code, msg, headers):
+        if req.has_header(self.auth_header) or self.auth_header in req.unredirected_hdrs:
+            return None
+        return super().http_error_401(req, fp, code, msg, headers)
+
+
+class Nvr:
+    def __init__(self, cfg):
+        self.base = "http://%s" % cfg["ip"]
+        mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        mgr.add_password(None, self.base, cfg["utente"], cfg["password"])
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _DigestUnaVolta(mgr))
+
+    def leggi(self, percorso, attesa=15, massimo=6000000):
+        try:
+            with self.opener.open(urllib.request.Request(self.base + percorso, method="GET"), timeout=attesa) as r:
+                return r.read(massimo)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise PermissionError("l'NVR rifiuta utente o password")
+            raise RuntimeError("l'NVR risponde con errore %s" % e.code)
+        except (OSError, http.client.HTTPException) as e:
+            raise RuntimeError("l'NVR non risponde (%s): controlla l'indirizzo" % (getattr(e, "reason", None) or e.__class__.__name__))
+
+    def xml(self, percorso):
+        try:
+            return ET.fromstring(self.leggi(percorso))
+        except ET.ParseError:
+            raise RuntimeError("risposta dell'NVR non leggibile")
+
+
+def _figlio(nodo, nome):
+    for x in nodo.iter():
+        if x.tag.rsplit("}", 1)[-1] == nome:
+            return (x.text or "").strip()
+    return ""
+
+
+def _nodi(radice, nome):
+    return [x for x in radice.iter() if x.tag.rsplit("}", 1)[-1] == nome]
+
+
+def nvr_telecamere(nvr):
+    """Elenco delle telecamere: [(numero, nome, collegata o None se non si sa)]."""
+    try:
+        canali = [(int(_figlio(c, "id")), _figlio(c, "name")) for c in
+                  _nodi(nvr.xml("/ISAPI/ContentMgmt/InputProxy/channels"), "InputProxyChannel")]
+    except PermissionError:
+        raise
+    except (RuntimeError, ValueError):   # un utente con la sola visione live può non leggere l'elenco completo
+        canali = []
+    if not canali:
+        visti = {}
+        for c in _nodi(nvr.xml("/ISAPI/Streaming/channels"), "StreamingChannel"):
+            n = _figlio(c, "id")
+            if n.isdigit() and int(n) > 100:
+                visti.setdefault(int(n) // 100, _figlio(c, "channelName"))
+        canali = sorted(visti.items())
+    stato = {}
+    try:
+        for c in _nodi(nvr.xml("/ISAPI/ContentMgmt/InputProxy/channels/status"), "InputProxyChannelStatus"):
+            stato[int(_figlio(c, "id"))] = _figlio(c, "online") == "true"
+    except (RuntimeError, PermissionError, ValueError):
+        pass
+    return [(n, nome or "Telecamera %d" % n, stato.get(n)) for n, nome in canali[:32]]
+
+
+def nvr_foto(nvr, numero, flussi=("01", "02")):
+    """La foto del momento: flusso principale, o quello leggero se la prima manca o pesa troppo."""
+    errore = "nessuna foto"
+    for flusso in flussi:
+        for strada in ("/ISAPI/Streaming/channels/%d%s/picture", "/ISAPI/ContentMgmt/StreamingProxy/channels/%d%s/picture"):
+            try:
+                dati = nvr.leggi(strada % (numero, flusso), attesa=20)
+            except RuntimeError as e:
+                errore = str(e)
+                continue
+            if dati[:3] != b"\xff\xd8\xff":
+                errore = "non e' una foto JPEG"
+            elif len(dati) > 1500000:
+                errore = "foto troppo pesante"
+            else:
+                return dati
+    raise RuntimeError(errore)
+
+
+def _openssl(args, dati=None):
+    try:
+        r = subprocess.run(["openssl"] + args, input=dati, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError("openssl non disponibile sul Raspberry")
+    if r.returncode != 0:
+        raise RuntimeError("cifratura non riuscita: riapri la pagina e riprova")
+    return r.stdout
+
+
+def nvr_salva(cifrato):
+    pem, il = NVR_CHIAVE["pem"], NVR_CHIAVE["il"]
+    NVR_CHIAVE.update(pem=b"", il=0)   # una chiave vale per un solo invio
+    if not pem or time.time() - il > NVR_CHIAVE_DURA:
+        raise RuntimeError("chiave scaduta: premi di nuovo Salva")
+    f = os.path.join(CARTELLA, "nvr-chiave.tmp")
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as x:
+            x.write(pem)
+        chiaro = _openssl(["pkeyutl", "-decrypt", "-inkey", f, "-pkeyopt", "rsa_padding_mode:oaep",
+                           "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"], base64.b64decode(cifrato))
+    finally:
+        os.remove(f)
+    try:
+        ip, utente, password = json.loads(chiaro.decode("utf-8"))
+        ip = str(ipaddress.IPv4Address(str(ip)))
+    except ValueError:
+        raise RuntimeError("dati non validi") from None
+    if not ipaddress.ip_address(ip).is_private or ipaddress.ip_address(ip).is_loopback or not utente or not password:
+        raise RuntimeError("servono un indirizzo della rete interna, l'utente e la password")
+    if not (str(utente) + str(password)).isascii():
+        raise RuntimeError("utente e password dell'NVR non possono avere lettere accentate")
+    cfg = {"ip": ip, "utente": str(utente), "password": str(password)}
+    testo = nvr_prova(cfg)      # se non entra, i dati non si salvano
+    scrivi(NVR_FILE, cfg)
+    return testo
+
+
+def nvr_prova(cfg):
+    nvr = Nvr(cfg)
+    modello = _figlio(nvr.xml("/ISAPI/System/deviceInfo"), "model")
+    tele = nvr_telecamere(nvr)
+    return json.dumps({"ok": True, "ip": cfg["ip"], "utente": cfg["utente"], "modello": modello,
+                       "telecamere": [{"n": n, "nome": nome, "collegata": c} for n, nome, c in tele]}, ensure_ascii=False)
+
+
+def diag_nvr(cosa):
+    if cosa == "CHIAVE":
+        pem = _openssl(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+        pubblica = _openssl(["pkey", "-pubout", "-outform", "DER"], pem)
+        NVR_CHIAVE.update(pem=pem, il=time.time())
+        return json.dumps({"chiave": base64.b64encode(pubblica).decode("ascii")})
+    if cosa.startswith("SALVA="):
+        return nvr_salva(cosa[6:])
+    if cosa == "TOGLI":
+        if os.path.exists(NVR_FILE):
+            os.remove(NVR_FILE)
+        return json.dumps({"tolto": True})
+    cfg = leggi(NVR_FILE, None)
+    if not cfg:
+        raise RuntimeError("NVR non ancora collegato: inserisci utente e password")
+    if cosa == "PROVA":
+        return nvr_prova(cfg)
+    if cosa == "FOTO":
+        nvr, chiave = Nvr(cfg), leggi(CONFIG, {}).get("chiave", "")
+        righe = []
+        for n, nome, collegata in nvr_telecamere(nvr):
+            if collegata is False:
+                righe.append("%d %s: scollegata" % (n, nome))
+                continue
+            try:
+                def manda(dati):
+                    chiama_app({"azione": "portaFoto", "chiave": chiave, "numero": "NVR%d" % n, "ora": iso_locale(time.time())[:25],
+                                "nome": nome[:40], "foto": base64.b64encode(dati).decode("ascii")}, attesa=90)
+                dati = nvr_foto(nvr, n)
+                try:
+                    manda(dati)
+                except RuntimeError:   # foto grande non accettata: si riprova con quella leggera
+                    dati = nvr_foto(nvr, n, ("02",))
+                    manda(dati)
+                righe.append("%d %s: foto mandata all'app (%d KB)" % (n, nome, len(dati) // 1024))
+            except PermissionError:
+                raise
+            except Exception as e:
+                righe.append("%d %s: foto non mandata (%s)" % (n, nome, e))
+        return "\n".join(righe) or "nessuna telecamera"
+    raise ValueError("voce NVR sconosciuta")
+
+
 def esegui_diag(d):
     tipo = str(d.get("tipo") or "")
     try:
         testo, ok = diagnostica(tipo), True
     except Exception as e:
+        if tipo.startswith("nvr:") and not isinstance(e, (RuntimeError, PermissionError)):
+            e = RuntimeError("errore imprevisto (%s)" % e.__class__.__name__)   # il testo potrebbe contenere la password
         testo, ok = "errore: %r" % e, False
+    if tipo.startswith("nvr:SALVA="):
+        tipo = "nvr:SALVA"   # i dati di accesso, anche se cifrati, non vanno nel registro
     log("Diagnostica dall'app: %s %s" % (tipo, "fatta" if ok else "non riuscita"))
     DIAG["risposta"] = {"id": d.get("id"), "tipo": tipo, "ok": ok, "testo": str(testo)[-30000:]}
     DIAG["in_corso"] = False

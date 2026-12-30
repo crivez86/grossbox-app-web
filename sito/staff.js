@@ -3893,6 +3893,7 @@ schermi.porta = {
       </div>
       ${htmlAperturaApp(p)}
       ${htmlVocePorta(p)}
+      ${htmlNvr(p)}
       ${htmlApStato(p.ap)}
       ${p.inAttesa ? `<div class="card" style="gap:10px"><h3 style="margin:0">Conferma il Raspberry</h3>
         <span class="small">Il Raspberry${p.inAttesa.nome ? ` «${h(p.inAttesa.nome)}»` : ""} chiede di collegarsi. Scrivi il codice di 6 caratteri che vedi sul suo schermo.</span>
@@ -4086,7 +4087,7 @@ function htmlCasseBt() {
 }
 const btScrivi = (t, errore) => { const d = document.getElementById("btEsito"); if (d) d.innerHTML = `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>`; };
 // manda la richiesta al Raspberry e aspetta la risposta (fino a circa due minuti)
-async function btChiedi(tipo) {
+async function btChiedi(tipo) {   // la usano anche le telecamere (nvr:…)
   const { richiesta } = await api("diagChiedi", { pi: "porta", tipo });
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 3000));
@@ -4126,6 +4127,56 @@ azioni.btTogli = (el) => esegui(el, async () => {
     S.cache.casseBt = null; toast("Cassa dimenticata");
     if (S.schermo === "porta") ridisegna();
   } catch (e) { btScrivi(e.message, true); }
+});
+// ── telecamere (NVR): i dati di accesso si cifrano qui e li può aprire solo il Raspberry della porta (versione 21) ──
+function htmlNvr(p) {
+  if (!admin() || !p.collegata) return "";
+  const n = S.cache.nvr;
+  const testa = `<div class="riga tra"><h3 style="margin:0">Telecamere (NVR)</h3>${n ? `<span class="badge ${n.ok ? "ok" : "warn"}">${n.ok ? "Collegato" : "Non collegato"}</span>` : ""}</div>`;
+  if (Number(p.versionePi) < 21) return `<div class="card" style="gap:8px">${testa}<span class="small muted">Il Raspberry si sta aggiornando: riapri questa pagina tra qualche minuto.</span></div>`;
+  return `<div class="card" style="gap:10px">${testa}
+    <span class="small">Il Raspberry della porta legge le telecamere del box, senza cambiare nulla sull'NVR. Usa un utente dell'NVR con la sola visione dal vivo, non l'amministratore.</span>
+    <form class="form" data-form="nvrSalva" autocomplete="off">
+      <label class="campo">Indirizzo dell'NVR<input name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
+      <label class="campo">Nome utente<input name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label class="campo">Password<input type="password" name="password" required maxlength="64" autocomplete="new-password"></label>
+      <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva e collega</button></form>
+    <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
+    <div id="nvrEsito" aria-live="polite">${htmlNvrEsito()}</div>
+    <div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nvrProva">Prova il collegamento</button><button type="button" class="btn sm ghost" data-act="nvrTogli">Dimentica i dati</button></div>
+  </div>`;
+}
+function htmlNvrEsito() {
+  const n = S.cache.nvr;
+  if (!n || !n.ok) return "";
+  return `<p class="small" style="margin:0 0 6px">${n.modello ? `NVR <b>${h(n.modello)}</b> · ` : ""}${n.telecamere.length} ${n.telecamere.length === 1 ? "telecamera" : "telecamere"}</p>${n.telecamere.length ? `<div class="lista">${n.telecamere.map((t) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(t.nome)}</b><span class="small muted">Canale ${Number(t.n) || ""}</span></div>${t.collegata === null ? "" : `<span class="badge ${t.collegata ? "ok" : "bad"}">${t.collegata ? "In linea" : "Scollegata"}</span>`}</div>`).join("")}</div>` : ""}`;
+}
+const nvrScrivi = (t, errore) => { const d = document.getElementById("nvrEsito"); if (d) d.innerHTML = `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>`; };
+moduliInvio.nvrSalva = async (f, d) => {
+  const ip = String(d.ip || "").trim(), utente = String(d.utente || "").trim(), password = String(d.password || "");
+  // eslint-disable-next-line no-control-regex
+  if (!/^[\x20-\x7e]+$/.test(utente + password)) throw new Error("Utente e password non possono avere lettere accentate o emoji.");
+  const testo = new TextEncoder().encode(JSON.stringify([ip, utente, password]));
+  if (testo.length > 190) throw new Error("Utente e password sono troppo lunghi.");
+  nvrScrivi("Preparo il collegamento con il Raspberry…");
+  try {
+    const { chiave } = JSON.parse(await btChiedi("nvr:CHIAVE"));
+    const k = await crypto.subtle.importKey("spki", Uint8Array.from(atob(chiave), (c) => c.charCodeAt(0)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+    const cifrato = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, k, testo))));
+    nvrScrivi("Il Raspberry prova ad entrare nell'NVR…");
+    S.cache.nvr = JSON.parse(await btChiedi(`nvr:SALVA=${cifrato}`));
+  } catch (e) { nvrScrivi(""); throw e; }
+  if (f.elements.password) f.elements.password.value = "";
+  toast("NVR collegato");
+  if (S.schermo === "porta") ridisegna();
+};
+azioni.nvrProva = (el) => esegui(el, async () => {
+  nvrScrivi("Chiedo al Raspberry…");
+  try { S.cache.nvr = JSON.parse(await btChiedi("nvr:PROVA")); if (S.schermo === "porta") ridisegna(); } catch (e) { nvrScrivi(e.message, true); }
+});
+azioni.nvrTogli = (el) => esegui(el, async () => {
+  if (!(await conferma("Dimenticare i dati dell'NVR?", "Il Raspberry cancella indirizzo, utente e password e non legge più le telecamere.", "Dimentica"))) return;
+  try { await btChiedi("nvr:TOGLI"); S.cache.nvr = null; toast("Dati dell'NVR cancellati"); if (S.schermo === "porta") ridisegna(); } catch (e) { nvrScrivi(e.message, true); }
 });
 document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "voceVol") { const s = document.getElementById("voceVolTxt"); if (s) s.textContent = `${e.target.value}%`; }
