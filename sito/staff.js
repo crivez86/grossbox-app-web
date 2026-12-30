@@ -4137,8 +4137,8 @@ function htmlNvr(p) {
   return `<div class="card" style="gap:10px">${testa}
     <span class="small">Il Raspberry della porta legge le telecamere del box, senza cambiare nulla sull'NVR. Usa un utente dell'NVR con la sola visione dal vivo, non l'amministratore.</span>
     <form class="form" data-form="nvrSalva" autocomplete="off">
-      <label class="campo">Indirizzo dell'NVR<input name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
-      <label class="campo">Nome utente<input name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label class="campo">Indirizzo dell'NVR<input type="text" name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
+      <label class="campo">Nome utente<input type="text" name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
       <label class="campo">Password<input type="password" name="password" required maxlength="64" autocomplete="new-password"></label>
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva e collega</button></form>
     <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
