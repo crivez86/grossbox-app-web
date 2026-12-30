@@ -62,7 +62,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 23       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 24       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1013,7 +1013,11 @@ OCCHI_SHA = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
 CONTA = {"attiva": False, "stato": "spenta", "ultimi": [], "lock": threading.Lock(), "sveglia": threading.Event()}
 CONTA_OGNI = 120
 CONTA_DALLE, CONTA_ALLE = 5 * 60 + 30, 23 * 60
-CONTA_RIQUADRI = {4: (3, 2), 11: (3, 2), 5: (2, 2), 1: (2, 1), 9: (2, 1)}   # telecamera -> in quanti pezzi si guarda
+# telecamera -> in quanti pezzi si guarda (dopo averla girata), di quanto si gira (somma di 1 = com'è, 2 = 90 gradi in senso
+# antiorario, 4 = 90 gradi in senso orario) e soglia in centesimi. INT1 e BOX INGRESSO sono montate ruotate: senza
+# raddrizzarle le persone sembrano sdraiate e non si riconoscono.
+CONTA_RIQUADRI = {4: (3, 2, 1, 40), 11: (3, 2, 1, 40), 5: (2, 2, 2, 60), 10: (1, 1, 7, 50), 1: (2, 1, 1, 40), 9: (2, 1, 1, 40)}
+IGNORA_INT1 = [(.53, .02), (.65, .02), (.65, .19), (.53, .19)]   # soffiatore giallo e dischi: scambiati per una persona
 # corridoio davanti al bagno: lo conta INT1; dalla PTZ si vede solo in parte e lì non si conta
 CORRIDOIO_INT1 = [(.25, .33), (.45, .33), (.53, .62), (.55, .97), (.24, .97)]
 CORRIDOIO_PTZ = [(0, .35), (.16, .60), (.25, .61), (.30, .78), (.50, .90), (.60, 1.01), (0, 1.01)]
@@ -1036,13 +1040,22 @@ def pezzo(im, soglia):
     v = p[:, 4] * p[:, 5]; k = v > soglia
     c, d = (p[k, :2] + g[k]) * st[k], np.exp(p[k, 2:4]) * st[k]
     return np.concatenate((c - d / 2, c + d / 2), 1) / r, v[k]
-def vedi(im, nx, ny, soglia, m=.06):
+def riquadri(im, nx, ny, soglia, m=.06):
     B, S = [], []
     for j in range(ny):
         for i in range(nx):
             q = [int(max(0, i / nx - m) * im.width), int(max(0, j / ny - m) * im.height),
                  int(min(1, (i + 1) / nx + m) * im.width), int(min(1, (j + 1) / ny + m) * im.height)]
             b, v = pezzo(im.crop(q), soglia); B.append(b + [q[0], q[1], q[0], q[1]]); S.append(v)
+    return np.concatenate(B), np.concatenate(S)
+def vedi(im, nx, ny, giri, soglia):
+    B, S, W, H = [], [], im.width, im.height
+    for bit, gradi in ((1, 0), (2, 90), (4, 270)):
+        if not giri & bit: continue
+        b, v = riquadri(im.rotate(gradi, expand=True) if gradi else im, nx, ny, soglia)
+        x0, y0, x1, y1 = b.T     # si torna alle misure dell'immagine com'era
+        b = b if not gradi else np.stack((W - y1, x0, W - y0, x1) if gradi == 90 else (y0, H - x1, y1, H - x0), 1)
+        B.append(b); S.append(v)
     b, v = np.concatenate(B), np.concatenate(S); resto, out = list(np.argsort(-v)), []
     area = lambda z: max(1e-6, (z[2] - z[0]) * (z[3] - z[1]))
     while resto:
@@ -1054,10 +1067,10 @@ def vedi(im, nx, ny, soglia, m=.06):
     return [[round(float(v[i]), 2)] + [round(float(x), 4) for x in b[i] / [im.width, im.height, im.width, im.height]] for i in out]
 ris, t0 = {}, time.time()
 while True:
-    t = sys.stdin.buffer.read(16)
-    if len(t) < 16: break
-    n, nx, ny, lung = struct.unpack(">4I", t)
-    try: ris[n] = vedi(Image.open(io.BytesIO(sys.stdin.buffer.read(lung))).convert("RGB"), nx, ny, .4)
+    t = sys.stdin.buffer.read(24)
+    if len(t) < 24: break
+    n, nx, ny, giri, soglia, lung = struct.unpack(">6I", t)
+    try: ris[n] = vedi(Image.open(io.BytesIO(sys.stdin.buffer.read(lung))).convert("RGB"), nx, ny, giri, soglia / 100)
     except Exception as e: ris[n] = None
 print(json.dumps({"viste": ris, "secondi": round(time.time() - t0, 1)}))
 """
@@ -1102,13 +1115,19 @@ def conta_zone(viste):
     def punti(n, y_centro=False):
         v = viste.get(n)
         return None if v is None else [((a + c) / 2, (b + d) / 2 if y_centro else d) for _, a, b, c, d in v]
-    ptz, box3, int1, sopp, boiler = punti(4), punti(11), punti(5, True), punti(1), punti(9, True)
+    ptz, box3, int1, sopp, boiler, ingresso = punti(4), punti(11), punti(5, True), punti(1), punti(9, True), punti(10, True)
+    if int1 is not None:
+        int1 = [p for p in int1 if not _dentro(p[0], p[1], IGNORA_INT1)]
+    # corridoio e ingresso: BOX INGRESSO e INT1 ne vedono una parte in comune, quindi vale quella che ne conta di più
+    corr = [len(ingresso)] if ingresso is not None else []
+    if int1 is not None:
+        corr.append(sum(_dentro(x, y, CORRIDOIO_INT1) for x, y in int1))
     sala = [len(x) for x in (
         None if ptz is None else [p for p in ptz if not _dentro(p[0], p[1], CORRIDOIO_PTZ)],
         None if box3 is None else [p for p in box3 if not (p[0] < .33 and p[1] < .15)],     # lì si vede il soppalco
         None if int1 is None else [p for p in int1 if p[0] > .5 and not _dentro(p[0], p[1], CORRIDOIO_INT1)]) if x is not None]
     return {"sala": max(sala) if sala and (ptz is not None or box3 is not None) else None,
-            "corridoio": None if int1 is None else sum(_dentro(x, y, CORRIDOIO_INT1) for x, y in int1),
+            "corridoio": max(corr) if corr else None,
             "soppalco": None if sopp is None else sum(not (x > .55 and y < .17) for x, y in sopp),   # in alto a destra si vede la sala
             "divano": None if boiler is None else sum(y > .3 for _, y in boiler)}                    # più in alto: vogatori, contati nella sala
 

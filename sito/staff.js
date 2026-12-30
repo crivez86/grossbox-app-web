@@ -94,14 +94,14 @@ function htmlAlBoxScheda() {
     ${icona("chev", "chev")}</div></div>`;
 }
 // quante persone vedono le telecamere (solo admin): il Raspberry conta e manda solo i numeri, mai le immagini
-const ZONE_CAMERE = [["sala", "Sala"], ["corridoio", "Corridoio"], ["soppalco", "Soppalco"], ["divano", "Zona divano"]];
+const ZONE_CAMERE = [["sala", "Sala"], ["corridoio", "Ingresso e corridoio"], ["soppalco", "Soppalco"], ["divano", "Zona divano"]];
 function htmlCamere(c) {
   if (!admin() || !c) return "";
   const testa = (x) => `<div class="riga tra" style="align-items:center"><div><div class="small muted">Viste dalle telecamere</div>${x}</div></div>`;
   if (c.totale === null) return `<div class="card" style="gap:8px">${testa('<b style="font-size:20px">In attesa del primo conteggio</b>')}</div>`;
   return `<div class="card" style="gap:10px">${testa(`<b style="font-size:26px">${c.totale ? `Circa ${c.totale} ${c.totale === 1 ? "persona" : "persone"}` : "Nessuno"}</b>`)}
     <dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>
-    <span class="tiny muted">Contate alle ${h(c.ora)}, ogni 2 minuti. È una stima: bagni, spogliatoi e ingresso non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
+    <span class="tiny muted">Contate alle ${h(c.ora)}, ogni 2 minuti. È una stima: bagni e spogliatoi non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
 }
 schermi.alBox = {
   titolo: "Al box adesso", tab: "oggi", indietro: "oggi",
@@ -4156,7 +4156,7 @@ function htmlNvr(p) {
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva e collega</button></form>
     <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
     ${Number(p.versionePi) >= 23 && S.cache.conta ? `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="contaPersone" ${S.cache.conta.attiva ? "checked" : ""}><span>Conta le persone al box</span></label>
-      <span class="tiny muted">Ogni 2 minuti dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, SOPPALCO e Boiler. Le immagini restano nel Raspberry e si cancellano subito: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
+      <span class="tiny muted">Ogni 2 minuti dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, BOX INGRESSO, SOPPALCO e Boiler. Le immagini restano nel Raspberry e si cancellano subito: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
     <div id="nvrEsito" aria-live="polite">${htmlNvrEsito()}</div>
     <div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nvrProva">Prova il collegamento</button><button type="button" class="btn sm ghost" data-act="nvrTogli">Dimentica i dati</button></div>
   </div>`;
