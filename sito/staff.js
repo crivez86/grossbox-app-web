@@ -4152,7 +4152,7 @@ function htmlNvr(p) {
   const testa = `<div class="riga tra"><h3 style="margin:0">Telecamere (NVR)</h3>${n ? `<span class="badge ${n.ok ? "ok" : "warn"}">${n.ok ? "Collegato" : "Non collegato"}</span>` : ""}</div>`;
   if (Number(p.versionePi) < 21) return `<div class="card" style="gap:8px">${testa}<span class="small muted">Il Raspberry si sta aggiornando: riapri questa pagina tra qualche minuto.</span></div>`;
   return `<div class="card" style="gap:10px">${testa}
-    <span class="small">Il Raspberry della porta legge le telecamere del box. Sull'NVR cambia solo la regola intrusione di ESTERNO, se la imposti per l'avviso cortile.</span>
+    <span class="small">Il Raspberry della porta legge le telecamere del box. Sull'NVR accende e spegne solo la regola intrusione di ESTERNO, per l'avviso cortile.</span>
     <form class="form" data-form="nvrSalva" autocomplete="off">
       <label class="campo">Indirizzo dell'NVR<input type="text" name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
       <label class="campo">Nome utente<input type="text" name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
