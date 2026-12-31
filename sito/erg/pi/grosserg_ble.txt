@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 34       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 35       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -230,6 +230,7 @@ class Race:
         self.abbina = ""               # codice di abbinamento da mostrare sulla TV
         self.reset_gen = 0             # cambia a ogni azzeramento: i risultati si rimandano all'app
         self.riposo_sec = RIPOSO_DOPO  # erg fermi staccati dopo questi secondi (0 = mai): si decide dall'app
+        self.serve_bt = True           # ci si collega agli erg solo con Erg view accesa o una batteria (dall'app); senza risposta dell'app: si'
         self.last = {}
         self.tipi = {}                 # numero erg -> row/ski/bike (dall'app): simbolo sulla WOD TV locale
         self.bike_x2 = False           # Bike ×2 (WOD TV CONTROL): a metri la bike ha il traguardo doppio (2000 m -> 4000 m)
@@ -654,7 +655,7 @@ async def erg_task(dev, adapter, erg, lock, cfg):
         await asyncio.wait(attese, return_when=asyncio.FIRST_COMPLETED)
         for a in attese: a.cancel()
         if erg.stacca.is_set() and not gone.is_set():
-            log("staccato", erg.key, "corsia", erg.lane, "(fermo da %d minuti: cosi' il monitor si spegne)" % max(1, erg.fermo // 60))
+            log("staccato", erg.key, "corsia", erg.lane, "(fermo da %d minuti: cosi' il monitor si spegne)" % max(1, erg.fermo // 60) if erg.fermo else "(Erg view spenta)")
     except Exception as e:
         log("errore", erg.key, repr(e))
     finally:
@@ -676,6 +677,7 @@ async def erg_task(dev, adapter, erg, lock, cfg):
 # batteria in corso) si scollega, cosi' il monitor si spegne da solo. Quando qualcuno tira la maniglia il PM5 si
 # riaccende e si ricollega in pochi secondi (metri e tempo li tiene il monitor, non si perde niente).
 RIPOSO_DOPO = 240
+FERMA_DOPO = 60        # secondi dopo aver spento l'Erg view prima di staccarsi da tutti
 def adattatori_bt():
     """Adattatori Bluetooth presenti (hci0 interno, hci1 chiavetta USB, …)."""
     try:
@@ -754,12 +756,25 @@ async def ble_manager(cfg, race):
     guasti, avvisato = {}, {}          # adattatore che non risponde -> da quando (gli erg vanno sugli altri)
     pulito = time.strftime("%Y-%m-%d") if time.localtime().tm_hour >= PULIZIA_ORA else ""   # giorno dell'ultima pulizia
     liberati = 0
+    spenta_il, fermi = 0, False        # Erg view spenta: da quando, e se si e' gia' smesso di cercare
     riposo = {}                        # erg staccati perche' fermi: {nome: [quando, scansioni in cui non si e' visto]}
     while True:
         for k in [k for k, t in tasks.items() if t.done()]:
             tasks.pop(k); where.pop(k, None)
         ora = time.time()
         dopo = race.riposo_sec
+        # Erg view spenta e nessuna batteria: ci si stacca da tutti e non si cerca piu', cosi' i monitor si spengono da soli
+        if race.serve_bt:
+            if fermi: riposo.clear()               # appena riaccesa: si ricollega subito anche chi era stato staccato
+            spenta_il, fermi = 0, False
+        else:
+            spenta_il = spenta_il or ora
+            fermi = ora - spenta_il > FERMA_DOPO
+        if fermi:
+            for k in list(tasks):
+                e = race.ergs.get(k)
+                if e and e.connected and e.stacca and not e.stacca.is_set():
+                    e.fermo = 0; e.stacca.set()
         if not dopo: riposo.clear()                # spegnimento automatico disattivato dall'app: si ricollega tutto
         for k in list(tasks):
             e = race.ergs.get(k)
@@ -781,7 +796,7 @@ async def ble_manager(cfg, race):
         if any(k not in tasks for k in cfg["ergs"]) and time.time() - liberati > 45:
             liberati = time.time()
             await asyncio.get_running_loop().run_in_executor(None, libera_pm5, set(tasks))
-        if len(tasks) < max_erg:
+        if len(tasks) < max_erg and not fermi:
             # la ricerca la fa un adattatore solo (il primo che risponde): con la ricerca su tutti e due insieme (v11-v12)
             # i collegamenti andavano spesso in timeout. Gli erg poi si dividono tra gli adattatori come nella v10.
             usabili = [a for a in adapters if a not in guasti] or list(adapters)
@@ -826,7 +841,9 @@ async def ble_manager(cfg, race):
                 # con l'adattatore che ha fatto la ricerca si usa l'oggetto trovato; con un altro si passa l'indirizzo,
                 # cosi' BlueZ cerca l'erg attraverso quell'adattatore (come nella v10)
                 tasks[name] = asyncio.create_task(erg_task(d if ad == ad0 else d.address, ad, race.erg(name), lock, cfg))
-        await asyncio.sleep(8)
+        for _ in range(8):
+            await asyncio.sleep(1)
+            if fermi and race.serve_bt: break      # Erg view riaccesa: si riparte senza aspettare
 
 # ------------------------------------------------------------------ simulazione (prova senza erg)
 async def simulate(n, race):
@@ -1291,6 +1308,7 @@ def diagnostica(tipo, race):
                  "acceso da: " + _cmd(["uptime", "-p"]), "temperatura: " + (temp or "?"),
                  "servizi: grosserg " + _cmd(["systemctl", "is-active", "grosserg"]) + ", bluetooth " + _cmd(["systemctl", "is-active", "bluetooth"]),
                  "fase: %s, spegnimento monitor: %s" % (race.phase, ("%d min" % (race.riposo_sec // 60)) if race.riposo_sec else "no"),
+                 "ricerca dei vogatori: " + ("attiva" if race.serve_bt else "ferma, Erg view spenta"),
                  "erg collegati (%d): %s" % (len(collegati), ", ".join(sorted("%s n.%s" % (k, race.ergs[k].lane) for k in collegati)) or "nessuno"),
                  "", "memoria:", _cmd(["free", "-m"]), "", "disco:", _cmd(["df", "-h", "/"]), "", carico()]
         return "\n".join(righe)
@@ -1584,6 +1602,10 @@ class Cloud:
             R.bike_x2 = x2
             log("Bike x2 dall'app:", "attivo (traguardo della bike doppio a metri)" if x2 else "spento")
         self.veloce = bool(r.get("veloce"))
+        serve = self.veloce or bool(r.get("batteria"))
+        if serve != R.serve_bt:
+            R.serve_bt = serve
+            log("vogatori:", "Erg view o batteria attiva, ci si collega" if serve else "Erg view spenta, tra un minuto ci si stacca e non si cercano piu'")
         rp = r.get("riposo")
         if isinstance(rp, dict):                   # spegnimento dei monitor: minuti e acceso/spento dall'app
             nuovo = 0 if rp.get("attivo") is False else max(60, min(3600, int(rp.get("minuti") or 4) * 60))

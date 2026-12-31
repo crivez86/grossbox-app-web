@@ -4152,7 +4152,7 @@ function htmlNvr(p) {
   const testa = `<div class="riga tra"><h3 style="margin:0">Telecamere (NVR)</h3>${n ? `<span class="badge ${n.ok ? "ok" : "warn"}">${n.ok ? "Collegato" : "Non collegato"}</span>` : ""}</div>`;
   if (Number(p.versionePi) < 21) return `<div class="card" style="gap:8px">${testa}<span class="small muted">Il Raspberry si sta aggiornando: riapri questa pagina tra qualche minuto.</span></div>`;
   return `<div class="card" style="gap:10px">${testa}
-    <span class="small">Il Raspberry della porta legge le telecamere del box, senza cambiare nulla sull'NVR.</span>
+    <span class="small">Il Raspberry della porta legge le telecamere del box. Sull'NVR può cambiare solo la regola intrusione di D2, D3 e D8.</span>
     <form class="form" data-form="nvrSalva" autocomplete="off">
       <label class="campo">Indirizzo dell'NVR<input type="text" name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
       <label class="campo">Nome utente<input type="text" name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
@@ -4169,12 +4169,12 @@ function htmlNvr(p) {
 // avviso cortile di notte (porta versione 26): telecamera ESTERNO, fari e notifica a chi lo accende
 function htmlCortile(c) {
   return `<div id="avvisoCortileBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="avvisoCortile" ${c.attiva ? "checked" : ""}><span>Avviso notturno all'esterno</span></label>
-      <span class="tiny muted">Dalle 22:45 alle 5:00, quando l'NVR riconosce una persona nel cortile (D2), all'entrata (D3) o all'uscita posteriore (D8), i fari lampeggiano per 30 secondi e ti arriva una notifica. Non scatta nei 15 minuti dopo un ingresso. È un deterrente: non sostituisce l'allarme.</span>
+      <span class="tiny muted">Dalle 22:45 alle 5:00, quando l'NVR riconosce una persona nel cortile (D2) o qualcosa di grande si muove all'entrata (D3) o all'uscita posteriore (D8), i fari lampeggiano per 30 secondi e ti arriva una notifica. Non scatta nei 15 minuti dopo un ingresso. È un deterrente: non sostituisce l'allarme.</span>
       ${c.ultimi.length ? `<div class="small muted">${c.ultimi.map((u) => `${h(u.giorno.slice(8, 10))}/${h(u.giorno.slice(5, 7))} alle ${h(u.ora)}: ${u.dove ? h(u.dove) : "cortile"}${u.prova ? " (prova)" : ""}`).join("<br>")}</div>` : ""}
       <button type="button" class="btn sm" data-act="cortileProva" style="justify-self:start">Prova adesso (3 minuti)</button></div>`;
 }
 azioni.cortileProva = (el) => esegui(el, async () => {
-  if (!(await conferma("Provare l'avviso?", "Per 3 minuti, se l'NVR vede una persona nel cortile, all'entrata o all'uscita posteriore, i fari lampeggiano e ti arriva la notifica.", "Inizia la prova"))) return;
+  if (!(await conferma("Provare l'avviso?", "Per 3 minuti, se c'è una persona nel cortile, all'entrata o all'uscita posteriore, i fari lampeggiano e ti arriva la notifica.", "Inizia la prova"))) return;
   await api("avvisoCortile", { prova: true });
   await btChiedi("nvr:PROVACORTILE");
   toast("Prova iniziata: cammina davanti alle telecamere");
@@ -4662,6 +4662,7 @@ schermi.wodtv = {
       <div class="card" style="gap:10px">${testaTv("immagini", "Immagini TV", (sc.h && sc.h.tipo === "img") || (sc.v && sc.v.tipo === "img") ? '<span class="badge acc">sulla TV</span>' : "")}${corpoTv("immagini", htmlImmaginiTv(sc))}</div>
       <div class="card" style="gap:10px">${testaTv("erg", "Erg view", st.rowView ? '<span class="badge acc">sulla TV</span>' : "")}${corpoTv("erg", `
         <span class="small muted">Riquadro sotto al WOD con tutti gli erg accesi e visti dal Raspberry GrossErg, in ordine di classifica: metri o calorie, passo /500, SPM, watt e distacco dal primo. Quando parte il timer si riparte da zero (la pausa non azzera).</span>
+        <span class="small muted">Con l'Erg View spenta e senza batterie il Raspberry non si collega ai vogatori, così i monitor si spengono da soli. Quando la accendi, quelli accesi compaiono in circa 20 secondi.</span>
         <span class="small muted">Al via del timer</span>
         <div class="seg" role="group" aria-label="Al via del timer">${[["classifica", "Classifica"], ["barre", "Barre a tutto schermo"]].map(([k, t]) => `<button class="btn sm ${(st.ergStile === "barre" ? "barre" : "classifica") === k ? "pri" : ""}" data-act="tvStile" data-s="${k}" aria-pressed="${(st.ergStile === "barre" ? "barre" : "classifica") === k}">${t}</button>`).join("")}</div>
         ${st.ergStile === "barre" ? (() => {

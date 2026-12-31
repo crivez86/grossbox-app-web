@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 29       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 30       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -689,7 +689,7 @@ def diagnostica(tipo):
             + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
             "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
             "conteggio persone: " + CONTA["stato"],
-            "avviso cortile: " + CORTILE["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
+            "avviso cortile: " + CORTILE["stato"] + " · movimento " + MOTO["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
             "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
             "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
             + " · " + platform.machine() + " · Python " + platform.python_version(),
@@ -870,6 +870,20 @@ class Nvr:
             raise RuntimeError("l'NVR risponde con errore %s" % e.code)
         except (OSError, http.client.HTTPException) as e:
             raise RuntimeError("l'NVR non risponde (%s): controlla l'indirizzo" % (getattr(e, "reason", None) or e.__class__.__name__))
+
+    def scrivi(self, percorso, corpo, attesa=20):
+        """L'unica cosa che si può cambiare sull'NVR: la regola intrusione delle tre telecamere esterne."""
+        if not re.match(r"^/ISAPI/Smart/FieldDetection/[238]$", percorso):
+            raise RuntimeError("scrittura non prevista")
+        req = urllib.request.Request(self.base + percorso, data=corpo, method="PUT", headers={"Content-Type": "application/xml"})
+        try:
+            with self.opener.open(req, timeout=attesa) as r:
+                return r.read(100000)
+        except urllib.error.HTTPError as e:
+            dettaglio = re.sub(r"<[^>]+>|\s+", " ", e.read(2000).decode("utf-8", "replace"))[:200]
+            raise RuntimeError("l'NVR non accetta la modifica (errore %s:%s)" % (e.code, dettaglio))
+        except (OSError, http.client.HTTPException) as e:
+            raise RuntimeError("l'NVR non risponde (%s)" % e.__class__.__name__)
 
     def xml(self, percorso):
         try:
@@ -1236,7 +1250,7 @@ def giro_conta(cfg):
 # "intrusione", obiettivo persona, impostata sull'NVR). Qui si ascoltano i suoi segnali: l'app fa lampeggiare i fari e avvisa
 # l'amministratore. Se l'ascolto si interrompe si controlla il cortile con le foto, che restano in memoria e non si spediscono.
 CORTILE = {"attiva": False, "prova": 0, "stato": "spento", "sveglia": threading.Event(), "ultimo": "", "aperta": 0, "sentito": 0, "ascolto": "",
-           "nuovi": {}, "visti": {}, "elenco": []}
+           "nuovi": {}, "visti": {}, "elenco": [], "da": {}, "lampi": 0}
 CORTILE_TUTTE = {2: "cortile", 3: "entrata", 8: "uscita posteriore"}
 CORTILE_TELE, CORTILE_OGNI, CORTILE_PAUSA, CORTILE_PROVA = 2, 10, 180, 180
 CORTILE_DALLE, CORTILE_ALLE = 22 * 60 + 45, 5 * 60
@@ -1317,13 +1331,14 @@ def cortile_allarme(cfg, quanti, prova, tele=(CORTILE_TELE,), fonte="foto"):
         CORTILE["ultimo"] = "%s: persona (%s), ma qualcuno era appena entrato" % (time.strftime("%H:%M"), dove)
         return False
     dati = {"azione": "portaIntruso", "chiave": cfg.get("chiave", ""), "prova": bool(prova)}
-    r = chiama_app(dict(dati, fase="inizio", quanti=quanti, tele=list(tele)), attesa=30)
+    r = chiama_app(dict(dati, fase="inizio", quanti=quanti, tele=list(tele), fonte=fonte), attesa=30)
     base = r.get("base")
     CORTILE["ultimo"] = "%s: %s, da %s%s" % (time.strftime("%H:%M"), dove, fonte, " (prova)" if prova else "")
     log("Avviso cortile, " + CORTILE["ultimo"])
     if not isinstance(base, list):
         return True
     fine = time.time() + CORTILE_LAMPI
+    CORTILE["lampi"] = fine + 25
     try:
         while time.time() < fine:
             chiama_app(dict(dati, fase="lampo", base=base), attesa=30)
@@ -1370,8 +1385,9 @@ def giro_cortile(cfg):
                     if persone:     # una seconda foto conferma: un riflesso o un'ombra non bastano
                         persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
                     if persone:
-                        tele, quanti, fonte = [CORTILE_TELE], len(persone), "foto"
+                        tele, quanti, CORTILE["da"][CORTILE_TELE] = [CORTILE_TELE], len(persone), "foto"
                     CORTILE["stato"] = "attivo con le foto (solo cortile): l'NVR non manda segnali"
+                fonte = "+".join(sorted({CORTILE["da"].get(n, "NVR") for n in tele})) or fonte
                 errori_dal = 0
                 attesa = max(1, CORTILE_OGNI - (time.time() - inizio))
                 if tele and time.time() - ultimo_allarme > (40 if prova else CORTILE_PAUSA):
@@ -1415,7 +1431,7 @@ def cortile_segnale(n, testo):
     CORTILE["visti"][n] = ora
     if cortile_acceso():
         nuovo = n not in CORTILE["nuovi"]
-        CORTILE["nuovi"][n] = ora
+        CORTILE["nuovi"][n], CORTILE["da"][n] = ora, "NVR"
         if nuovo:
             CORTILE["sveglia"].set()
 
@@ -1449,6 +1465,184 @@ def giro_segnali():
             pausa = 3 if isinstance(e, TimeoutError) else 15     # nessun segnale per un minuto: ci si ricollega
             CORTILE["ascolto"] = "interrotto (%s), riprovo" % e.__class__.__name__
         time.sleep(pausa)
+
+
+REGOLE_FILE = os.path.join(CARTELLA, "nvr-regole-prima.json")
+# l'area del cortile che il 31/12/2026 riconosceva bene le persone (x, y con lo zero in basso a sinistra)
+AREA_D2 = [(0, 603), (54, 603), (102, 681), (988, 591), (1000, 0), (0, 11), (16, 83), (0, 151), (0, 214), (14, 311)]
+
+
+def nvr_regola_testo(testo, area=None):
+    """Regola accesa, prima area, solo persone. Il resto del testo dell'NVR resta com'è."""
+    a, b = testo.find("<FieldDetectionRegion>"), testo.find("</FieldDetectionRegion>")
+    m = re.search(r"<enabled>\s*\w+\s*</enabled>", testo)
+    if a < 0 or b < a or not m or m.start() > a:
+        raise RuntimeError("regola dell'NVR non leggibile")
+    def filtri(t):
+        return re.sub(r"\s*<(human|vehicle)MisinfoFilterEnabled>[^<]*</\1MisinfoFilterEnabled>", "", t)
+    due = "<humanMisinfoFilterEnabled>true</humanMisinfoFilterEnabled><vehicleMisinfoFilterEnabled>false</vehicleMisinfoFilterEnabled>"
+    prima, coda = filtri(testo[a:b]), testo[b:]
+    if area:
+        punti = "".join("<RegionCoordinates><positionX>%d</positionX><positionY>%d</positionY></RegionCoordinates>" % x for x in area)
+        prima, k = re.subn(r"<RegionCoordinatesList[^>]*>.*?</RegionCoordinatesList>|<RegionCoordinatesList[^>]*/>", "<RegionCoordinatesList>%s</RegionCoordinatesList>" % punti, prima, count=1, flags=re.S)
+        if k != 1:
+            raise RuntimeError("area dell'NVR non leggibile")
+    i = coda.rfind("</FieldDetectionRegionList>")
+    fine = filtri(coda[i:]).replace("</FieldDetection>", due + "</FieldDetection>")
+    testa = testo[:m.start()] + "<enabled>true</enabled>" + testo[m.end():a]
+    return testa + prima + due + coda[:i] + fine
+
+
+def nvr_sistema(nvr, n):
+    strada = "/ISAPI/Smart/FieldDetection/%d" % n
+    testo = nvr.leggi(strada, massimo=200000).decode("utf-8")
+    nota = leggi(REGOLE_FILE, {})
+    if str(n) not in nota:
+        scrivi(REGOLE_FILE, dict(nota, **{str(n): testo}))
+    try:
+        nvr.scrivi(strada, nvr_regola_testo(testo, AREA_D2 if n == 2 else None).encode("utf-8"))
+        esito = "modifica accettata"
+    except RuntimeError as e:
+        esito = str(e)
+    log("Regola intrusione D%d: %s" % (n, esito))
+    time.sleep(3)
+    return "D%d: %s\n%s" % (n, esito, nvr_regola_leggi(nvr))
+
+
+def nvr_ripristina(nvr, n):
+    testo = leggi(REGOLE_FILE, {}).get(str(n))
+    if not testo:
+        raise RuntimeError("nessuna impostazione salvata per questa telecamera")
+    nvr.scrivi("/ISAPI/Smart/FieldDetection/%d" % n, testo.encode("utf-8"))
+    return "D%d com'era prima\n%s" % (n, nvr_regola_leggi(nvr))
+
+
+def nvr_grezzo(nvr):
+    """Dove l'NVR dice chi fa l'analisi (lui o la telecamera): si legge soltanto."""
+    righe = []
+    for strada in ("/ISAPI/Smart/FieldDetection/2", "/ISAPI/Smart/capabilities", "/ISAPI/Intelligent/capabilities", "/ISAPI/Smart/channels/2/AISource",
+                   "/ISAPI/Intelligent/channels/2/AISource", "/ISAPI/System/algorithmsManagement/engines", "/ISAPI/Intelligent/analysisEngines/mode",
+                   "/ISAPI/Intelligent/analysisEngines", "/ISAPI/Intelligent/AIEngine", "/ISAPI/ContentMgmt/Smart/perimeterProtection/capabilities"):
+        try:
+            t = re.sub(r">\s+<", "><", nvr.leggi(strada, massimo=60000).decode("utf-8", "replace"))[:2600]
+        except PermissionError:
+            raise
+        except Exception as e:
+            t = str(e)
+        righe.append(strada + "\n" + t)
+    return "\n\n".join(righe)
+
+
+# ── entrata e uscita posteriore: telecamere che guardano in giù, dove l'AI non riconosce quasi mai una persona ──
+# Si confrontano le foto con lo sfondo: conta solo una macchia grande come una persona, vista in due foto di fila.
+# Un gatto è molto più piccolo; se cambia quasi tutta l'immagine è la luce. Le foto restano in memoria.
+MOTO = {"misura": 0, "elenco": [], "stato": "ferma", "serie": {}}
+MOTO_OGNI = 2.5
+MOTO_SOGLIA = 1.2        # percento dell'immagine
+MOTO_AREE = {3: [(0, .10), (.80, 0), (.80, .77), (.52, .80), (.30, .80), (0, .72)],
+             8: [(.42, .03), (.90, 0), (.92, .62), (.57, .70), (.53, .50), (.38, .30)]}
+MOTO_PROGRAMMA = """
+import io, json, struct, sys
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+W, H, sfondi, aree = 128, 72, {}, json.loads(sys.argv[1])
+def maschera(p):
+    m = Image.new("L", (W, H)); ImageDraw.Draw(m).polygon([(x * W, y * H) for x, y in p], fill=1); return np.asarray(m, bool)
+aree = {int(k): maschera(v) for k, v in aree.items()}
+def macchia(c):
+    resto, meglio = set(zip(*np.nonzero(c))), 0
+    while resto:
+        coda, n = [resto.pop()], 0
+        while coda:
+            y, x = coda.pop(); n += 1
+            for q in ((y + i, x + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                if q in resto: resto.remove(q); coda.append(q)
+        meglio = max(meglio, n)
+    return meglio
+while True:
+    t = sys.stdin.buffer.read(8)
+    if len(t) < 8: break
+    n, lung = struct.unpack(">2I", t); dati = sys.stdin.buffer.read(lung)
+    try:
+        im = Image.open(io.BytesIO(dati)).convert("L").resize((W, H), Image.BOX).filter(ImageFilter.GaussianBlur(.8))
+        a, m = np.asarray(im, np.float32), aree[n]
+        if n not in sfondi: sfondi[n] = a.copy()
+        s = sfondi[n]; d = np.abs((a - np.median(a[m])) - (s - np.median(s[m])))
+        c = (d > 20) & m; tot = float(c.sum()) / m.sum()
+        if tot > .65: sfondi[n] = a.copy(); r = {"m": 0, "luce": 1}
+        else:
+            sfondi[n] = np.where(d > 20, s * .97 + a * .03, s * .85 + a * .15); r = {"m": round(100 * macchia(c) / (W * H), 2)}
+    except Exception as e: r = {"errore": e.__class__.__name__}
+    print(json.dumps(r), flush=True)
+"""
+
+
+class Movimento:
+    def __init__(self):
+        self.p = None
+
+    def vedi(self, n, jpeg):
+        if self.p is None or self.p.poll() is not None:
+            _occhi_pronti()
+            self.p = subprocess.Popen(["nice", "-n", "10", OCCHI_PY, "-c", MOTO_PROGRAMMA, json.dumps(MOTO_AREE)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            self.p.stdin.write(n.to_bytes(4, "big") + len(jpeg).to_bytes(4, "big") + jpeg)
+            self.p.stdin.flush()
+            if not select.select([self.p.stdout], [], [], 30)[0]:
+                raise RuntimeError("confronto troppo lento")
+            v = json.loads(self.p.stdout.readline() or b"{}")
+        except (OSError, ValueError, RuntimeError) as e:
+            self.chiudi()
+            raise RuntimeError("confronto non riuscito (%s)" % e)
+        if "m" not in v:
+            raise RuntimeError("foto non confrontabile (%s)" % v.get("errore", "?"))
+        return v
+
+    chiudi = OcchiVivi.chiudi
+
+
+def moto_passo(n, v, ora):
+    """Tiene il conto delle foto di fila con una macchia grande; vero alla seconda. Ogni passaggio si annota una volta."""
+    c = MOTO["serie"].setdefault(n, {"n": 0, "max": 0, "dal": 0, "ultimo": 0})
+    if c["n"] and ora - c["ultimo"] > 6:
+        MOTO["elenco"] = (MOTO["elenco"] + ["%s D%d %s%% per %d foto" % (time.strftime("%d/%m %H:%M:%S", time.localtime(c["dal"])), n, c["max"], c["n"])])[-80:]
+        c["n"] = 0
+    if v["m"] < MOTO_SOGLIA:
+        return False
+    if not c["n"]:
+        c["dal"], c["max"] = ora, 0
+    c["n"], c["max"], c["ultimo"] = c["n"] + 1, max(c["max"], v["m"]), ora
+    return c["n"] == 2
+
+
+def giro_moto():
+    mov = Movimento()
+    while True:
+        attesa = 20
+        try:
+            cfg = leggi(NVR_FILE, None)
+            if not cfg or not (cortile_acceso() or time.time() < MOTO["misura"]):
+                mov.chiudi()
+                MOTO["stato"] = "ferma"
+                MOTO["serie"] = {}
+            else:
+                inizio, nvr = time.time(), Nvr(cfg)
+                for n in MOTO_AREE:
+                    v = mov.vedi(n, nvr_foto(nvr, n, ("02", "01")))
+                    # mentre i fari lampeggiano la luce cambia di continuo: si aggiorna solo lo sfondo
+                    if time.time() < CORTILE["lampi"]:
+                        MOTO["serie"] = {}
+                    elif moto_passo(n, v, time.time()) and cortile_acceso():
+                        CORTILE["da"][n] = "movimento"
+                        CORTILE["nuovi"][n] = time.time()
+                        CORTILE["sveglia"].set()
+                MOTO["stato"] = "attiva, %.1f secondi a giro" % (time.time() - inizio)
+                attesa = max(.3, MOTO_OGNI - (time.time() - inizio))
+        except Exception as e:
+            MOTO["stato"] = "errore: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__)
+            attesa = 900 if isinstance(e, PermissionError) else 20
+        time.sleep(attesa)
 
 
 def nvr_regola_leggi(nvr):
@@ -1541,6 +1735,16 @@ def diag_nvr(cosa):
         return json.dumps(conta_giro(cosa == "CONTAFOTO"))
     if cosa == "REGOLA":
         return nvr_regola_leggi(Nvr(cfg))
+    m = re.match(r"^(SISTEMA|RIPRISTINA)=([238])$", cosa)
+    if m:
+        return (nvr_sistema if m.group(1) == "SISTEMA" else nvr_ripristina)(Nvr(cfg), int(m.group(2)))
+    if cosa == "GREZZO":
+        return nvr_grezzo(Nvr(cfg))
+    if cosa == "MISURA":        # registra i movimenti per 8 ore, solo numeri, senza fari né avvisi
+        MOTO["misura"] = time.time() + 8 * 3600
+        return "misura avviata"
+    if cosa == "MOTO":
+        return "movimento: %s\n%s" % (MOTO["stato"], "\n".join(MOTO["elenco"]) or "nessun passaggio")
     if cosa == "SEGNALI":
         return "ascolto: %s, ultimo contatto %s\n%s" % (CORTILE["ascolto"] or "in partenza",
             "%d secondi fa" % (time.time() - CORTILE["sentito"]) if CORTILE["sentito"] else "mai", "\n".join(CORTILE["elenco"]) or "nessuna intrusione segnalata")
@@ -2442,6 +2646,7 @@ def avvia():
     threading.Thread(target=giro_conta, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_cortile, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_segnali, daemon=True).start()
+    threading.Thread(target=giro_moto, daemon=True).start()
     while True:
         try:
             sincronizza(cfg)
