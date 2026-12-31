@@ -138,6 +138,7 @@ moduliInvio.primoAccesso = async (f, d) => {
 const R = { passo: 1, dati: {}, consensi: {}, firma: null, minore: false, genitore: null, gara: null, prova: null };
 // Fino al 6/1/2027 chi non è iscritto prenota un drop-in (ingresso singolo) al posto della lezione di prova; dal 7/1 torna la prova.
 const DROPIN_FINO = "2027-01-06";
+const DROPIN_OPEN = ["2026-12-31"];   // giorni in cui il drop-in vale anche per l'OpenGym (come sul server)
 const dropinAttivo = () => oggi() <= DROPIN_FINO;
 const eDropin = () => !!(R.prova && R.prova.dropin);
 const ordinePassi = () => (R.minore ? [1, 2, 5, 3, 4] : [1, 2, 3, 4]);
@@ -296,9 +297,11 @@ schermi.prova = {
     const dropin = dropinAttivo();
     const pal = S.cache.provaPal.giorni.filter((x) => !dropin || x.data <= DROPIN_FINO);
     const g = pal.find((x) => x.data === S.cache.provaGiorno) || pal[0];
-    // per la prova si può scegliere qualsiasi classe dei prossimi giorni, tranne l'OpenGym
-    const classi = g.classi.filter((c) => !c.passata && !c.bloccata && !c.annullata && !eOpenGym(c.tipo));
+    // per la prova si può scegliere qualsiasi classe dei prossimi giorni, tranne l'OpenGym (che nei giorni scelti vale per il drop-in)
+    const open = dropin && DROPIN_OPEN.includes(g.data);
+    const classi = g.classi.filter((c) => !c.passata && !c.bloccata && !c.annullata && (open || !eOpenGym(c.tipo)));
     return `<p class="muted">${dropin ? "Drop-in delle feste: scegli la classe a cui vuoi partecipare. Costa 15 € e si paga con carta dall'app dopo la registrazione." : "Scegli la classe: la prima lezione è gratuita."}</p>
+      ${open && classi.some((c) => eOpenGym(c.tipo)) ? `<div class="avviso info"><div>Oggi puoi scegliere anche l'<b>OpenGym</b>: ti alleni in autonomia, senza lezione del coach.</div></div>` : ""}
       <div class="giorni" role="group" aria-label="Giorno">${pal.map((x) => `<button class="giorno" data-act="provaGiorno" data-d="${x.data}" aria-pressed="${x.data === g.data}"><small>${giornoBreve(x.data)}</small><b>${numGiorno(x.data)}</b></button>`).join("")}</div>
       <h3>${h(giornoLungo(g.data))}</h3>
       ${g.chiusura ? `<div class="avviso info">Box chiuso: ${h(g.chiusura)}</div>` : !classi.length ? '<p class="vuoto">Nessuna classe disponibile in questo giorno.</p>' :
