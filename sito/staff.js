@@ -4169,7 +4169,7 @@ function htmlNvr(p) {
 // avviso cortile di notte (porta versione 26): telecamera ESTERNO, fari e notifica a chi lo accende
 function htmlCortile(c) {
   return `<div id="avvisoCortileBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="avvisoCortile" ${c.attiva ? "checked" : ""}><span>Avviso notturno all'esterno</span></label>
-      <span class="tiny muted">Dalle 22:45 alle 5:00, quando l'NVR riconosce una persona nel cortile (D2) o qualcosa di grande si muove all'entrata (D3) o all'uscita posteriore (D8), i fari lampeggiano per 30 secondi e ti arriva una notifica. Non scatta nei 15 minuti dopo un ingresso. È un deterrente: non sostituisce l'allarme.</span>
+      <span class="tiny muted">Dalle 22:45 alle 5:00, quando si riconosce una persona nel cortile (D2) o qualcosa di grande si muove all'entrata (D3) o all'uscita posteriore (D8), i fari lampeggiano per 30 secondi e ti arriva una notifica. Non scatta nei 15 minuti dopo un ingresso. È un deterrente: non sostituisce l'allarme.</span>
       ${c.ultimi.length ? `<div class="small muted">${c.ultimi.map((u) => `${h(u.giorno.slice(8, 10))}/${h(u.giorno.slice(5, 7))} alle ${h(u.ora)}: ${u.dove ? h(u.dove) : "cortile"}${u.prova ? " (prova)" : ""}`).join("<br>")}</div>` : ""}
       <button type="button" class="btn sm" data-act="cortileProva" style="justify-self:start">Prova adesso (3 minuti)</button></div>`;
 }

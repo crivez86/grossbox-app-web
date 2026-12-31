@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 30       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 31       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1248,11 +1248,11 @@ def giro_conta(cfg):
 # ── avviso cortile di notte (dalla versione 26) ──
 # Quando il box è chiuso l'NVR riconosce con la sua AI le persone nel cortile, all'entrata e all'uscita posteriore (regola
 # "intrusione", obiettivo persona, impostata sull'NVR). Qui si ascoltano i suoi segnali: l'app fa lampeggiare i fari e avvisa
-# l'amministratore. Se l'ascolto si interrompe si controlla il cortile con le foto, che restano in memoria e non si spediscono.
+# l'amministratore. Il cortile si controlla sempre anche con le foto, che restano in memoria e non si spediscono.
 CORTILE = {"attiva": False, "prova": 0, "stato": "spento", "sveglia": threading.Event(), "ultimo": "", "aperta": 0, "sentito": 0, "ascolto": "",
-           "nuovi": {}, "visti": {}, "elenco": [], "da": {}, "lampi": 0}
+           "nuovi": {}, "visti": {}, "elenco": [], "da": {}, "lampi": 0, "guarda": 0}
 CORTILE_TUTTE = {2: "cortile", 3: "entrata", 8: "uscita posteriore"}
-CORTILE_TELE, CORTILE_OGNI, CORTILE_PAUSA, CORTILE_PROVA = 2, 10, 180, 180
+CORTILE_TELE, CORTILE_OGNI, CORTILE_PAUSA, CORTILE_PROVA = 2, 8, 180, 180
 CORTILE_DALLE, CORTILE_ALLE = 22 * 60 + 45, 5 * 60
 CORTILE_SOCI = 15 * 60       # chi è appena entrato con il suo codice, o la porta appena aperta dall'app, non fa scattare niente
 CORTILE_ENTRATI = (1, 2, 38, 75, 181)      # esiti di accesso riuscito, gli stessi del server (MINOR_OK)
@@ -1375,18 +1375,14 @@ def giro_cortile(cfg):
                 if not nvr_cfg:
                     raise RuntimeError("NVR non collegato")
                 prova, inizio, tele, quanti, fonte = time.time() < CORTILE["prova"], time.time(), cortile_segnali(), 1, "NVR"
-                ascolta = time.time() - max(CORTILE["sentito"], acceso_dal) < 100
-                if ascolta:
-                    occhi.chiudi()
-                    CORTILE["stato"] = "attivo, ascolto l'NVR"
-                elif not tele:
+                if CORTILE_TELE not in tele:      # il cortile si guarda sempre anche da qui, con le foto
                     nvr = Nvr(nvr_cfg)
                     persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
                     if persone:     # una seconda foto conferma: un riflesso o un'ombra non bastano
                         persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
                     if persone:
-                        tele, quanti, CORTILE["da"][CORTILE_TELE] = [CORTILE_TELE], len(persone), "foto"
-                    CORTILE["stato"] = "attivo con le foto (solo cortile): l'NVR non manda segnali"
+                        tele, quanti, CORTILE["da"][CORTILE_TELE] = sorted(tele + [CORTILE_TELE]), len(persone), "foto"
+                CORTILE["stato"] = "attivo, cortile guardato in %.1f secondi, segnali dell'NVR: %s" % (time.time() - inizio, CORTILE["ascolto"])
                 fonte = "+".join(sorted({CORTILE["da"].get(n, "NVR") for n in tele})) or fonte
                 errori_dal = 0
                 attesa = max(1, CORTILE_OGNI - (time.time() - inizio))
@@ -1429,6 +1425,11 @@ def cortile_segnale(n, testo):
         m = re.search(r"<(?:\w+:)?(?:targetType|detectionTarget)>\s*(\w+)", testo)
         CORTILE["elenco"] = (CORTILE["elenco"] + ["%s D%d %s%s" % (time.strftime("%d/%m %H:%M:%S"), n, CORTILE_TUTTE[n], " (%s)" % m.group(1) if m else "")])[-40:]
     CORTILE["visti"][n] = ora
+    if cortile_acceso() and n == CORTILE_TELE and "human" not in testo.lower():
+        if ora - CORTILE["guarda"] > 5:      # la telecamera non dice che è una persona: si controlla subito con le foto
+            CORTILE["guarda"] = ora
+            CORTILE["sveglia"].set()
+        return
     if cortile_acceso():
         nuovo = n not in CORTILE["nuovi"]
         CORTILE["nuovi"][n], CORTILE["da"][n] = ora, "NVR"
@@ -1499,6 +1500,9 @@ def nvr_sistema(nvr, n):
     nota = leggi(REGOLE_FILE, {})
     if str(n) not in nota:
         scrivi(REGOLE_FILE, dict(nota, **{str(n): testo}))
+    if n == 2 and "MisinfoFilterEnabled" not in testo:
+        # analisi fatta dalla telecamera: l'NVR scrive la regola in un altro modo. Si prova con il testo di D8, che è "AI by Device"
+        testo = re.sub(r"<id>8</id>", "<id>2</id>", nvr.leggi("/ISAPI/Smart/FieldDetection/8", massimo=200000).decode("utf-8"), count=1)
     try:
         nvr.scrivi(strada, nvr_regola_testo(testo, AREA_D2 if n == 2 else None).encode("utf-8"))
         esito = "modifica accettata"
@@ -1518,19 +1522,8 @@ def nvr_ripristina(nvr, n):
 
 
 def nvr_grezzo(nvr):
-    """Dove l'NVR dice chi fa l'analisi (lui o la telecamera): si legge soltanto."""
-    righe = []
-    for strada in ("/ISAPI/Smart/FieldDetection/2", "/ISAPI/Smart/capabilities", "/ISAPI/Intelligent/capabilities", "/ISAPI/Smart/channels/2/AISource",
-                   "/ISAPI/Intelligent/channels/2/AISource", "/ISAPI/System/algorithmsManagement/engines", "/ISAPI/Intelligent/analysisEngines/mode",
-                   "/ISAPI/Intelligent/analysisEngines", "/ISAPI/Intelligent/AIEngine", "/ISAPI/ContentMgmt/Smart/perimeterProtection/capabilities"):
-        try:
-            t = re.sub(r">\s+<", "><", nvr.leggi(strada, massimo=60000).decode("utf-8", "replace"))[:2600]
-        except PermissionError:
-            raise
-        except Exception as e:
-            t = str(e)
-        righe.append(strada + "\n" + t)
-    return "\n\n".join(righe)
+    """La regola di D2 come la scrive l'NVR: si legge soltanto."""
+    return re.sub(r">\s+<", "><", nvr.leggi("/ISAPI/Smart/FieldDetection/2", massimo=60000).decode("utf-8", "replace"))[:20000]
 
 
 # ── entrata e uscita posteriore: telecamere che guardano in giù, dove l'AI non riconosce quasi mai una persona ──
