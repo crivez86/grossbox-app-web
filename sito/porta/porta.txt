@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 27       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 28       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -875,8 +875,8 @@ class Nvr:
             raise RuntimeError("l'NVR non risponde (%s): controlla l'indirizzo" % (getattr(e, "reason", None) or e.__class__.__name__))
 
     def scrivi(self, percorso, corpo, attesa=20):
-        """L'unica cosa che si può cambiare sull'NVR: la regola intrusione di ESTERNO."""
-        if percorso != NVR_REGOLA:
+        """Sull'NVR si possono cambiare solo la regola intrusione di ESTERNO e il nome delle telecamere."""
+        if percorso != NVR_REGOLA and not re.match(r"^/ISAPI/System/Video/inputs/channels/\d{1,2}$", percorso):
             raise RuntimeError("scrittura non prevista")
         req = urllib.request.Request(self.base + percorso, data=corpo, method="PUT", headers={"Content-Type": "application/xml"})
         try:
@@ -1262,6 +1262,43 @@ CORTILE_AREA = [(-.01, .59), (.12, .55), (.30, .515), (.42, .525), (.46, .565), 
                 (1.01, .57), (1.01, 1.02), (-.01, 1.02)]
 
 
+NVR_NOME = "/ISAPI/System/Video/inputs/channels/%d"
+
+
+def nvr_nomi(nvr):
+    righe = ["%d %s%s" % (n, nome, " (scollegata)" if c is False else "") for n, nome, c in nvr_telecamere(nvr)]
+    for n in (8, 9):
+        for strada in (NVR_NOME % n, (NVR_NOME % n) + "/overlays"):
+            try:
+                righe.append(strada + "\n" + re.sub(r">\s+<", "><", nvr.leggi(strada, massimo=100000).decode("utf-8", "replace"))[:3000])
+            except PermissionError:
+                raise
+            except Exception as e:
+                righe.append(strada + "\n" + str(e))
+    return "\n".join(righe)
+
+
+def nvr_nome(nvr, n, nome):
+    """Cambia solo il nome di una telecamera: collegamento, immagine e registrazione non si toccano."""
+    prima = {k: v for k, v, _ in nvr_telecamere(nvr)}
+    if n not in prima:
+        raise RuntimeError("telecamera non trovata")
+    if nome in [v for k, v in prima.items() if k != n]:
+        raise RuntimeError("c'è già una telecamera con questo nome")
+    testo = nvr.leggi(NVR_NOME % n, massimo=100000).decode("utf-8")
+    trovati = re.findall(r"<name>[^<]*</name>", testo)
+    if "<VideoInputChannel" not in testo or len(trovati) != 1:
+        raise RuntimeError("nome non leggibile sull'NVR")
+    nvr.scrivi(NVR_NOME % n, testo.replace(trovati[0], "<name>%s</name>" % nome).encode("utf-8"))
+    time.sleep(3)
+    dopo = nvr.leggi(NVR_NOME % n, massimo=100000).decode("utf-8")
+    if "<name>%s</name>" % nome not in dopo:
+        raise RuntimeError("l'NVR non ha applicato il nome")
+    elenco = [(v, c) for k, v, c in nvr_telecamere(nvr) if k == n][0]
+    log("Telecamera %d rinominata sull'NVR: %s -> %s" % (n, prima[n], nome))
+    return "telecamera %d: da %s a %s · nell'elenco %s%s" % (n, prima[n], nome, elenco[0], " · SCOLLEGATA" if elenco[1] is False else "")
+
+
 REGOLA_FILE = os.path.join(CARTELLA, "nvr-regola.json")     # {"accesa": da noi, "prima": com'era il testo la prima volta}
 REGOLA = {"stato": "spenta", "riprova": 0}
 
@@ -1559,6 +1596,11 @@ def diag_nvr(cosa):
         return json.dumps(conta_giro(cosa == "CONTAFOTO"))
     if cosa == "REGOLA":
         return nvr_regola_leggi(Nvr(cfg)) + "\n\nregola: " + REGOLA["stato"]
+    if cosa == "NOMI":
+        return nvr_nomi(Nvr(cfg))
+    m = re.match(r"^NOME=(\d{1,2}):([A-Za-z0-9 ]{2,32})$", cosa)
+    if m:
+        return nvr_nome(Nvr(cfg), int(m.group(1)), m.group(2).strip())
     if cosa in ("REGOLA=METTI", "REGOLA=TOGLI"):   # prova a mano: fuori orario il giro del cortile la rispegne entro un minuto
         nvr_regola(Nvr(cfg), cosa == "REGOLA=METTI")
         return "regola " + REGOLA["stato"]
