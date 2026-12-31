@@ -43,6 +43,7 @@ import platform
 import queue
 import re
 import secrets
+import select
 import socket
 import subprocess
 import shutil
@@ -62,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 25       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 26       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -688,6 +689,7 @@ def diagnostica(tipo):
             + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
             "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
             "conteggio persone: " + CONTA["stato"],
+            "avviso cortile: " + CORTILE["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
             "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
             "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
             + " · " + platform.machine() + " · Python " + platform.python_version(),
@@ -1101,6 +1103,7 @@ while True:
     n, nx, ny, giri, soglia, lung = struct.unpack(">6I", t)
     try: ris[n] = vedi(Image.open(io.BytesIO(sys.stdin.buffer.read(lung))).convert("RGB"), nx, ny, giri, soglia / 100)
     except Exception as e: ris[n] = None
+    if len(sys.argv) > 2: print(json.dumps(ris.pop(n)), flush=True)   # "vivo": resta acceso e risponde foto per foto
 print(json.dumps({"viste": ris, "secondi": round(time.time() - t0, 1)}))
 """
 
@@ -1228,6 +1231,202 @@ def giro_conta(cfg):
         CONTA["sveglia"].clear()
 
 
+# ── avviso cortile di notte (dalla versione 26) ──
+# Quando il box è chiuso si guarda la telecamera ESTERNO: se nel cortile (dalla recinzione verso il box, non la strada) c'è una
+# persona in due foto di fila, l'app fa lampeggiare i fari e avvisa l'amministratore. Se sull'NVR è accesa la regola intrusione,
+# il suo segnale fa controllare subito, senza aspettare il giro. Le foto restano in memoria: non si salvano e non si spediscono.
+CORTILE = {"attiva": False, "prova": 0, "stato": "spento", "sveglia": threading.Event(), "segnali": 0, "ultimo": "", "aperta": 0}
+CORTILE_TELE, CORTILE_OGNI, CORTILE_PAUSA, CORTILE_PROVA = 2, 10, 180, 180
+CORTILE_DALLE, CORTILE_ALLE = 22 * 60 + 45, 5 * 60
+CORTILE_SOCI = 15 * 60       # chi è appena entrato con il suo codice, o la porta appena aperta dall'app, non fa scattare niente
+CORTILE_ENTRATI = (1, 2, 38, 75, 181)      # esiti di accesso riuscito, gli stessi del server (MINOR_OK)
+CORTILE_LAMPI = 30
+CORTILE_RIQUADRI = (2, 1, 1, 45)
+CORTILE_AREA = [(-.01, .59), (.12, .55), (.30, .515), (.42, .525), (.46, .565), (.57, .565), (.60, .54), (.74, .555), (.97, .565),
+                (1.01, .57), (1.01, 1.02), (-.01, 1.02)]
+
+
+class OcchiVivi:
+    """Il programma che riconosce le persone, tenuto acceso: caricarlo a ogni foto costerebbe più dell'analisi."""
+    def __init__(self):
+        self.p = None
+
+    def vedi(self, jpeg, riquadri, attesa=60):
+        if self.p is None or self.p.poll() is not None:
+            _occhi_pronti()
+            self.p = subprocess.Popen(["nice", "-n", "15", OCCHI_PY, "-c", OCCHI_PROGRAMMA, OCCHI_MODELLO, "vivo"],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            self.p.stdin.write(b"".join(x.to_bytes(4, "big") for x in (1,) + riquadri + (len(jpeg),)) + jpeg)
+            self.p.stdin.flush()
+            if not select.select([self.p.stdout], [], [], attesa)[0]:
+                raise RuntimeError("analisi troppo lenta")
+            v = json.loads(self.p.stdout.readline() or b"null")
+        except (OSError, ValueError, RuntimeError) as e:
+            self.chiudi()
+            raise RuntimeError("analisi non riuscita (%s)" % e)
+        if v is None:
+            self.chiudi()
+            raise RuntimeError("foto non leggibile")
+        return v
+
+    def chiudi(self):
+        p, self.p = self.p, None
+        if p:
+            p.kill()
+            p.wait()
+            for f in (p.stdin, p.stdout):
+                try:
+                    f.close()
+                except OSError:
+                    pass
+
+
+def cortile_persone(viste):
+    """Solo chi ha i piedi dentro il cortile; figure troppo piccole per essere una persona lì non contano."""
+    return [v for v in viste if v[4] - v[2] >= .09 and _dentro((v[1] + v[3]) / 2, min(v[4], 1), CORTILE_AREA)]
+
+
+def cortile_orario(t=None):
+    t = t or time.localtime()
+    m = t.tm_hour * 60 + t.tm_min
+    return m >= CORTILE_DALLE or m < CORTILE_ALLE
+
+
+def cortile_acceso():
+    return time.time() < CORTILE["prova"] or (CORTILE["attiva"] and cortile_orario())
+
+
+def cortile_soci(cfg):
+    """Vero se negli ultimi minuti qualcuno è entrato con il suo codice o la porta è stata aperta dall'app."""
+    ora = time.time()
+    if ora - CORTILE["aperta"] < CORTILE_SOCI:
+        return True
+    try:
+        eventi = eventi_porta(Porta(cfg), iso_locale(ora - CORTILE_SOCI), iso_locale(ora), cerca="grossbox-cortile", massimo=5)
+    except Exception:
+        return False     # porta non raggiungibile: meglio un avviso in più
+    return any(e["e"] and e["m"] in CORTILE_ENTRATI for e in eventi)
+
+
+def cortile_allarme(cfg, quanti, prova):
+    if not prova and cortile_soci(cfg):
+        CORTILE["ultimo"] = "%s: persona nel cortile, ma qualcuno era appena entrato" % time.strftime("%H:%M")
+        return False
+    dati = {"azione": "portaIntruso", "chiave": cfg.get("chiave", ""), "prova": bool(prova)}
+    r = chiama_app(dict(dati, fase="inizio", quanti=quanti), attesa=30)
+    base = r.get("base")
+    CORTILE["ultimo"] = "%s: %d %s nel cortile%s" % (time.strftime("%H:%M"), quanti, "persona" if quanti == 1 else "persone", " (prova)" if prova else "")
+    log("Avviso cortile, " + CORTILE["ultimo"])
+    if not isinstance(base, list):
+        return True
+    fine = time.time() + CORTILE_LAMPI
+    try:
+        while time.time() < fine:
+            chiama_app(dict(dati, fase="lampo", base=base), attesa=30)
+    finally:
+        time.sleep(4)       # l'ultimo lampo finisce da solo sul faro; poi si controlla che tutti siano com'erano
+        for _ in range(3):
+            try:
+                chiama_app(dict(dati, fase="fine", base=base), attesa=30)
+                break
+            except RuntimeError:
+                time.sleep(5)
+    return True
+
+
+def giro_cortile(cfg):
+    occhi, errori_dal, detto, ultimo_allarme, foto_n = OcchiVivi(), 0, "", 0, 0
+    while True:
+        attesa = 60
+        try:
+            if not cortile_acceso():
+                occhi.chiudi()
+                CORTILE["stato"] = "in attesa delle 22:45" if CORTILE["attiva"] else "spento"
+                errori_dal = foto_n = 0
+            else:
+                nvr_cfg = leggi(NVR_FILE, None)
+                if not nvr_cfg:
+                    raise RuntimeError("NVR non collegato")
+                prova, inizio, nvr = time.time() < CORTILE["prova"], time.time(), Nvr(nvr_cfg)
+                persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
+                if persone:     # una seconda foto conferma: un riflesso o un'ombra non bastano
+                    persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
+                foto_n += 1
+                errori_dal = 0
+                CORTILE["stato"] = "attivo, %d controlli, l'ultimo in %.1f secondi, segnali dell'NVR %d" % (foto_n, time.time() - inizio, CORTILE["segnali"])
+                attesa = max(1, CORTILE_OGNI - (time.time() - inizio))
+                if persone and time.time() - ultimo_allarme > (40 if prova else CORTILE_PAUSA):
+                    if cortile_allarme(cfg, len(persone), prova):
+                        ultimo_allarme = time.time()
+                    else:
+                        attesa = 60
+        except Exception as e:
+            motivo = str(e) if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__
+            if not CORTILE["stato"].startswith("errore"):
+                log("Avviso cortile, errore: %s" % motivo)
+            CORTILE["stato"], attesa = "errore: " + motivo[:150], 900 if isinstance(e, PermissionError) else 30
+            errori_dal = errori_dal or time.time()
+            oggi = time.strftime("%Y-%m-%d", time.localtime(time.time() - 6 * 3600))
+            if detto != oggi and (isinstance(e, PermissionError) or time.time() - errori_dal > 300):   # una volta per notte
+                try:
+                    chiama_app({"azione": "portaIntruso", "chiave": cfg.get("chiave", ""), "fase": "guasto", "motivo": motivo[:120]}, attesa=30)
+                    detto = oggi
+                except RuntimeError:
+                    pass
+        CORTILE["sveglia"].wait(attesa)
+        CORTILE["sveglia"].clear()
+
+
+def nvr_evento(testo):
+    """Vero se è il segnale "intrusione" acceso della telecamera ESTERNO."""
+    v = {k.lower(): x for k, x in re.findall(r"<(?:\w+:)?(eventType|eventState|channelID|dynChannelID)>\s*([^<]*?)\s*<", testo)}
+    return (v.get("eventtype", "").lower() == "fielddetection" and v.get("eventstate", "").lower() == "active"
+            and str(CORTILE_TELE) in (v.get("dynchannelid"), v.get("channelid")))
+
+
+def giro_segnali():
+    """Ascolta i segnali dell'NVR mentre l'avviso è acceso. Se non arrivano resta il controllo ogni 10 secondi."""
+    while True:
+        pausa = 20
+        try:
+            nvr_cfg = leggi(NVR_FILE, None)
+            if nvr_cfg and cortile_acceso():
+                with Nvr(nvr_cfg).opener.open("http://%s/ISAPI/Event/notification/alertStream" % nvr_cfg["ip"], timeout=60) as r:
+                    testo = ""
+                    while cortile_acceso():
+                        riga = r.readline(4096)
+                        if not riga:
+                            break
+                        testo = (testo + riga.decode("utf-8", "replace"))[-20000:]
+                        if "</EventNotificationAlert>" in testo:
+                            if nvr_evento(testo):
+                                CORTILE["segnali"] += 1
+                                CORTILE["sveglia"].set()
+                            testo = ""
+        except urllib.error.HTTPError as e:
+            pausa = 1800 if e.code in (401, 403) else 120
+        except Exception:
+            pausa = 20
+        time.sleep(pausa)
+
+
+def nvr_regola_leggi(nvr):
+    """Com'è impostata la regola intrusione di ESTERNO: si legge soltanto."""
+    righe = []
+    for strada in ("/ISAPI/Smart/FieldDetection/%d", "/ISAPI/Smart/FieldDetection/%d/capabilities", "/ISAPI/Event/triggers/fielddetection-%d",
+                   "/ISAPI/Event/triggers/fielddetection-%d/notifications", "/ISAPI/Event/schedules/fieldDetections/fielddetection-%d",
+                   "/ISAPI/Event/schedules/fielddetections/fielddetection-%d", "/ISAPI/Event/schedules/fieldDetections/fieldDetection-%d"):
+        try:
+            t = nvr.leggi(strada % CORTILE_TELE, massimo=200000).decode("utf-8", "replace")
+            righe.append(strada % CORTILE_TELE + "\n" + re.sub(r">\s+<", "><", t)[:7000])
+        except PermissionError:
+            raise
+        except Exception as e:
+            righe.append(strada % CORTILE_TELE + "\n" + str(e))
+    return "\n\n".join(righe)
+
+
 def _openssl(args, dati=None):
     try:
         r = subprocess.run(["openssl"] + args, input=dati, capture_output=True, timeout=60)
@@ -1296,6 +1495,20 @@ def diag_nvr(cosa):
         return nvr_modelli(Nvr(cfg))
     if cosa in ("CONTA", "CONTAFOTO"):
         return json.dumps(conta_giro(cosa == "CONTAFOTO"))
+    if cosa == "REGOLA":
+        return nvr_regola_leggi(Nvr(cfg))
+    if cosa == "CORTILE":       # un solo controllo, senza fari né avvisi
+        occhi, t0 = OcchiVivi(), time.time()
+        try:
+            viste = occhi.vedi(nvr_foto_grande(Nvr(cfg), CORTILE_TELE), CORTILE_RIQUADRI, 120)
+        finally:
+            occhi.chiudi()
+        return json.dumps({"nel cortile": len(cortile_persone(viste)), "viste": viste, "secondi": round(time.time() - t0, 1),
+                           "stato": CORTILE["stato"], "ultimo": CORTILE["ultimo"]})
+    if cosa == "PROVACORTILE":  # tre minuti con fari e avviso, a qualsiasi ora
+        CORTILE["prova"] = time.time() + CORTILE_PROVA
+        CORTILE["sveglia"].set()
+        return json.dumps({"prova": CORTILE_PROVA})
     m = re.match(r"^(FOTO|SERIE)=(\d{1,2}(?:,\d{1,2}){0,3})$", cosa)
     if m:
         return nvr_scatta(Nvr(cfg), leggi(CONFIG, {}).get("chiave", ""), [int(x) for x in m.group(2).split(",")],
@@ -1373,6 +1586,9 @@ def giro_comandi(cfg):
             if isinstance(r.get("conta"), bool) and r["conta"] != CONTA["attiva"]:
                 CONTA["attiva"] = r["conta"]
                 CONTA["sveglia"].set()
+            if isinstance(r.get("cortile"), bool) and r["cortile"] != CORTILE["attiva"]:
+                CORTILE["attiva"] = r["cortile"]
+                CORTILE["sveglia"].set()
             if r.get("aggiorna"):
                 log("Aggiornamento chiesto dall'app: invio gli accessi e ricarico gli utenti.")
                 AGGIORNA_INGRESSI.set()
@@ -1380,6 +1596,7 @@ def giro_comandi(cfg):
             for c in r.get("comandi") or []:
                 try:
                     porta.apri()
+                    CORTILE["aperta"] = time.time()
                     esito = {"ok": True}
                     log("Porta aperta dall'app per %s" % c.get("nome", "?"))
                 except RuntimeError as e:
@@ -2176,6 +2393,8 @@ def avvia():
     threading.Thread(target=giro_parla, daemon=True).start()
     threading.Thread(target=giro_prepara, daemon=True).start()
     threading.Thread(target=giro_conta, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_cortile, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_segnali, daemon=True).start()
     while True:
         try:
             sincronizza(cfg)

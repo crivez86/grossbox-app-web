@@ -4152,7 +4152,7 @@ function htmlNvr(p) {
   const testa = `<div class="riga tra"><h3 style="margin:0">Telecamere (NVR)</h3>${n ? `<span class="badge ${n.ok ? "ok" : "warn"}">${n.ok ? "Collegato" : "Non collegato"}</span>` : ""}</div>`;
   if (Number(p.versionePi) < 21) return `<div class="card" style="gap:8px">${testa}<span class="small muted">Il Raspberry si sta aggiornando: riapri questa pagina tra qualche minuto.</span></div>`;
   return `<div class="card" style="gap:10px">${testa}
-    <span class="small">Il Raspberry della porta legge le telecamere del box, senza cambiare nulla sull'NVR. Usa un utente dell'NVR con la sola visione dal vivo, non l'amministratore.</span>
+    <span class="small">Il Raspberry della porta legge le telecamere del box. Sull'NVR cambia solo la regola intrusione di ESTERNO, se la imposti per l'avviso cortile.</span>
     <form class="form" data-form="nvrSalva" autocomplete="off">
       <label class="campo">Indirizzo dell'NVR<input type="text" name="ip" inputmode="decimal" value="${h((n && n.ip) || "192.168.1.117")}" required maxlength="15" pattern="[0-9]{1,3}([.][0-9]{1,3}){3}" title="Per esempio 192.168.1.117" autocomplete="off"></label>
       <label class="campo">Nome utente<input type="text" name="utente" value="${h((n && n.utente) || "")}" required maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
@@ -4161,10 +4161,32 @@ function htmlNvr(p) {
     <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
     ${Number(p.versionePi) >= 23 && S.cache.conta ? `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="contaPersone" ${S.cache.conta.attiva ? "checked" : ""}><span>Conta le persone al box</span></label>
       <span class="tiny muted">Ogni 2 minuti dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, BOX INGRESSO, SOPPALCO e Boiler. Le immagini restano nel Raspberry e si cancellano subito: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
+    ${Number(p.versionePi) >= 26 && S.cache.conta && S.cache.conta.cortile ? htmlCortile(S.cache.conta.cortile) : ""}
     <div id="nvrEsito" aria-live="polite">${htmlNvrEsito()}</div>
     <div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nvrProva">Prova il collegamento</button><button type="button" class="btn sm ghost" data-act="nvrTogli">Dimentica i dati</button></div>
   </div>`;
 }
+// avviso cortile di notte (porta versione 26): telecamera ESTERNO, fari e notifica a chi lo accende
+function htmlCortile(c) {
+  return `<div id="avvisoCortileBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="avvisoCortile" ${c.attiva ? "checked" : ""}><span>Avviso cortile di notte</span></label>
+      <span class="tiny muted">Dalle 22:45 alle 5:00 controlla il cortile con la telecamera ESTERNO, strada esclusa. Se c'è una persona i fari lampeggiano per 30 secondi e ti arriva una notifica. Non scatta nei 15 minuti dopo un ingresso. È un deterrente: non sostituisce l'allarme.</span>
+      ${c.ultimi.length ? `<div class="small muted">${c.ultimi.map((u) => `${h(u.giorno.slice(8, 10))}/${h(u.giorno.slice(5, 7))} alle ${h(u.ora)}: ${Number(u.quanti) === 1 ? "1 persona" : `${Number(u.quanti) || 0} persone`}${u.prova ? " (prova)" : ""}`).join("<br>")}</div>` : ""}
+      <button type="button" class="btn sm" data-act="cortileProva" style="justify-self:start">Prova adesso (3 minuti)</button></div>`;
+}
+azioni.cortileProva = (el) => esegui(el, async () => {
+  if (!(await conferma("Provare l'avviso?", "Per 3 minuti, se c'è una persona nel cortile, i fari lampeggiano e ti arriva la notifica.", "Inizia la prova"))) return;
+  await api("avvisoCortile", { prova: true });
+  await btChiedi("nvr:PROVACORTILE");
+  toast("Prova iniziata: cammina nel cortile");
+});
+document.addEventListener("change", async (e) => {
+  const c = e.target;
+  if (!c || c.id !== "avvisoCortile") return;
+  c.disabled = true;
+  try { S.cache.conta.cortile = await api("avvisoCortile", { attiva: c.checked }); toast(c.checked ? "Avviso cortile acceso, dalle 22:45 alle 5:00" : "Avviso cortile spento"); }
+  catch (x) { c.checked = !c.checked; toast(x.message, true); }
+  c.disabled = false;
+});
 function htmlNvrEsito() {
   const n = S.cache.nvr;
   if (!n || !n.ok) return "";
