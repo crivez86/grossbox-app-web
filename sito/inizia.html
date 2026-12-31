@@ -81,7 +81,13 @@ summary::after{content:"+";font-family:var(--cond);font-size:30px;line-height:.8
 details[open] summary::after{content:"–"}
 details p{margin:10px 0 0;color:var(--muted)}
 /* modulo */
-#modulo{background:var(--bg2);border-top:1px solid var(--line)}
+#modulo{background:var(--bg2);border-top:1px solid var(--line);padding:40px 0 48px}
+#modulo h2{font-size:clamp(38px,7vw,56px)}
+.facolt{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.facolt summary{font-size:16px;color:var(--muted)}
+.facolt[open]{display:grid;gap:12px}
+.finale{text-align:left}
+.finale .cta{margin-top:20px}
 form{display:grid;gap:14px;max-width:620px}
 .riga{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 label{display:grid;gap:6px;font-weight:700;font-size:16px}
@@ -134,6 +140,60 @@ footer a{color:var(--muted)}
 </header>
 
 <main>
+<section id="modulo">
+  <div class="wrap">
+    <h2>Ti <em>richiamiamo noi.</em></h2>
+    <p style="color:var(--muted);margin:-6px 0 20px;max-width:620px">Lascia nome e cellulare: ti contattiamo per fissare le tue 3 lezioni negli orari che vuoi tu.</p>
+    <form id="form" novalidate>
+      <div class="riga">
+        <label>Nome<input name="nome" autocomplete="given-name" required></label>
+        <label>Cellulare<input name="telefono" type="tel" inputmode="tel" autocomplete="tel" required></label>
+      </div>
+      <details class="facolt">
+        <summary><span>Vuoi dirci di più? <small>(facoltativo)</small></span></summary>
+        <label>Cognome<input name="cognome" autocomplete="family-name"></label>
+        <label>Email<input name="email" type="email" inputmode="email" autocomplete="email"></label>
+        <label>Cosa vuoi ottenere?
+          <select name="obiettivo">
+            <option value="">Scegli…</option>
+            <option>Rimettermi in forma</option>
+            <option>Perdere peso</option>
+            <option>Diventare più forte</option>
+            <option>Imparare il crosstraining</option>
+            <option>Altro</option>
+          </select>
+        </label>
+        <label>Quando vuoi iniziare?
+          <select name="quando">
+            <option value="">Scegli…</option>
+            <option>Subito, a gennaio</option>
+            <option>Entro febbraio</option>
+            <option>Sto ancora valutando</option>
+          </select>
+        </label>
+        <label>Ti sei già allenato?
+          <select name="esperienza">
+            <option value="">Scegli…</option>
+            <option>Mai, parto da zero</option>
+            <option>Un po' di palestra</option>
+            <option>Sì, anche crosstraining</option>
+          </select>
+        </label>
+      </details>
+      <div class="hp" aria-hidden="true"><label>Sito<input name="sito" tabindex="-1" autocomplete="off"></label></div>
+      <label class="consenso"><input type="checkbox" name="privacy" required><span>Acconsento a essere ricontattato da ASD Grossfit per questa richiesta. <a href="/privacy.html" target="_blank" rel="noopener">Informativa privacy</a></span></label>
+      <p class="err" role="alert" id="err"></p>
+      <button class="btn pri" type="submit" id="invia">Richiamatemi</button>
+    </form>
+    <div class="ok" id="ok" role="status" tabindex="-1">
+      <h3>Fatto, <span id="okNome"></span>!</h3>
+      <p>Abbiamo ricevuto la tua richiesta: ti ricontattiamo noi per fissare le tue 3 lezioni di OnRamp.</p>
+      <p style="color:var(--muted)">Hai fretta? Scrivici subito su WhatsApp.</p>
+      <a class="btn pri wa" style="margin-top:8px" href="https://wa.me/393899275172?text=Ciao%20GrossBox!%20Ho%20appena%20compilato%20il%20modulo%20per%20l%27OnRamp%20di%20gennaio." target="_blank" rel="noopener">WhatsApp 389 9275172</a>
+    </div>
+  </div>
+</section>
+
 <section>
   <div class="wrap duo">
     <div>
@@ -154,7 +214,7 @@ footer a{color:var(--muted)}
   <div class="wrap">
     <h2>Come <em>funziona</em></h2>
     <div class="passi">
-      <div class="passo"><h3>Lasciaci i tuoi dati</h3><p>Compili il modulo qui sotto: ti ricontattiamo noi per conoscerci e fissare le lezioni.</p></div>
+      <div class="passo"><h3>Lasciaci i tuoi dati</h3><p>Ci lasci nome e cellulare: ti ricontattiamo noi per conoscerci e fissare le lezioni.</p></div>
       <div class="passo"><h3>3 lezioni OnRamp</h3><p>Con il coach impari i movimenti di base, la tecnica e come allenarti in sicurezza. Giorni e orari li scegli tu.</p></div>
       <div class="passo"><h3>Entri in classe</h3><p>Finito l'OnRamp scegli l'abbonamento e la classe che fa per te. Da lì ti alleni con il gruppo.</p></div>
     </div>
@@ -214,55 +274,13 @@ footer a{color:var(--muted)}
   </div>
 </section>
 
-<section id="modulo">
+<section class="finale">
   <div class="wrap">
     <h2>Inizia <em>a gennaio.</em></h2>
-    <p style="color:var(--muted);margin:-6px 0 22px;max-width:620px">Lasciaci i tuoi dati: ti ricontattiamo noi per fissare le tue 3 lezioni.</p>
-    <form id="form" novalidate>
-      <div class="riga">
-        <label>Nome<input name="nome" autocomplete="given-name" required></label>
-        <label>Cognome<input name="cognome" autocomplete="family-name"></label>
-      </div>
-      <label>Cellulare <small>(ti chiamiamo o scriviamo qui)</small><input name="telefono" type="tel" inputmode="tel" autocomplete="tel" required></label>
-      <label>Email <small>(facoltativa)</small><input name="email" type="email" inputmode="email" autocomplete="email"></label>
-      <label>Cosa vuoi ottenere?
-        <select name="obiettivo" required>
-          <option value="">Scegli…</option>
-          <option>Rimettermi in forma</option>
-          <option>Perdere peso</option>
-          <option>Diventare più forte</option>
-          <option>Imparare il crosstraining</option>
-          <option>Altro</option>
-        </select>
-      </label>
-      <div class="riga">
-        <label>Quando vuoi iniziare?
-          <select name="quando" required>
-            <option value="">Scegli…</option>
-            <option>Subito, a gennaio</option>
-            <option>Entro febbraio</option>
-            <option>Sto ancora valutando</option>
-          </select>
-        </label>
-        <label>Ti sei già allenato?
-          <select name="esperienza" required>
-            <option value="">Scegli…</option>
-            <option>Mai, parto da zero</option>
-            <option>Un po' di palestra</option>
-            <option>Sì, anche crosstraining</option>
-          </select>
-        </label>
-      </div>
-      <div class="hp" aria-hidden="true"><label>Sito<input name="sito" tabindex="-1" autocomplete="off"></label></div>
-      <label class="consenso"><input type="checkbox" name="privacy" required><span>Acconsento a essere ricontattato da ASD Grossfit per questa richiesta. <a href="/privacy.html" target="_blank" rel="noopener">Informativa privacy</a></span></label>
-      <p class="err" role="alert" id="err"></p>
-      <button class="btn pri" type="submit" id="invia">Voglio iniziare</button>
-    </form>
-    <div class="ok" id="ok" role="status" tabindex="-1">
-      <h3>Fatto, <span id="okNome"></span>!</h3>
-      <p>Abbiamo ricevuto la tua richiesta: ti ricontattiamo noi per fissare le tue 3 lezioni di OnRamp.</p>
-      <p style="color:var(--muted)">Hai fretta? Scrivici subito su WhatsApp.</p>
-      <a class="btn pri wa" style="margin-top:8px" href="https://wa.me/393899275172?text=Ciao%20GrossBox!%20Ho%20appena%20compilato%20il%20modulo%20per%20l%27OnRamp%20di%20gennaio." target="_blank" rel="noopener">WhatsApp 389 9275172</a>
+    <p style="color:var(--muted);margin:-6px 0 0;max-width:620px">Bastano nome e cellulare: ti ricontattiamo noi per fissare le tue 3 lezioni.</p>
+    <div class="cta">
+      <a class="btn pri" href="#modulo" data-traccia="fondo">Voglio iniziare</a>
+      <a class="btn ghost wa" href="https://wa.me/393899275172?text=Ciao%20GrossBox!%20Vorrei%20informazioni%20sul%20percorso%20OnRamp%20di%20gennaio." target="_blank" rel="noopener">Scrivici su WhatsApp</a>
     </div>
   </div>
 </section>
@@ -314,14 +332,11 @@ footer a{color:var(--muted)}
     var tel = f.telefono.value.replace(/[\s.\-()/]/g, "");
     if (!f.nome.value.trim()) return mostra("Scrivi il tuo nome.", f.nome);
     if (!/^\+?\d{8,15}$/.test(tel)) return mostra("Controlla il numero di cellulare.", f.telefono);
-    if (f.email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return mostra("Controlla l'email.", f.email);
-    if (!f.obiettivo.value) return mostra("Scegli cosa vuoi ottenere.", f.obiettivo);
-    if (!f.quando.value) return mostra("Dicci quando vuoi iniziare.", f.quando);
-    if (!f.esperienza.value) return mostra("Dicci se ti sei già allenato.", f.esperienza);
+    if (f.email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) { f.email.closest("details").open = true; return mostra("Controlla l'email.", f.email); }
     if (!f.privacy.checked) return mostra("Serve il consenso per ricontattarti.", f.privacy);
     btn.disabled = true; btn.textContent = "Invio…";
     var dati = { azione: "richiestaInfo", nome: f.nome.value.trim(), cognome: f.cognome.value.trim(), telefono: tel, email: f.email.value.trim(),
-      obiettivo: f.obiettivo.value, quando: f.quando.value, esperienza: f.esperienza.value, privacy: true, sito: f.sito.value,
+      obiettivo: f.obiettivo.value || "Non indicato", quando: f.quando.value || "Non indicato", esperienza: f.esperienza.value || "Non indicato", privacy: true, sito: f.sito.value,
       offerta: "OnRamp gennaio", fonte: fonte, pagina: location.pathname };
     fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(dati) })
       .then(function (r) { return r.json().catch(function () { return { errore: "Risposta non valida" }; }); })
@@ -333,8 +348,9 @@ footer a{color:var(--muted)}
           if (window.fbq) window.fbq("track", "Lead");
         } else throw new Error((r && (r.errore || r.error || r.messaggio)) || "Invio non riuscito");
       })
-      .catch(function (e) { btn.disabled = false; btn.textContent = "Voglio iniziare"; err.textContent = (e && e.message ? String(e.message).replace(/\.$/, "") + ". " : "") + "Riprova o scrivici su WhatsApp al 389 9275172."; });
+      .catch(function (e) { btn.disabled = false; btn.textContent = "Richiamatemi"; err.textContent = (e && e.message ? String(e.message).replace(/\.$/, "") + ". " : "") + "Riprova o scrivici su WhatsApp al 389 9275172."; });
   });
+  document.querySelectorAll("a.wa").forEach(function (a) { a.addEventListener("click", function () { if (window.fbq) window.fbq("track", "Contact"); }); });
   function mostra(t, el) { err.textContent = t; if (el && el.focus) el.focus(); }
 })();
 </script>
