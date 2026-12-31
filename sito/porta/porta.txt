@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 28       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 29       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -689,7 +689,7 @@ def diagnostica(tipo):
             + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
             "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
             "conteggio persone: " + CONTA["stato"],
-            "avviso cortile: " + CORTILE["stato"] + " · regola NVR " + REGOLA["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
+            "avviso cortile: " + CORTILE["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
             "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
             "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
             + " · " + platform.machine() + " · Python " + platform.python_version(),
@@ -853,9 +853,6 @@ class _DigestUnaVolta(urllib.request.HTTPDigestAuthHandler):
         return super().http_error_401(req, fp, code, msg, headers)
 
 
-NVR_REGOLA = "/ISAPI/Smart/FieldDetection/2"      # intrusione della telecamera ESTERNO
-
-
 class Nvr:
     def __init__(self, cfg):
         self.base = "http://%s" % cfg["ip"]
@@ -873,19 +870,6 @@ class Nvr:
             raise RuntimeError("l'NVR risponde con errore %s" % e.code)
         except (OSError, http.client.HTTPException) as e:
             raise RuntimeError("l'NVR non risponde (%s): controlla l'indirizzo" % (getattr(e, "reason", None) or e.__class__.__name__))
-
-    def scrivi(self, percorso, corpo, attesa=20):
-        """Sull'NVR si possono cambiare solo la regola intrusione di ESTERNO e il nome delle telecamere."""
-        if percorso != NVR_REGOLA and not re.match(r"^/ISAPI/System/Video/inputs/channels/\d{1,2}$", percorso):
-            raise RuntimeError("scrittura non prevista")
-        req = urllib.request.Request(self.base + percorso, data=corpo, method="PUT", headers={"Content-Type": "application/xml"})
-        try:
-            with self.opener.open(req, timeout=attesa) as r:
-                return r.read(100000)
-        except urllib.error.HTTPError as e:
-            raise RuntimeError("l'NVR non accetta la modifica (errore %s)" % e.code)
-        except (OSError, http.client.HTTPException) as e:
-            raise RuntimeError("l'NVR non risponde (%s)" % e.__class__.__name__)
 
     def xml(self, percorso):
         try:
@@ -1248,10 +1232,12 @@ def giro_conta(cfg):
 
 
 # ── avviso cortile di notte (dalla versione 26) ──
-# Quando il box è chiuso si guarda la telecamera ESTERNO: se nel cortile (dalla recinzione verso il box, non la strada) c'è una
-# persona in due foto di fila, l'app fa lampeggiare i fari e avvisa l'amministratore. Se sull'NVR è accesa la regola intrusione,
-# il suo segnale fa controllare subito, senza aspettare il giro. Le foto restano in memoria: non si salvano e non si spediscono.
-CORTILE = {"attiva": False, "prova": 0, "stato": "spento", "sveglia": threading.Event(), "segnali": 0, "ultimo": "", "aperta": 0}
+# Quando il box è chiuso l'NVR riconosce con la sua AI le persone nel cortile, all'entrata e all'uscita posteriore (regola
+# "intrusione", obiettivo persona, impostata sull'NVR). Qui si ascoltano i suoi segnali: l'app fa lampeggiare i fari e avvisa
+# l'amministratore. Se l'ascolto si interrompe si controlla il cortile con le foto, che restano in memoria e non si spediscono.
+CORTILE = {"attiva": False, "prova": 0, "stato": "spento", "sveglia": threading.Event(), "ultimo": "", "aperta": 0, "sentito": 0, "ascolto": "",
+           "nuovi": {}, "visti": {}, "elenco": []}
+CORTILE_TUTTE = {2: "cortile", 3: "entrata", 8: "uscita posteriore"}
 CORTILE_TELE, CORTILE_OGNI, CORTILE_PAUSA, CORTILE_PROVA = 2, 10, 180, 180
 CORTILE_DALLE, CORTILE_ALLE = 22 * 60 + 45, 5 * 60
 CORTILE_SOCI = 15 * 60       # chi è appena entrato con il suo codice, o la porta appena aperta dall'app, non fa scattare niente
@@ -1260,88 +1246,6 @@ CORTILE_LAMPI = 30
 CORTILE_RIQUADRI = (2, 1, 1, 45)
 CORTILE_AREA = [(-.01, .59), (.12, .55), (.30, .515), (.42, .525), (.46, .565), (.57, .565), (.60, .54), (.74, .555), (.97, .565),
                 (1.01, .57), (1.01, 1.02), (-.01, 1.02)]
-
-
-NVR_NOME = "/ISAPI/System/Video/inputs/channels/%d"
-
-
-def nvr_nomi(nvr):
-    righe = ["%d %s%s" % (n, nome, " (scollegata)" if c is False else "") for n, nome, c in nvr_telecamere(nvr)]
-    for n in (8, 9):
-        for strada in (NVR_NOME % n, (NVR_NOME % n) + "/overlays"):
-            try:
-                righe.append(strada + "\n" + re.sub(r">\s+<", "><", nvr.leggi(strada, massimo=100000).decode("utf-8", "replace"))[:3000])
-            except PermissionError:
-                raise
-            except Exception as e:
-                righe.append(strada + "\n" + str(e))
-    return "\n".join(righe)
-
-
-def nvr_nome(nvr, n, nome):
-    """Cambia solo il nome di una telecamera: collegamento, immagine e registrazione non si toccano."""
-    prima = {k: v for k, v, _ in nvr_telecamere(nvr)}
-    if n not in prima:
-        raise RuntimeError("telecamera non trovata")
-    if nome in [v for k, v in prima.items() if k != n]:
-        raise RuntimeError("c'è già una telecamera con questo nome")
-    testo = nvr.leggi(NVR_NOME % n, massimo=100000).decode("utf-8")
-    trovati = re.findall(r"<name>[^<]*</name>", testo)
-    if "<VideoInputChannel" not in testo or len(trovati) != 1:
-        raise RuntimeError("nome non leggibile sull'NVR")
-    nvr.scrivi(NVR_NOME % n, testo.replace(trovati[0], "<name>%s</name>" % nome).encode("utf-8"))
-    time.sleep(3)
-    dopo = nvr.leggi(NVR_NOME % n, massimo=100000).decode("utf-8")
-    if "<name>%s</name>" % nome not in dopo:
-        raise RuntimeError("l'NVR non ha applicato il nome")
-    elenco = [(v, c) for k, v, c in nvr_telecamere(nvr) if k == n][0]
-    log("Telecamera %d rinominata sull'NVR: %s -> %s" % (n, prima[n], nome))
-    return "telecamera %d: da %s a %s · nell'elenco %s%s" % (n, prima[n], nome, elenco[0], " · SCOLLEGATA" if elenco[1] is False else "")
-
-
-REGOLA_FILE = os.path.join(CARTELLA, "nvr-regola.json")     # {"accesa": da noi, "prima": com'era il testo la prima volta}
-REGOLA = {"stato": "spenta", "riprova": 0}
-
-
-def nvr_regola(nvr, accesa):
-    """Accende o spegne la regola intrusione di ESTERNO: area, sensibilità e registrazione restano quelle scelte sull'NVR."""
-    testo = nvr.leggi(NVR_REGOLA, massimo=200000).decode("utf-8")
-    m = re.search(r"<enabled>\s*(true|false)\s*</enabled>", testo)
-    if not m or "<FieldDetection" not in testo[:m.start()] or "<FieldDetectionRegion" in testo[:m.start()]:
-        raise RuntimeError("regola dell'NVR non leggibile")
-    nota = leggi(REGOLA_FILE, {})
-    nota.setdefault("prima", testo)
-    if (m.group(1) == "true") != accesa:
-        scrivi(REGOLA_FILE, dict(nota, accesa=True))   # prima di toccarla: se ci si ferma a metà, dopo si rispegne
-        nvr.scrivi(NVR_REGOLA, (testo[:m.start()] + "<enabled>%s</enabled>" % ("true" if accesa else "false") + testo[m.end():]).encode("utf-8"))
-        dopo = nvr.leggi(NVR_REGOLA, massimo=200000).decode("utf-8")
-        d = re.search(r"<enabled>\s*(true|false)\s*</enabled>", dopo)
-        if not d or (d.group(1) == "true") != accesa:
-            raise RuntimeError("l'NVR non ha applicato la modifica")
-        vuota = lambda t: re.sub(r"\s+", "", re.sub(r"<enabled>\s*(true|false)\s*</enabled>", "", t, count=1))
-        if vuota(dopo) != vuota(testo):
-            log("Regola dell'NVR: oltre all'accensione l'NVR ha cambiato altro.")
-            REGOLA["stato"] = "attenzione: cambiata anche altro"
-        log("Regola intrusione di ESTERNO %s sull'NVR." % ("accesa" if accesa else "spenta"))
-    scrivi(REGOLA_FILE, dict(nota, accesa=accesa))
-    REGOLA["stato"] = "accesa" if accesa else "spenta"
-
-
-def cortile_regola():
-    """Regola dell'NVR accesa solo mentre l'avviso controlla il cortile. Se non riesce si va avanti lo stesso con le foto."""
-    voluta = cortile_acceso()
-    if bool(leggi(REGOLA_FILE, {}).get("accesa")) == voluta or time.time() < REGOLA["riprova"]:
-        return
-    cfg = leggi(NVR_FILE, None)
-    if not cfg:
-        return
-    try:
-        nvr_regola(Nvr(cfg), voluta)
-        REGOLA["riprova"] = 0
-    except Exception as e:
-        REGOLA["stato"] = "non riuscita: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__)
-        REGOLA["riprova"] = time.time() + (1800 if isinstance(e, PermissionError) else 300)
-        log("Regola dell'NVR " + REGOLA["stato"])
 
 
 class OcchiVivi:
@@ -1407,14 +1311,15 @@ def cortile_soci(cfg):
     return any(e["e"] and e["m"] in CORTILE_ENTRATI for e in eventi)
 
 
-def cortile_allarme(cfg, quanti, prova):
+def cortile_allarme(cfg, quanti, prova, tele=(CORTILE_TELE,), fonte="foto"):
+    dove = ", ".join(CORTILE_TUTTE[n] for n in tele)
     if not prova and cortile_soci(cfg):
-        CORTILE["ultimo"] = "%s: persona nel cortile, ma qualcuno era appena entrato" % time.strftime("%H:%M")
+        CORTILE["ultimo"] = "%s: persona (%s), ma qualcuno era appena entrato" % (time.strftime("%H:%M"), dove)
         return False
     dati = {"azione": "portaIntruso", "chiave": cfg.get("chiave", ""), "prova": bool(prova)}
-    r = chiama_app(dict(dati, fase="inizio", quanti=quanti), attesa=30)
+    r = chiama_app(dict(dati, fase="inizio", quanti=quanti, tele=list(tele)), attesa=30)
     base = r.get("base")
-    CORTILE["ultimo"] = "%s: %d %s nel cortile%s" % (time.strftime("%H:%M"), quanti, "persona" if quanti == 1 else "persone", " (prova)" if prova else "")
+    CORTILE["ultimo"] = "%s: %s, da %s%s" % (time.strftime("%H:%M"), dove, fonte, " (prova)" if prova else "")
     log("Avviso cortile, " + CORTILE["ultimo"])
     if not isinstance(base, list):
         return True
@@ -1433,33 +1338,46 @@ def cortile_allarme(cfg, quanti, prova):
     return True
 
 
+def cortile_segnali():
+    """Telecamere segnalate dall'NVR negli ultimi 30 secondi; ogni segnale vale una volta sola."""
+    nuovi, CORTILE["nuovi"] = CORTILE["nuovi"], {}
+    return sorted(n for n, t in nuovi.items() if time.time() - t < 30)
+
+
 def giro_cortile(cfg):
-    occhi, errori_dal, detto, ultimo_allarme, foto_n = OcchiVivi(), 0, "", 0, 0
+    occhi, errori_dal, detto, ultimo_allarme, acceso_dal = OcchiVivi(), 0, "", 0, 0
     while True:
         attesa = 60
-        cortile_regola()
         try:
             if not cortile_acceso():
                 occhi.chiudi()
+                CORTILE["nuovi"] = {}
                 CORTILE["stato"] = "in attesa delle 22:45" if CORTILE["attiva"] else "spento"
-                errori_dal = foto_n = 0
+                errori_dal = acceso_dal = 0
             else:
+                acceso_dal = acceso_dal or time.time()
                 nvr_cfg = leggi(NVR_FILE, None)
                 if not nvr_cfg:
                     raise RuntimeError("NVR non collegato")
-                prova, inizio, nvr = time.time() < CORTILE["prova"], time.time(), Nvr(nvr_cfg)
-                persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
-                if persone:     # una seconda foto conferma: un riflesso o un'ombra non bastano
+                prova, inizio, tele, quanti, fonte = time.time() < CORTILE["prova"], time.time(), cortile_segnali(), 1, "NVR"
+                ascolta = time.time() - max(CORTILE["sentito"], acceso_dal) < 100
+                if ascolta:
+                    occhi.chiudi()
+                    CORTILE["stato"] = "attivo, ascolto l'NVR"
+                elif not tele:
+                    nvr = Nvr(nvr_cfg)
                     persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
-                foto_n += 1
+                    if persone:     # una seconda foto conferma: un riflesso o un'ombra non bastano
+                        persone = cortile_persone(occhi.vedi(nvr_foto_grande(nvr, CORTILE_TELE), CORTILE_RIQUADRI))
+                    if persone:
+                        tele, quanti, fonte = [CORTILE_TELE], len(persone), "foto"
+                    CORTILE["stato"] = "attivo con le foto (solo cortile): l'NVR non manda segnali"
                 errori_dal = 0
-                CORTILE["stato"] = "attivo, %d controlli, l'ultimo in %.1f secondi, segnali dell'NVR %d" % (foto_n, time.time() - inizio, CORTILE["segnali"])
                 attesa = max(1, CORTILE_OGNI - (time.time() - inizio))
-                if persone and time.time() - ultimo_allarme > (40 if prova else CORTILE_PAUSA):
-                    if cortile_allarme(cfg, len(persone), prova):
+                if tele and time.time() - ultimo_allarme > (40 if prova else CORTILE_PAUSA):
+                    if cortile_allarme(cfg, quanti, prova, tele, fonte):
                         ultimo_allarme = time.time()
-                    else:
-                        attesa = 60
+                        CORTILE["nuovi"] = {}
         except Exception as e:
             motivo = str(e) if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__
             if not CORTILE["stato"].startswith("errore"):
@@ -1478,52 +1396,79 @@ def giro_cortile(cfg):
 
 
 def nvr_evento(testo):
-    """Vero se è il segnale "intrusione" acceso della telecamera ESTERNO."""
+    """Numero della telecamera se è un segnale "intrusione" acceso di una di quelle che ci interessano, altrimenti None."""
     v = {k.lower(): x for k, x in re.findall(r"<(?:\w+:)?(eventType|eventState|channelID|dynChannelID)>\s*([^<]*?)\s*<", testo)}
-    return (v.get("eventtype", "").lower() == "fielddetection" and v.get("eventstate", "").lower() == "active"
-            and str(CORTILE_TELE) in (v.get("dynchannelid"), v.get("channelid")))
+    if v.get("eventtype", "").lower() != "fielddetection" or v.get("eventstate", "").lower() != "active":
+        return None
+    n = v.get("dynchannelid") or v.get("channelid") or ""
+    n = int(n) if n.isdigit() else 0
+    n = n - 32 if n > 32 else n      # alcuni NVR contano le telecamere di rete da 33
+    return n if n in CORTILE_TUTTE else None
+
+
+def cortile_segnale(n, testo):
+    """L'NVR ripete il segnale finché la persona è lì: nell'elenco se ne segna uno ogni 30 secondi per telecamera."""
+    ora = time.time()
+    if ora - CORTILE["visti"].get(n, 0) > 30:
+        m = re.search(r"<(?:\w+:)?(?:targetType|detectionTarget)>\s*(\w+)", testo)
+        CORTILE["elenco"] = (CORTILE["elenco"] + ["%s D%d %s%s" % (time.strftime("%d/%m %H:%M:%S"), n, CORTILE_TUTTE[n], " (%s)" % m.group(1) if m else "")])[-40:]
+    CORTILE["visti"][n] = ora
+    if cortile_acceso():
+        nuovo = n not in CORTILE["nuovi"]
+        CORTILE["nuovi"][n] = ora
+        if nuovo:
+            CORTILE["sveglia"].set()
 
 
 def giro_segnali():
-    """Ascolta i segnali dell'NVR mentre l'avviso è acceso. Se non arrivano resta il controllo ogni 10 secondi."""
+    """Ascolta sempre i segnali dell'NVR; fanno scattare qualcosa solo mentre l'avviso è acceso."""
     while True:
-        pausa = 20
+        pausa = 15
         try:
             nvr_cfg = leggi(NVR_FILE, None)
-            if nvr_cfg and cortile_acceso():
+            if not nvr_cfg:
+                CORTILE["ascolto"], pausa = "NVR non collegato", 60
+            else:
                 with Nvr(nvr_cfg).opener.open("http://%s/ISAPI/Event/notification/alertStream" % nvr_cfg["ip"], timeout=60) as r:
-                    testo = ""
-                    while cortile_acceso():
+                    CORTILE["ascolto"], CORTILE["sentito"], testo = "collegato", time.time(), ""
+                    while True:
                         riga = r.readline(4096)
                         if not riga:
                             break
+                        CORTILE["sentito"] = time.time()
                         testo = (testo + riga.decode("utf-8", "replace"))[-20000:]
                         if "</EventNotificationAlert>" in testo:
-                            if nvr_evento(testo):
-                                CORTILE["segnali"] += 1
-                                CORTILE["sveglia"].set()
+                            n = nvr_evento(testo)
+                            if n:
+                                cortile_segnale(n, testo)
                             testo = ""
+                CORTILE["ascolto"], pausa = "chiuso dall'NVR, riprovo", 3
         except urllib.error.HTTPError as e:
-            pausa = 1800 if e.code in (401, 403) else 120
-        except Exception:
-            pausa = 20
+            CORTILE["ascolto"], pausa = "rifiutato dall'NVR (errore %s)" % e.code, 1800 if e.code == 401 else 120
+        except Exception as e:
+            pausa = 3 if isinstance(e, TimeoutError) else 15     # nessun segnale per un minuto: ci si ricollega
+            CORTILE["ascolto"] = "interrotto (%s), riprovo" % e.__class__.__name__
         time.sleep(pausa)
 
 
 def nvr_regola_leggi(nvr):
-    """Com'è impostata la regola intrusione di ESTERNO: si legge soltanto."""
+    """Com'è impostata la regola intrusione delle telecamere dell'avviso: si legge soltanto."""
     righe = []
-    for strada in ("/ISAPI/Smart/FieldDetection/%d", "/ISAPI/Smart/FieldDetection/%d/capabilities", "/ISAPI/Event/triggers/fielddetection-%d",
-                   "/ISAPI/Event/triggers/fielddetection-%d/notifications", "/ISAPI/Event/schedules/fieldDetections/fielddetection-%d",
-                   "/ISAPI/Event/schedules/fielddetections/fielddetection-%d", "/ISAPI/Event/schedules/fieldDetections/fieldDetection-%d"):
+    for n in CORTILE_TUTTE:
         try:
-            t = nvr.leggi(strada % CORTILE_TELE, massimo=200000).decode("utf-8", "replace")
-            righe.append(strada % CORTILE_TELE + "\n" + re.sub(r">\s+<", "><", t)[:7000])
+            t = nvr.leggi("/ISAPI/Smart/FieldDetection/%d" % n, massimo=200000).decode("utf-8", "replace")
+            prima = t.split("</FieldDetectionRegion>")[0]
+            v = lambda k: (re.search(r"<%s>([^<]*)<" % k, prima) or [0, "?"])[1]
+            punti = re.findall(r"<positionX>(\d+)</positionX>\s*<positionY>(\d+)<", prima)
+            g = nvr.leggi("/ISAPI/Event/triggers/fielddetection-%d" % n, massimo=100000).decode("utf-8", "replace")
+            righe.append("D%d %s: accesa=%s, solo persone=%s, veicoli=%s, sensibilità=%s, area=%s, collegamenti=%s" % (
+                n, CORTILE_TUTTE[n], v("enabled"), v("humanMisinfoFilterEnabled"), v("vehicleMisinfoFilterEnabled"), v("sensitivityLevel"),
+                " ".join("%s,%s" % x for x in punti) or "nessuna", ",".join(re.findall(r"<notificationMethod>(\w+)<", g)) or "nessuno"))
         except PermissionError:
             raise
         except Exception as e:
-            righe.append(strada % CORTILE_TELE + "\n" + str(e))
-    return "\n\n".join(righe)
+            righe.append("D%d %s: %s" % (n, CORTILE_TUTTE[n], e))
+    return "\n".join(righe)
 
 
 def _openssl(args, dati=None):
@@ -1595,15 +1540,10 @@ def diag_nvr(cosa):
     if cosa in ("CONTA", "CONTAFOTO"):
         return json.dumps(conta_giro(cosa == "CONTAFOTO"))
     if cosa == "REGOLA":
-        return nvr_regola_leggi(Nvr(cfg)) + "\n\nregola: " + REGOLA["stato"]
-    if cosa == "NOMI":
-        return nvr_nomi(Nvr(cfg))
-    m = re.match(r"^NOME=(\d{1,2}):([A-Za-z0-9 ]{2,32})$", cosa)
-    if m:
-        return nvr_nome(Nvr(cfg), int(m.group(1)), m.group(2).strip())
-    if cosa in ("REGOLA=METTI", "REGOLA=TOGLI"):   # prova a mano: fuori orario il giro del cortile la rispegne entro un minuto
-        nvr_regola(Nvr(cfg), cosa == "REGOLA=METTI")
-        return "regola " + REGOLA["stato"]
+        return nvr_regola_leggi(Nvr(cfg))
+    if cosa == "SEGNALI":
+        return "ascolto: %s, ultimo contatto %s\n%s" % (CORTILE["ascolto"] or "in partenza",
+            "%d secondi fa" % (time.time() - CORTILE["sentito"]) if CORTILE["sentito"] else "mai", "\n".join(CORTILE["elenco"]) or "nessuna intrusione segnalata")
     if cosa == "CORTILE":       # un solo controllo, senza fari né avvisi
         occhi, t0 = OcchiVivi(), time.time()
         try:
