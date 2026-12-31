@@ -1169,10 +1169,10 @@ function righe() {
   if (!permesso()) return "";
   const on = attiva();
   return `${on && isStaff(S.utente) && !staff() ? `<button class="el" data-act="cambiaArea" data-area="staff"><span class="elIco">${icona("cambioArea")}</span><div class="cosa"><b>Area staff</b><span class="small muted">Passa agli strumenti dello staff</span></div>${icona("chev", "chev")}</button>` : ""}
-    ${on ? `
+    ${on && staff() ? `
     <button class="el" data-act="nhNovita2"><span class="elIco">${icona("news")}</span><div class="cosa"><b>Novità della versione 2.0</b><span class="small muted">GrossBox 2.0${VERSIONE_WEB ? ` · ${h(VERSIONE_WEB)}` : ""}</span></div>${icona("chev", "chev")}</button>` : ""}`;
 }
-// ── versione 2.0: la finestra delle novità si apre da sola una volta (quando la 2.0 è per tutti), poi si ritrova in Altro ──
+// ── versione 2.0: le novità sono solo per lo staff (31/12/2026): si aprono da sole una volta, poi si ritrovano in Altro ──
 const VISTA_20 = "gbNovita20", vista20 = () => { try { return localStorage.getItem(VISTA_20) || ""; } catch (e) { return "tutto"; } };
 const NOVITA_20 = {
   socio: [["casa", "La Home dice tutto", "La tua settimana, il ritmo degli allenamenti e la prossima classe appena apri l'app."], ["cal", "Prenoti in un tocco", "Scegli l'ora direttamente dalla Home, senza cercarla nel palinsesto."], ["porta", "La porta quando serve", "Se hai un posto prenotato, il pulsante arancione compare da 30 minuti prima dell'orario."], ["wod", "Il tuo badge in vista", "Classi fatte nell'anno e quante ne mancano al livello dopo."]],
@@ -1187,7 +1187,7 @@ azioni.nhNovita2 = () => {
 };
 // solo a schermata ferma, sulla Home e senza altre finestre aperte
 function forseNovita20() {
-  if (!S.utente || soloGare() || !due() || !attiva() || vista20().split(" ").includes("tutto") || vista20().split(" ").includes(staff() ? "staff" : "socio") || S.schermo !== S.home || S.utente.passwordTemporanea || (S.avvisi || {}).daFirmare) return;
+  if (!S.utente || !staff() || !due() || !attiva() || vista20().split(" ").includes("tutto") || vista20().split(" ").includes(staff() ? "staff" : "socio") || S.schermo !== S.home || S.utente.passwordTemporanea || (S.avvisi || {}).daFirmare) return;
   if (document.getElementById("velo") || document.visibilityState !== "visible") return;
   azioni.nhNovita2();
 }

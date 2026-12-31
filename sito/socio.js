@@ -72,10 +72,9 @@ const STUDI_CONVENZIONATI = [
   { nome: "FIDA Medica Poliambulatorio", indirizzo: "Piazza L. E. Cornaro Piscopia 19 – 35030 Sarmeola di Rubano (PD)", tel: "049 0990275", email: "info@fidamedica.it",
     prezzi: [["Agonistica under 35", "65 €"], ["Agonistica over 35", "75 €"], ["Non agonistica (con ECG a riposo)", "45 €"]] },
 ];
-function htmlStudiConvenzionati() {
+function htmlElencoStudi() {
   const mappa = (s) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.nome} ${s.indirizzo}`)}`;
-  return `<details class="card convenzioni"><summary><b>Dove fare la visita: studi convenzionati</b><span class="small muted">Prezzi riservati agli atleti Grossfit</span></summary>
-    <p class="small muted" style="margin:8px 0 0">ASD Grossfit ha una convenzione con questi studi medici per le visite di idoneità sportiva. Per avere il prezzo in convenzione basta dire alla segreteria, al momento del pagamento, che sei tesserato con A.S.D. Grossfit.</p>
+  return `<p class="small muted" style="margin:8px 0 0">ASD Grossfit ha una convenzione con questi studi medici per le visite di idoneità sportiva. Per avere il prezzo in convenzione basta dire alla segreteria, al momento del pagamento, che sei tesserato con A.S.D. Grossfit.</p>
     ${STUDI_CONVENZIONATI.map((s) => `<div class="studio">
       <b>${h(s.nome)}</b>
       <div class="prezzi">${s.prezzi.map(([v, p]) => `<span>${h(v)}</span><b>${h(p)}</b>`).join("")}</div>
@@ -86,9 +85,15 @@ function htmlStudiConvenzionati() {
         ${s.email ? `<a class="btn sm" href="mailto:${h(s.email)}">Scrivi una email</a>` : ""}
         <a class="btn sm ghost" href="${mappa(s)}" target="_blank" rel="noopener">Mappa</a>
       </div>
-    </div>`).join("")}
-  </details>`;
+    </div>`).join("")}`;
 }
+const htmlStudiConvenzionati = () => `<details class="card convenzioni"><summary><b>Dove fare la visita: studi convenzionati</b><span class="small muted">Prezzi riservati agli atleti Grossfit</span></summary>${htmlElencoStudi()}</details>`;
+// Altro → Convenzioni mediche: gli stessi studi, sempre a portata di mano (31/12/2026)
+schermi.convenzioni = {
+  titolo: "Convenzioni mediche", tab: "altroSocio", indietro: "altroSocio",
+  html: () => `<div class="card convenzioni"><h3 style="margin:0">Visita medica sportiva</h3>${htmlElencoStudi()}</div>
+    <div class="card"><p style="margin:0 0 10px">Hai già fatto la visita? Carica il certificato dal tuo profilo: lo staff lo controlla e ti avvisa.</p><button class="btn full" data-act="tab" data-to="profilo">Carica il certificato</button></div>`,
+};
 function htmlPalinsesto() {
   const pal = S.cache.pal.giorni;
   const g = pal.find((x) => x.data === S.cache.giorno) || pal[0];
@@ -827,6 +832,7 @@ schermi.altroSocio = {
     return `<div class="lista">${S.nuova ? S.nuova.righe() : ""}
       <button class="el" data-act="vai" data-to="abbonamento"><span class="elIco">${icona("card")}</span><div class="cosa"><b>Abbonamento</b><span class="small muted">Il tuo abbonamento, rinnovo e pagamenti</span></div>${statoAbb}${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="prenotazioni"><span class="elIco">${icona("check")}</span><div class="cosa"><b>Prenotazioni</b><span class="small muted">Le classi prenotate e lo storico</span></div>${icona("chev", "chev")}</button>
+      <button class="el" data-act="vai" data-to="convenzioni"><span class="elIco">${icona("clip")}</span><div class="cosa"><b>Convenzioni mediche</b><span class="small muted">Studi e prezzi riservati per la visita sportiva</span></div>${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="distributore"><span class="elIco">${icona("distributore")}</span><div class="cosa"><b>Distributore</b><span class="small muted">Caffè, acqua, barrette: digiti il numero, paghi con l'app e il prodotto scende</span></div>${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="massimali"><span class="elIco">${icona("wod")}</span><div class="cosa"><b>Massimali</b><span class="small muted">I tuoi PR: storico e grafico dei progressi</span></div>${icona("chev", "chev")}</button>
       <button class="el" data-act="vai" data-to="gare"><span class="elIco">${icona("trofeo")}</span><div class="cosa"><b>GrossCompetition${S.avvisi && S.avvisi.gareNuove ? ' <span aria-label="Nuova competizione" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);vertical-align:middle;margin-left:4px"></span>' : ""}</b><span class="small muted">${S.avvisi && S.avvisi.gareNuove ? "Nuova competizione: aprila per scoprirla" : "Gare del box: iscrizioni, classifica e score"}</span></div>${icona("chev", "chev")}</button>
