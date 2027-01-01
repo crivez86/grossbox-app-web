@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 32       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 33       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -709,6 +709,8 @@ def diagnostica(tipo):
         return diag_bt(tipo[3:])
     if tipo.startswith("nvr:"):
         return diag_nvr(tipo[4:])
+    if tipo.startswith("cod:"):
+        return diag_codici(tipo[4:])
     if tipo in ("foto:INFO", "foto:ATTIVA"):
         return foto_impostazioni(tipo == "foto:ATTIVA")
     if tipo == "foto:CODICI":
@@ -783,6 +785,97 @@ def codici_speciali():
             t = "errore: " + str(e)[:300]
         righe.append("== %s ==\n%s" % (nome, t[:9000]))
     return "\n".join(righe)
+
+
+CAMPI_CODICI = {"master": "superPassword", "antirapina": "stressPassword"}
+CODICI_FILE = os.path.join(CARTELLA, "codici.json")   # solo come la porta scrive i codici (base64 o testo): mai i codici
+
+
+def _campo_porta(testo, nome):
+    m = re.search(r"<%s(?:\s[^<>]*)?(?:/>|>([^<]*)</%s>)" % (nome, nome), testo)
+    return None if not m else (m.group(1) or "").strip()
+
+
+def _codifica_codice(valore):
+    """Come la porta scrive un codice che ha gia': "b64", "testo" o "" se non si capisce."""
+    try:
+        if re.match(rb"^\d{4,8}$", base64.b64decode(valore, validate=True)):
+            return "b64"
+    except ValueError:
+        pass
+    return "testo" if re.match(r"^\d{4,8}$", valore) else ""
+
+
+def codici_stato(porta, testo=None):
+    testo = testo or porta.chiama("GET", "/ISAPI/AccessControl/Door/param/1", attesa=15).get("testo", "")
+    if "<DoorParam" not in testo:
+        raise RuntimeError("la porta non ha mandato le sue impostazioni: riprova")
+    stato = {k: bool(_campo_porta(testo, n)) for k, n in CAMPI_CODICI.items()}
+    presente = _campo_porta(testo, "stressPassword") or _campo_porta(testo, "superPassword") or ""
+    cod = _codifica_codice(presente) if presente else ""
+    if cod:
+        if (leggi(CODICI_FILE, {}) or {}).get("codifica") != cod:
+            scrivi(CODICI_FILE, {"codifica": cod})
+    else:
+        cod = (leggi(CODICI_FILE, {}) or {}).get("codifica", "")
+    stato["scrivibile"] = cod in ("b64", "testo")
+    return testo, stato, cod
+
+
+def codice_cambia(cifrato):
+    """Cambia o toglie un codice speciale del terminale. Il resto delle impostazioni resta com'e': si rilegge e si confronta,
+    e se qualcos'altro e' cambiato si rimette tutto come prima."""
+    try:
+        quale, codice = json.loads(apri_cifrato(cifrato).decode("utf-8"))
+        campo = CAMPI_CODICI[quale]
+        codice = str(codice)
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("dati non validi") from None
+    if codice and not re.match(r"^\d{7,8}$", codice):
+        raise RuntimeError("il codice deve avere 7 o 8 cifre")
+    porta = Porta(leggi(CONFIG, {}))
+    prima, stato, cod = codici_stato(porta)
+    if codice and not cod:
+        raise RuntimeError("non riconosco come la porta scrive i codici: non cambio nulla")
+    valore = base64.b64encode(codice.encode("ascii")).decode("ascii") if codice and cod == "b64" else codice
+    altro = [n for k, n in CAMPI_CODICI.items() if k != quale][0]
+    if codice and _campo_porta(prima, altro) == valore:
+        raise RuntimeError("questo codice e' gia' usato per l'altro tipo: scegline uno diverso")
+    vecchio = re.compile(r"<%s(?:\s[^<>]*)?(?:/>|>[^<]*</%s>)" % (campo, campo))
+    if len(vecchio.findall(prima)) != 1:
+        raise RuntimeError("la porta non ha questo codice: non cambio nulla")
+    nuovo = vecchio.sub(lambda m: "<%s>%s</%s>" % (campo, valore, campo), prima)
+    percorso = "/ISAPI/AccessControl/Door/param/1"
+    errore = ""
+    try:
+        porta.chiama("PUT", percorso, xml=nuovo, attesa=15)
+    except RuntimeError as e:
+        errore = re.sub(r"\d{4,}", "...", str(e))[:160]
+    dopo = porta.chiama("GET", percorso, attesa=15).get("testo", "")
+    pulito = lambda t: re.sub(r"\s+", " ", vecchio.sub("", t)).strip()
+    if _campo_porta(dopo, campo) != valore or pulito(dopo) != pulito(prima):
+        if dopo != prima:
+            try:
+                porta.chiama("PUT", percorso, xml=prima, attesa=15)
+            except RuntimeError:
+                pass
+            uguale = porta.chiama("GET", percorso, attesa=15).get("testo", "") == prima
+            log("Codici del terminale: modifica non riuscita, %s" % ("rimesso com'era" if uguale else "DA CONTROLLARE"))
+            if not uguale:
+                raise RuntimeError("la porta ha cambiato le impostazioni in modo inatteso: controlla il terminale")
+        raise RuntimeError("la porta non ha accettato la modifica: e' rimasto tutto com'era" + (" (%s)" % errore if errore else ""))
+    log("Codici del terminale: %s %s dall'app" % (quale, "cambiato" if codice else "tolto"))
+    return json.dumps(codici_stato(porta, dopo)[1])
+
+
+def diag_codici(cosa):
+    if cosa == "INFO":
+        return json.dumps(codici_stato(Porta(leggi(CONFIG, {})))[1])
+    if cosa == "CHIAVE":
+        return diag_nvr("CHIAVE")
+    if cosa.startswith("SALVA="):
+        return codice_cambia(cosa[6:])
+    raise ValueError("voce di diagnostica sconosciuta")
 
 
 def foto_attorno(quando):
@@ -1692,7 +1785,8 @@ def _openssl(args, dati=None):
     return r.stdout
 
 
-def nvr_salva(cifrato):
+def apri_cifrato(cifrato):
+    """Apre un testo cifrato dall'app con la chiave appena data (vale una volta sola, per 10 minuti)."""
     pem, il = NVR_CHIAVE["pem"], NVR_CHIAVE["il"]
     NVR_CHIAVE.update(pem=b"", il=0)   # una chiave vale per un solo invio
     if not pem or time.time() - il > NVR_CHIAVE_DURA:
@@ -1706,6 +1800,11 @@ def nvr_salva(cifrato):
                            "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"], base64.b64decode(cifrato))
     finally:
         os.remove(f)
+    return chiaro
+
+
+def nvr_salva(cifrato):
+    chiaro = apri_cifrato(cifrato)
     try:
         ip, utente, password = json.loads(chiaro.decode("utf-8"))
         ip = str(ipaddress.IPv4Address(str(ip)))
@@ -1812,11 +1911,11 @@ def esegui_diag(d):
     try:
         testo, ok = diagnostica(tipo), True
     except Exception as e:
-        if tipo.startswith("nvr:") and not isinstance(e, (RuntimeError, PermissionError)):
+        if tipo.startswith(("nvr:", "cod:")) and not isinstance(e, (RuntimeError, PermissionError)):
             e = RuntimeError("errore imprevisto (%s)" % e.__class__.__name__)   # il testo potrebbe contenere la password
         testo, ok = "errore: %r" % e, False
-    if tipo.startswith("nvr:SALVA="):
-        tipo = "nvr:SALVA"   # i dati di accesso, anche se cifrati, non vanno nel registro
+    if tipo.startswith(("nvr:SALVA=", "cod:SALVA=")):
+        tipo = tipo[:9]   # i dati di accesso, anche se cifrati, non vanno nel registro
     log("Diagnostica dall'app: %s %s" % (tipo, "fatta" if ok else "non riuscita"))
     DIAG["risposta"] = {"id": d.get("id"), "tipo": tipo, "ok": ok, "testo": str(testo)[-30000:]}
     DIAG["in_corso"] = False

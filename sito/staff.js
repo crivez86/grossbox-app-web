@@ -3915,6 +3915,7 @@ schermi.porta = {
       </div>
       ${htmlAperturaApp(p)}
       ${htmlVocePorta(p)}
+      ${htmlCodiciPorta(p)}
       ${htmlNvr(p)}
       ${htmlApStato(p.ap)}
       ${p.inAttesa ? `<div class="card" style="gap:10px"><h3 style="margin:0">Conferma il Raspberry</h3>
@@ -3928,7 +3929,7 @@ schermi.porta = {
   },
 };
 // ── Accessi della porta: registro giornaliero (porta Hikvision + aperture dall'app) ──
-const TIPI_ACC = { app: ["", "App"], staff: ["acc", "Staff"], vecchio: ["warn", "Codice vecchio"], ignoto: ["bad", "Sconosciuto"] };
+const TIPI_ACC = { app: ["", "App"], staff: ["acc", "Staff"], vecchio: ["warn", "Codice vecchio"], ignoto: ["bad", "Senza nome"] };
 schermi.accessi = {
   titolo: "Porta d'ingresso", tab: "altro", indietro: "altro",
   carica: async (p) => { S.cache.acc = await api("accessiPorta", { data: (p && p.data) || (S.cache.acc && S.cache.acc.data) || oggi() }); },
@@ -3961,7 +3962,7 @@ function disegnaAccessi() {
       // foto scattata dalla porta all'apertura (solo admin, solo ingressi dalla porta: le aperture dall'app non hanno i secondi)
       const foto = admin() && r.ok && r.metodo !== "App" && /^\d{2}:\d{2}:\d{2}$/.test(r.ora || "") ? `<button class="btn sm" data-act="accFoto" data-ora="${h(r.ora)}">${icona("immagine")} Foto</button>` : "";
       const esito = `<span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "Entrato" : r.esito === "SCADUTA" ? "Nessuna risposta" : "Rifiutato"}</span>`; return `<div class="el accRiga"><span class="accOra">${h(r.ora.slice(0, 5))}</span>
-      <div class="cosa"><div class="accTesta"><b>${h(r.nome)}</b>${esito}</div><span class="small muted">${h(r.metodo)}${r.tipo === "vecchio" ? ` · n. porta <b>${h(r.numero)}</b>${r.utenteId ? (r.nomePorta && r.nomePorta !== r.nome ? ` (${h(r.nomePorta)})` : "") : " · non collegato all'app"}` : ""}${r.evento && !r.ok ? ` · evento ${r.evento}` : ""}</span>${e || r.tipo === "vecchio" || foto ? `<div class="accSotto">${e ? `<span class="badge ${k}">${e}</span>` : ""}${r.tipo === "vecchio" ? `<button class="btn sm" data-act="accCollega" data-num="${h(r.numero)}" data-nome="${h(r.nomePorta || "")}">${r.utenteId ? "Cambia" : "Collega"}</button>` : ""}${foto}</div>` : ""}</div></div>`; }).join("")}</div>`
+      <div class="cosa"><div class="accTesta"><b>${h(r.ok && r.tipo === "ignoto" ? "Codice master o antirapina" : r.nome)}</b>${esito}</div><span class="small muted">${h(r.metodo)}${r.tipo === "vecchio" ? ` · n. porta <b>${h(r.numero)}</b>${r.utenteId ? (r.nomePorta && r.nomePorta !== r.nome ? ` (${h(r.nomePorta)})` : "") : " · non collegato all'app"}` : ""}${r.evento && !r.ok ? ` · evento ${r.evento}` : ""}</span>${e || r.tipo === "vecchio" || foto ? `<div class="accSotto">${e ? `<span class="badge ${k}">${e}</span>` : ""}${r.tipo === "vecchio" ? `<button class="btn sm" data-act="accCollega" data-num="${h(r.numero)}" data-nome="${h(r.nomePorta || "")}">${r.utenteId ? "Cambia" : "Collega"}</button>` : ""}${foto}</div>` : ""}</div></div>`; }).join("")}</div>`
       : '<p class="vuoto">Nessun accesso registrato.</p>');
 }
 azioni.accGiorno = (el) => vai("accessi", { data: el.dataset.d });
@@ -4149,6 +4150,58 @@ azioni.btTogli = (el) => esegui(el, async () => {
     S.cache.casseBt = null; toast("Cassa dimenticata");
     if (S.schermo === "porta") ridisegna();
   } catch (e) { btScrivi(e.message, true); }
+});
+// ── codici speciali del terminale (master e antirapina): si cifrano qui e li può aprire solo il Raspberry della porta (versione 33) ──
+const CODICI_PORTA = {
+  master: ["Codice master", "Apre la porta senza allarme. Nel registro non compare chi lo usa."],
+  antirapina: ["Codice antirapina", "Apre la porta come un codice normale, ma fa scattare l'allarme antirapina del terminale. Serve solo per le emergenze."],
+};
+function htmlCodiciPorta(p) {
+  if (!admin() || !p.collegata) return "";
+  const c = S.cache.codPorta;
+  const testa = `<h3 style="margin:0">Codici speciali del terminale</h3>`;
+  if (Number(p.versionePi) < 33) return `<div class="card" style="gap:8px">${testa}<span class="small muted">Il Raspberry si sta aggiornando: riapri questa pagina tra qualche minuto.</span></div>`;
+  if (!c) return `<div class="card" style="gap:10px">${testa}<span class="small muted">Codici che aprono la porta senza il nome di chi entra.</span><div id="codEsito" aria-live="polite"></div><button type="button" class="btn" data-act="codLeggi">Controlla i codici</button></div>`;
+  return `<div class="card" style="gap:12px">${testa}
+    ${Object.entries(CODICI_PORTA).map(([k, [nome, desc]]) => `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><div class="riga tra"><b>${nome}</b><span class="badge ${c[k] ? (k === "master" ? "warn" : "ok") : ""}">${c[k] ? "Attivo" : "Non attivo"}</span></div>
+      <span class="tiny muted">${desc}</span>
+      <form class="form" data-form="codSalva" autocomplete="off"><input type="hidden" name="quale" value="${k}">
+        <label class="campo">Nuovo codice (7 o 8 cifre)<input type="password" name="codice" inputmode="numeric" required minlength="7" maxlength="8" pattern="[0-9]{7,8}" title="7 o 8 cifre" autocomplete="new-password"></label>
+        <label class="campo">Ripeti il codice<input type="password" name="ripeti" inputmode="numeric" required minlength="7" maxlength="8" pattern="[0-9]{7,8}" title="7 o 8 cifre" autocomplete="new-password"></label>
+        <p class="errore" role="alert"></p><button class="btn pri full" type="submit">${c[k] ? "Cambia" : "Attiva"}</button></form>
+      ${c[k] ? `<button type="button" class="btn sm ghost" data-act="codTogli" data-k="${k}" style="justify-self:start">Togli il ${nome.toLowerCase()}</button>` : ""}</div>`).join("")}
+    <div id="codEsito" aria-live="polite"></div>
+    <span class="tiny muted">Il codice viene cifrato su questo telefono e va solo alla porta: l'app non lo conserva e non può mostrarlo.</span></div>`;
+}
+const codScrivi = (t, errore) => { const d = document.getElementById("codEsito"); if (d) d.innerHTML = t ? `<p class="${errore ? "errore" : "small muted"}" style="margin:0;display:block">${h(t)}</p>` : ""; };
+// codici troppo facili: tutte cifre uguali, in fila o a coppie ripetute
+const codFacile = (c) => /^(\d)\1+$/.test(c) || /^(\d\d)\1+\d?$/.test(c) || "01234567890123456789".includes(c) || "98765432109876543210".includes(c);
+async function codManda(quale, codice) {
+  const { chiave } = JSON.parse(await btChiedi("cod:CHIAVE"));
+  const k = await crypto.subtle.importKey("spki", Uint8Array.from(atob(chiave), (c) => c.charCodeAt(0)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+  const cifrato = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, k, new TextEncoder().encode(JSON.stringify([quale, codice]))))));
+  codScrivi("La porta salva la modifica…");
+  S.cache.codPorta = JSON.parse(await btChiedi(`cod:SALVA=${cifrato}`));
+}
+azioni.codLeggi = (el) => esegui(el, async () => {
+  codScrivi("Chiedo alla porta…");
+  try { S.cache.codPorta = JSON.parse(await btChiedi("cod:INFO")); if (S.schermo === "porta") ridisegna(); } catch (e) { codScrivi(e.message, true); }
+});
+moduliInvio.codSalva = async (f, d) => {
+  const codice = String(d.codice || "");
+  if (!/^\d{7,8}$/.test(codice)) throw new Error("Il codice deve avere 7 o 8 cifre.");
+  if (codice !== String(d.ripeti || "")) throw new Error("I due codici non sono uguali.");
+  if (codFacile(codice)) throw new Error("Questo codice è troppo facile da indovinare: scegline un altro.");
+  codScrivi("Preparo il collegamento con la porta…");
+  try { await codManda(d.quale, codice); } catch (e) { codScrivi(""); throw e; }
+  f.reset(); toast("Codice salvato sulla porta: provalo sul terminale");
+  if (S.schermo === "porta") ridisegna();
+};
+azioni.codTogli = (el) => esegui(el, async () => {
+  const k = el.dataset.k, nome = CODICI_PORTA[k][0].toLowerCase();
+  if (!(await conferma(`Togliere il ${nome}?`, "Chi lo usa non potrà più aprire la porta con quel codice.", "Togli"))) return;
+  codScrivi("Preparo il collegamento con la porta…");
+  try { await codManda(k, ""); toast(`Fatto: ${nome} tolto`); if (S.schermo === "porta") ridisegna(); } catch (e) { codScrivi(e.message, true); }
 });
 // ── telecamere (NVR): i dati di accesso si cifrano qui e li può aprire solo il Raspberry della porta (versione 21) ──
 function htmlNvr(p) {
