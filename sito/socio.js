@@ -385,6 +385,16 @@ export function popupTess(t, prova) {
       <div class="totale"><span>Totale</span><span>${euro(t.cent)}</span></div>`,
     piede: `<button class="btn pri full" ${prova ? 'data-act="chiudiPopup"' : 'data-act="pagaTess"'}>${prova ? "Anteprima: qui si paga con Nexi" : "Paga con Nexi"}</button><p class="tiny muted" style="margin:0;text-align:center">Puoi pagarlo anche in segreteria.</p>` });
 }
+// all'apertura dell'app, al massimo una volta al giorno; se c'è già un altro avviso aspetta che venga chiuso
+export function avvisoTessApertura(giro = 0) {
+  const t = (S.avvisi || {}).tess;
+  if (!t || !S.utente || S.area !== "socio" || S.avvisi.daApprovare || giro > 80) return;
+  const chiave = `gb_tess_visto_${S.utente._id}`;
+  try { if (localStorage.getItem(chiave) === oggi()) return; } catch (e) { /* si mostra lo stesso */ }
+  if (document.getElementById("velo")) { setTimeout(() => avvisoTessApertura(giro + 1), 1500); return; }
+  try { localStorage.setItem(chiave, oggi()); } catch (e) { /* niente */ }
+  popupTess(t);
+}
 azioni.apriTess = () => { const t = (S.avvisi || {}).tess; if (t) popupTess(t); };
 azioni.pagaTess = (el) => esegui(el, async () => {
   const f = document.querySelector("#tessFascia input[name=fipeFascia]:checked");

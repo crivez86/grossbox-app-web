@@ -2,7 +2,7 @@
 import { bloccaSelezione, vaiANexi, S, api, h, schermi, azioni, moduliInvio, vai, render, toast, salvaToken, salvaArea, popup, chiudiPopup, impostaNav, isStaff, padFirma, euro, htmlDocumento, campiDocumento, collegaCampiDoc, ultimaRisposta, quandoRisposta, ridisegnaChrome, vibra, tokenWidget, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, oggi, addGiorni, bioPresente, bioInfo, bioNome, bioVerifica, LOGO, recuperaMemoriaSicura, salvaMemoriaSicura, NEXI_IN_CORSO, popupNexiInCorso } from "/core.js?v=20261224i";
 import "/pubblico.js?v=20261224i";
 import { controllaAggiornamento, aperturaRiuscita, appLocale } from "/aggiorna.js?v=20261224i";
-import { mostraPopupScaduto, controllaNuovoBadge } from "/socio.js?v=20261224i";
+import { mostraPopupScaduto, controllaNuovoBadge, avvisoTessApertura } from "/socio.js?v=20261224i";
 import { mostraPopupGara, mostraPopupInviti } from "/gare.js?v=20261224i";
 import { inRampa } from "/onramp.js?v=20261224i";
 import { esitoVending, esitoRicarica } from "/vending.js?v=20261224i";
@@ -216,6 +216,7 @@ async function prosegui() {
   setTimeout(attivaPush, 1500);
   setTimeout(controllaNuovoBadge, 2500);
   setTimeout(precarica, 3000);
+  if (S.area === "socio" && S.avvisi.tess && !garaDopo) setTimeout(avvisoTessApertura, 4200);   // dopo gli altri avvisi
   setTimeout(rientroNexi, 900); // l'app era stata chiusa mentre si pagava in Safari
   if (S.area === "socio" && dropinInSospeso() && !nexiInCorso()) setTimeout(mostraDropinDaPagare, 1200);
   if (S.area === "socio" && !S.utente.soloGare && !garaDopo && !S.avvisi.masterKey && ((S.avvisi.abbonamentoScaduto && !S.avvisi.prossimoAbbonamento && !inRampa()) || S.avvisi.abbonamentoInScadenza)) mostraPopupScaduto(S.avvisi.abbonamentoScaduto ? "scaduto" : "promemoria");
