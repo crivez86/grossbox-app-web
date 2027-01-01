@@ -1096,7 +1096,7 @@ azioni.vendi = (el) => esegui(el, async () => {
   if (el.dataset.piano && [...f.piano.options].some((o) => o.value === el.dataset.piano)) f.piano.value = el.dataset.piano;
   // tesseramento mancante: parte già spuntato (tranne staff e piani senza tesseramento, come i drop-in); la casella si può togliere a mano
   const tessDaFare = (data) => !!socio && (socio.ruolo || "socio") === "socio" && (!socio.tessScadenza || socio.tessScadenza < (data || oggi()));
-  f.tesseramento.addEventListener("change", () => { f.tesseramento.dataset.mano = "1"; });
+  f.tesseramento.addEventListener("click", () => { f.tesseramento.dataset.mano = "1"; });   // click arriva prima di input e change: il totale non la rimette
   const tot = () => {
     const o = f.piano.selectedOptions[0];
     const solo = f.piano.value === "solo_tesseramento";
