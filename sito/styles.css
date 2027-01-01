@@ -448,6 +448,16 @@ span.bdg{cursor:default}
 .festa::before{content:"";position:absolute;z-index:0;top:-30px;left:50%;width:280px;height:280px;margin-left:-140px;border-radius:50%;background:repeating-conic-gradient(rgba(255,138,42,.22) 0 10deg,transparent 10deg 30deg);-webkit-mask:radial-gradient(circle,#000 30%,transparent 70%);mask:radial-gradient(circle,#000 30%,transparent 70%);animation:raggi 14s linear infinite}
 @keyframes raggi{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.mdlGrande .mdl,.festa::before{animation:none}}
+/* conto alla rovescia del tesseramento */
+.conto{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.conto>span{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 4px 10px;border-radius:12px;background:var(--raised);border:1px solid var(--line)}
+.conto b{font:700 44px/1 var(--display);color:var(--acc);font-variant-numeric:tabular-nums}
+.conto small{font-size:12px;color:var(--muted)}
+.conto.urg>span{background:var(--bad-soft);border-color:#6b2420}.conto.urg b{color:var(--bad)}
+.contoL{display:flex;align-items:center;gap:14px}
+.contoG{font:700 46px/.9 var(--display);color:var(--warn);text-align:center;flex:none;min-width:44px}
+.contoG small{display:block;margin-top:4px;font:600 12px/1.2 var(--body)}
+.contoL.urg .contoG{color:var(--bad)}
 /* passaggio di livello: solo transform e opacity, così resta fluido anche sui telefoni vecchi */
 .popLivello{background:radial-gradient(circle at 50% 34%,#1d1d1d 0,#0c0c0c 62%)}
 .popLivello .corpo{flex:1;justify-content:center;overflow:hidden auto}

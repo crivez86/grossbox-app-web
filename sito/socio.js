@@ -42,8 +42,13 @@ export function htmlAvvisiSocio(senzaCert) {
   if (av.daApprovare) out += `<div class="avviso info"><div><b>Account in attesa di approvazione</b><br>Lo staff deve approvare la tua iscrizione: appena fatto potrai acquistare l'abbonamento e prenotare le classi.</div></div>`;
   const ra = av.rata;
   if (ra && (ra.bloccato || ra.scaduta || ra.scad <= addGiorni(oggi(), 3))) out += `<div class="avviso ${ra.bloccato ? "bad" : "warn"}"><div><b>${ra.bloccato ? "Rata non pagata: prenotazioni e ingresso bloccati" : ra.scaduta ? "Rata scaduta" : "Rata in scadenza"}</b><br>Rata ${ra.n}/${ra.tot} di ${euro(ra.cent)} · ${ra.scaduta ? "scaduta" : "scade"} il ${dataIt(ra.scad)}${!ra.bloccato && ra.scaduta && !ra.proroga ? `. Pagala entro il ${dataIt(addGiorni(ra.bloccoDal, -1))} per non bloccare prenotazioni e ingresso.` : ""}<br><button class="btn pri sm" data-act="pagaRata" data-id="${h(ra.abbonamentoId)}" style="margin-top:6px">Paga la rata</button></div></div>`;
-  if (av.tess && !av.daApprovare) out += `<div class="avviso ${av.tess.bloccato ? "bad" : "warn"}"><div><b>${av.tess.bloccato ? "Tesseramento non pagato: prenotazioni bloccate" : `Tesseramento ${h(av.tess.anno)} da pagare`}</b><br>${av.tess.bloccato ? "Appena lo paghi torni a prenotare." : av.tess.wellhub ? "Il tuo tesseramento è da rinnovare." : `Pagalo entro il ${dataIt(addGiorni(av.tess.bloccoDal, -1))}: dal giorno dopo non potrai prenotare.`}
-    <div class="riga" style="gap:8px;margin-top:8px"><button class="btn pri sm" data-act="apriTess">Paga il tesseramento · ${euro(av.tess.cent)}</button></div></div></div>`;
+  if (av.tess && !av.daApprovare) {
+    const t = av.tess, r = t.wellhub || t.bloccato ? null : restaTess(t), urg = t.bloccato || (r && r.urgente);
+    const testo = t.bloccato ? "Appena lo paghi torni a prenotare." : t.wellhub ? "Il tuo tesseramento è da rinnovare." : `Dal ${giornoMeseTess(t.bloccoDal)} non potrai più prenotare.`;
+    out += `<div class="avviso ${urg ? "bad" : "warn"}"><div class="contoL${urg ? " urg" : ""}">${r ? `<b class="contoG" data-al="${h(t.bloccoDal)}">${htmlGiorniTess(r)}</b>` : ""}<div><b>${t.bloccato ? "Tesseramento non pagato: prenotazioni bloccate" : `Tesseramento ${h(t.anno)} da pagare`}</b><br>${testo}
+      <div style="margin-top:8px"><button class="btn pri sm" data-act="apriTess">Paga il tesseramento · ${euro(t.cent)}</button></div></div></div></div>`;
+    if (r) avviaConto();
+  }
   if (av.masterKey && av.abbonamentoScaduto) out += `<div class="avviso info"><div><b>Master key attiva</b><br>Lo staff ti ha abilitato a prenotare le classi ed entrare al box anche senza abbonamento attivo.</div></div>`;
   if (senzaCert) return out;
   if (!bannerCertChiuso && av.certificatoScaduto && !av.certificatoInVerifica) {
@@ -377,13 +382,36 @@ azioni.pagaRata = (el) => esegui(el, async () => {
   vaiANexi(r.action, r.campi);
 });
 
-// ── Tesseramento da solo, senza aspettare il rinnovo dell'abbonamento ──
+// ── Tesseramento da solo, senza aspettare il rinnovo dell'abbonamento, con il conto alla rovescia fino al blocco delle prenotazioni ──
+const giornoMeseTess = (iso) => { const [a, m, g] = String(iso).split("-").map(Number); return `${g === 1 ? "1°" : g} ${new Date(a, m - 1, g).toLocaleDateString("it-IT", { month: "long" })}`; };
+function restaTess(t) {
+  const [a, m, g] = String(t.bloccoDal).split("-").map(Number);
+  const min = Math.max(0, Math.ceil((new Date(a, m - 1, g).getTime() - Date.now()) / 60000));
+  return { g: Math.floor(min / 1440), o: Math.floor((min % 1440) / 60), m: min % 60, urgente: min <= 7 * 1440 };
+}
+const due = (n) => String(n).padStart(2, "0");
+// in Home i giorni rimasti; l'ultimo giorno le ore, nell'ultima ora i minuti
+const htmlGiorniTess = (r) => (r.g ? `${r.g}<small>${r.g === 1 ? "giorno" : "giorni"}</small>` : r.o ? `${r.o}<small>${r.o === 1 ? "ora" : "ore"}</small>` : `${r.m}<small>${r.m === 1 ? "minuto" : "minuti"}</small>`);
+const htmlConto = (r) => `<span><b>${r.g}</b><small>${r.g === 1 ? "giorno" : "giorni"}</small></span><span><b>${due(r.o)}</b><small>${r.o === 1 ? "ora" : "ore"}</small></span><span><b>${due(r.m)}</b><small>${r.m === 1 ? "minuto" : "minuti"}</small></span>`;
+let contoTimer = 0;
+function avviaConto() {
+  if (contoTimer) return;
+  contoTimer = setInterval(() => {
+    const l = document.querySelectorAll(".conto[data-al], .contoG[data-al]");
+    if (!l.length) { clearInterval(contoTimer); contoTimer = 0; return; }
+    l.forEach((el) => { const r = restaTess({ bloccoDal: el.dataset.al }), nuovo = el.classList.contains("conto") ? htmlConto(r) : htmlGiorniTess(r); if (el._conto !== nuovo) { el._conto = nuovo; el.innerHTML = nuovo; } });
+  }, 5000);
+}
 export function popupTess(t, prova) {
-  popup({ titolo: `Tesseramento ${t.anno}`, corpo: `<p style="margin:0">Il tesseramento vale fino al <b>31 dicembre ${h(t.anno)}</b> ed è richiesto a chi ha un abbonamento.</p>
-      ${t.wellhub ? "" : `<div class="avviso ${t.bloccato ? "bad" : "info"}"><div>${t.bloccato ? "Finché non è pagato non puoi prenotare le classi." : `Puoi pagarlo entro il <b>${dataIt(addGiorni(t.bloccoDal, -1))}</b>. Dal giorno dopo non potrai prenotare finché non è in regola.`}</div></div>`}
+  const r = t.wellhub || t.bloccato ? null : restaTess(t);
+  popup({ titolo: `Tesseramento ${t.anno}`, corpo: `${r ? `<p class="muted" style="margin:0;text-align:center">Tempo rimasto per pagare</p><div class="conto${r.urgente ? " urg" : ""}" data-al="${h(t.bloccoDal)}" role="timer" aria-live="off">${htmlConto(r)}</div>
+      <div class="avviso ${r.urgente ? "bad" : "warn"}"><div><b>Dal ${giornoMeseTess(t.bloccoDal)} non potrai più prenotare</b><br>Senza tesseramento le prenotazioni delle classi si bloccano finché non lo paghi.</div></div>`
+    : t.bloccato ? '<div class="avviso bad"><div><b>Prenotazioni bloccate</b><br>Appena paghi il tesseramento torni a prenotare le classi.</div></div>' : ""}
+      <p class="small muted" style="margin:0">Il tesseramento vale fino al <b>31 dicembre ${h(t.anno)}</b>.</p>
       <div id="tessFascia">${htmlSceltaFascia((S.utente || {}).fipeFascia)}</div>
       <div class="totale"><span>Totale</span><span>${euro(t.cent)}</span></div>`,
     piede: `<button class="btn pri full" ${prova ? 'data-act="chiudiPopup"' : 'data-act="pagaTess"'}>${prova ? "Anteprima: qui si paga con Nexi" : "Paga con Nexi"}</button><p class="tiny muted" style="margin:0;text-align:center">Puoi pagarlo anche in segreteria.</p>` });
+  if (r) avviaConto();
 }
 // all'apertura dell'app, al massimo una volta al giorno; se c'è già un altro avviso aspetta che venga chiuso
 export function avvisoTessApertura(giro = 0) {
