@@ -506,7 +506,7 @@ function htmlScelta(motivo) {
       <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="text" id="codiceSconto" class="maiusc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Scrivilo qui" style="flex:1;min-width:0"><button type="button" class="btn" data-act="applicaCodice">Applica</button></div>
       <p class="small" id="esitoCodice" role="status" style="margin:0"></p></div>
     <div class="card" style="gap:6px"><div class="riga tra small"><span>Abbonamento</span><span id="tAbb"></span></div>
-      <div class="riga tra small" id="rigaTess" hidden><span>Tesseramento anno sportivo</span><span id="tTess"></span></div>
+      <div class="riga tra small" id="rigaTess" hidden><span>Tesseramento <span class="muted">(da rinnovare, obbligatorio)</span></span><span id="tTess"></span></div>
       <div class="riga tra small" id="rigaSconto" hidden style="color:var(--ok)"><span id="nSconto"></span><b id="tSconto"></b></div>
       <div class="sep"></div><div class="totale"><span>Totale</span><span id="tTot"></span></div></div>
     <div id="campoFascia" hidden>${htmlSceltaFascia(u.fipeFascia)}</div>

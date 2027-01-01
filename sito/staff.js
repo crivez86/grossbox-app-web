@@ -1081,7 +1081,7 @@ azioni.vendi = (el) => esegui(el, async () => {
           <label class="campo">Rate già pagate, compresa quella di oggi<input type="number" name="ratePagate" min="1" value="1"></label>
           ${segr() ? '<label class="campo">Importo di ogni rata (facoltativo, €)<input type="text" name="rataImp" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" placeholder="prezzo di listino"></label>' : ""}
           <p class="small muted" id="vRateInfo" style="margin:0"></p></div></fieldset>
-      <label class="check"><input type="checkbox" name="tesseramento"><span>Aggiungi tesseramento (${euro(tesseramentoCent)})${tessOk ? " – già valido" : " – scaduto o mancante"}</span></label>
+      <label class="check"><input type="checkbox" name="tesseramento"><span>Aggiungi tesseramento (${euro(tesseramentoCent)})${tessOk ? " – già valido" : " – scaduto o mancante: già incluso"}</span></label>
       <label class="campo" id="vTessScad">Scadenza del tesseramento<input type="date" name="tessScadenza" value="${Number(oggi().slice(0, 4)) + (Number(oggi().slice(5, 7)) >= 10 ? 1 : 0)}-12-31" min="${oggi()}" required><small>Di base il 31/12 dell'anno in corso; da ottobre il 31/12 dell'anno dopo.</small></label>
       <div id="vFascia">${htmlSceltaFascia(socio && socio.fipeFascia)}</div>
       <label class="campo">Metodo di pagamento<select name="metodo" required>${METODI.map((m) => `<option>${m}</option>`).join("")}</select></label>
@@ -1094,9 +1094,13 @@ azioni.vendi = (el) => esegui(el, async () => {
   });
   const f = document.getElementById("formVendi");
   if (el.dataset.piano && [...f.piano.options].some((o) => o.value === el.dataset.piano)) f.piano.value = el.dataset.piano;
+  // tesseramento mancante: parte già spuntato (tranne staff e piani senza tesseramento, come i drop-in); la casella si può togliere a mano
+  const tessDaFare = (data) => !!socio && (socio.ruolo || "socio") === "socio" && (!socio.tessScadenza || socio.tessScadenza < (data || oggi()));
+  f.tesseramento.addEventListener("change", () => { f.tesseramento.dataset.mano = "1"; });
   const tot = () => {
     const o = f.piano.selectedOptions[0];
     const solo = f.piano.value === "solo_tesseramento";
+    if (!f.tesseramento.dataset.mano) f.tesseramento.checked = !solo && o.dataset.st !== "1" && f.piano.value !== "cambio_fascia" && tessDaFare(f.dataPartenza.value);
     const conTess = solo || (f.tesseramento.checked && o.dataset.st !== "1");
     const t = conTess ? tesseramentoCent : 0;
     // la scadenza del tesseramento si chiede solo quando il tesseramento c'è
