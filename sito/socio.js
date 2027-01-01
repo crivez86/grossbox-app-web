@@ -1,5 +1,5 @@
 // GrossBox App – area socio: palinsesto, prenotazioni, abbonamento con Nexi, profilo.
-import { eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
+import { condividiPdf, eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
 import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
 import { aggiornaMe } from "/app.js?v=20261224i";
 
@@ -614,6 +614,7 @@ export async function controllaNuovoBadge() {
   let b;
   try { b = await api("mioBadge"); } catch (e) { return; }
   S.cache.mioBadge = b;
+  if (avvisoRipartenza(b)) return;
   if (!b || b.anno < 2027 || !b.livelloAnno || !(b.livelli || [])[b.livelloAnno - 1]) return;   // i badge 2026 sono importati: niente festa
   let visti = {};
   try { visti = JSON.parse(localStorage.getItem(CHIAVE_BADGE_VISTO) || "{}") || {}; } catch (e) { visti = {}; }
@@ -624,16 +625,88 @@ export async function controllaNuovoBadge() {
   try { localStorage.setItem(CHIAVE_BADGE_VISTO, JSON.stringify(visti)); } catch (e) { /* niente */ }
   mostraAvvisoBadge(b.livelli[b.livelloAnno - 1], b.n, b.anno, b.prossimo);
 }
-// la finestra "Nuovo badge!" (usata anche dalla prova nell'area staff)
-export function mostraAvvisoBadge(liv, n, anno, prossimo) {
-  vibra("MEDIUM");
+// ── 01/01/2027: i badge ripartono da zero ogni anno, la medaglia dell'anno passato resta come ricordo (b.ricordo dal server) ──
+const MEDAGLIE_ANNI = ["2026"];   // anni con le medaglie già disegnate in /medaglie (livello-anno.webp)
+const SITO_MED = "https://www.grossbox.app/medaglie/";
+const imgRicordo = (p, lato) => (MEDAGLIE_ANNI.includes(String(p.anno))
+  ? `<img src="${SITO_MED}${h(p.badge.k)}-${h(p.anno)}.webp" alt="Medaglia ${h(p.badge.nome)} ${h(p.anno)}" width="${lato}" height="${Math.round((lato * 730) / 616)}" style="flex:none;display:block">`
+  : htmlMedaglia(p.badge.k, { size: Math.round(lato * 0.84) }));
+const clN = (n) => `${n} ${Number(n) === 1 ? "classe" : "classi"}`;
+// una volta sola per telefono e per anno: si riparte da zero
+function avvisoRipartenza(b) {
+  if (!b || !b.ricordo || !S.utente || !(b.passati || []).length) return false;
+  const chiave = `gb_ripartenza_${b.anno}_${S.utente._id}`;
+  try { if (localStorage.getItem(chiave)) return false; } catch (e) { return false; }
+  if (document.getElementById("velo")) { ultimoControlloBadge = 0; return true; }
+  try { localStorage.setItem(chiave, "1"); } catch (e) { return false; }
+  mostraRipartenza(b);
+  return true;
+}
+export function mostraRipartenza(b) {
+  const p = (b.passati || []).find((x) => x.anno === b.anno - 1 && x.badge), primo = (b.livelli || [])[0] || { nome: "Bronze", soglia: 30 };
   popup({
-    titolo: "Nuovo badge!", classe: "popBadge",
-    corpo: `<div class="mdlGrande festa">${htmlMedaglia(liv.k, { size: 190 })}
-      <h2>Sei ${h(liv.nome)}!</h2><p>Hai raggiunto <b>${n}</b> classi nel ${anno}. Continua così!</p>
-      ${prossimo ? `<p class="small muted">Prossimo traguardo: <b>${h(prossimo.nome)}</b>, mancano ${prossimo.mancano} ${prossimo.mancano === 1 ? "classe" : "classi"}.</p>` : '<p class="small muted">Hai raggiunto il livello più alto.</p>'}</div>`,
+    titolo: `Il ${b.anno} riparte da zero`, classe: "popBadge",
+    corpo: `<div class="mdlGrande">${p ? `${imgRicordo(p, 190)}<p style="font-weight:400">Nel ${p.anno} hai fatto <b>${clN(p.n)}</b> e il tuo badge è stato <b>${h(p.badge.nome)}</b>. La medaglia resta nella tua bacheca, per sempre.</p>` : htmlMedaglia(primo.k || "bronze", { size: 150, spento: true })}
+      <p class="muted" style="font-weight:400">Da quest'anno si riparte tutti insieme. Primo obiettivo: <b>${h(primo.nome)}</b>, ${clN(primo.soglia)}.</p></div>`,
+    piede: p ? `<button class="btn pri full" data-act="vai" data-to="profilo">Vedi la mia medaglia</button><button class="btn ghost full" data-act="condividiMedaglia" data-anno="${h(p.anno)}">Condividi</button>`
+      : '<button class="btn pri full" data-act="chiudiPopup">Si parte!</button>',
+  });
+}
+function htmlMieMedaglie(b) {
+  const l = (b.passati || []).filter((p) => p.badge);
+  if (!l.length) return "";
+  return `<div class="card" style="gap:12px"><h3 style="margin:0">Le mie medaglie</h3>${l.map((p) => `<div class="riga" style="gap:16px;flex-wrap:nowrap;align-items:center">${imgRicordo(p, 124)}
+      <div class="stack" style="gap:4px;min-width:0"><b style="font-family:var(--display);font-size:22px;text-transform:uppercase;letter-spacing:.04em">${h(p.badge.nome)} ${h(p.anno)}</b><span class="small muted">${clN(p.n)} nell'anno</span><span class="small muted">Tua per sempre</span></div></div>
+    ${MEDAGLIE_ANNI.includes(String(p.anno)) ? `<button class="btn full" data-act="condividiMedaglia" data-anno="${h(p.anno)}">Condividi la medaglia</button>` : ""}`).join("")}</div>`;
+}
+// immagine 1080×1920 per le storie di Instagram: tutto tra 250 e 1580 px, fuori dalle zone coperte
+const caricaImg = (src) => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => ok(i); i.onerror = () => no(new Error("immagine non scaricata: controlla la connessione")); i.src = src; });
+export async function storiaMedaglia(p, nome) {
+  const [med, logo] = await Promise.all([caricaImg(`${SITO_MED}${p.badge.k}-${p.anno}.webp`), caricaImg(`${SITO_MED}logo.webp`),
+    Promise.race([document.fonts ? document.fonts.load('700 90px "Barlow Condensed"') : 0, new Promise((r) => setTimeout(r, 2500))]).catch(() => 0)]);
+  const c = document.createElement("canvas"); c.width = 1080; c.height = 1920;
+  const x = c.getContext("2d");
+  x.fillStyle = "#0c0c0c"; x.fillRect(0, 0, 1080, 1920);
+  x.save(); x.translate(540, 915); x.rotate((-7 * Math.PI) / 180); x.fillStyle = ["beast", "bronze"].includes(p.badge.k) ? "#f4f4f2" : "#fd7205"; x.fillRect(-700, -330, 1400, 660); x.restore();
+  const lw = 420, lh = (lw * logo.naturalHeight) / logo.naturalWidth;
+  x.drawImage(logo, 540 - lw / 2, 262, lw, lh);
+  const mw = 540, mh = (mw * med.naturalHeight) / med.naturalWidth;
+  x.drawImage(med, 540 - mw / 2, 610, mw, mh);
+  x.textAlign = "center"; x.textBaseline = "alphabetic";
+  const scrivi = (t, y, z, col) => { let d = z; do { x.font = `700 ${d}px "Barlow Condensed","Arial Narrow",Arial,sans-serif`; d -= 4; } while (x.measureText(t).width > 940 && d > 40); x.fillStyle = col; x.fillText(t, 540, y); };
+  scrivi(String(nome || "").toUpperCase(), 1420, 124, "#f4f4f2");
+  scrivi(`${clN(p.n)} nel ${p.anno}`.toUpperCase(), 1510, 76, "#fd7205");
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("immagine non creata"))), "image/jpeg", 0.93));
+}
+azioni.condividiMedaglia = (el) => esegui(el, async () => {
+  const p = ((S.cache.mioBadge || {}).passati || []).find((y) => String(y.anno) === el.dataset.anno && y.badge);
+  if (!p) throw new Error("Medaglia non trovata.");
+  await condividiPdf(await storiaMedaglia(p, S.utente.nome), `GrossBox-${p.badge.nome}-${p.anno}.jpg`, "image/jpeg");
+});
+// passaggio di livello a tutto schermo (anche dalla prova nell'area staff): la medaglia di prima trema e si carica,
+// lampo, entra quella nuova con raggi, coriandoli e stelle, poi il nome e la barra verso il livello dopo
+const LIVELLI_K = ["bronze", "silver", "gold", "beast", "legend"];
+const LUCE_LIV = { bronze: "#e08a4a", silver: "#cfd8e0", gold: "#ffcc33", beast: "#ff7a00", legend: "#ff6a00" };
+export function mostraAvvisoBadge(liv, n, anno, prossimo) {
+  const i = Math.max(0, LIVELLI_K.indexOf(liv.k)), prima = i ? htmlMedaglia(LIVELLI_K[i - 1], { size: 200 }) : htmlMedaglia(liv.k, { size: 200, spento: true });
+  const colori = [LUCE_LIV[liv.k], "#fd7205", "#f4f4f2"], quanti = 30;
+  const coriandoli = Array.from({ length: quanti }, (_, k) => {
+    const a = (k / quanti) * Math.PI * 2 + (k % 3) * 0.14, d = 150 + ((k * 53) % 110);
+    return `<i style="--x:${Math.round(Math.cos(a) * d)}px;--y:${Math.round(Math.sin(a) * d * 0.9 - 40)}px;--g:${(k * 97) % 540}deg;background:${colori[k % 3]};width:${k % 2 ? 7 : 10}px;height:${k % 2 ? 13 : 6}px"></i>`;
+  }).join("");
+  const perc = prossimo && Number(prossimo.mancano) >= 0 ? Math.max(4, Math.min(100, Math.round((n / (n + Number(prossimo.mancano))) * 100))) : 100;
+  popup({
+    titolo: "Nuovo livello", full: true, classe: "popLivello",
+    corpo: `<div class="livSu" style="--luce:${LUCE_LIV[liv.k]}"><div class="livScena" aria-hidden="true"><span class="livRaggi"></span><span class="livOnda"></span>
+        <span class="livPrima">${prima}</span><span class="livDopo">${htmlMedaglia(liv.k, { size: 230 })}</span><span class="livLampo"></span><span class="livCor">${coriandoli}</span></div>
+      <h2 class="livNome">Sei ${h(liv.nome)}!</h2>
+      <p class="livTesto">Hai raggiunto <b>${n}</b> classi nel ${anno}. Continua così!</p>
+      <div class="livPoi">${prossimo ? `<div class="barraBadge"><i style="width:${perc}%"></i></div><p class="small muted">Prossimo traguardo: <b>${h(prossimo.nome)}</b>, ${prossimo.mancano === 1 ? "manca 1 classe" : `mancano ${prossimo.mancano} classi`}</p>` : '<p class="small muted">Hai raggiunto il livello più alto: sei nella storia del box.</p>'}</div></div>`,
     piede: `<button class="btn pri full" data-act="vai" data-to="profilo">Vedi il tuo badge</button><button class="btn ghost full" data-act="chiudiPopup">Chiudi</button>`,
   });
+  // vibrazione insieme al lampo (solo se la finestra è ancora aperta)
+  const fermo = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setTimeout(() => { if (document.querySelector(".popLivello")) vibra("HEAVY"); }, fermo ? 0 : 1150);
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(controllaNuovoBadge, 1200); });
 // badge annuale: attuale, barra verso il prossimo livello, badge degli anni passati
@@ -654,7 +727,7 @@ function htmlMioBadge() {
       <p class="small" style="margin:0">Mancano <b>${b.prossimo.mancano}</b> ${b.prossimo.mancano === 1 ? "classe" : "classi"} a <b>${h(b.prossimo.nome)}</b> (${b.prossimo.soglia})</p>` : `<p class="small" style="margin:0">Hai raggiunto il livello più alto: <b>Legend</b>!</p>`}
     <div class="livelliBadge">${liv.map((x, i) => `<span class="${i < b.livelloAnno ? "si" : ""}">${htmlMedaglia(x.k, { size: 48, spento: i >= b.livelloAnno })}<small>${x.soglia}</small></span>`).join("")}</div>
     <p class="tiny muted" style="margin:0">Vale 1 classe al giorno (non Open Gym). Le classi di oggi si aggiungono da domani.</p>
-    ${(b.passati || []).length ? `<div class="stack" style="gap:6px"><b class="small">Anni passati</b>${b.passati.map((p) => `<div class="riga tra small"><span>${p.anno} · ${p.n} classi</span>${p.badge ? htmlBadge({ ...p.badge, n: p.n, anno: p.anno }) : '<span class="muted">—</span>'}</div>`).join("")}</div>` : ""}</div>`;
+    ${!b.ricordo && (b.passati || []).length ? `<div class="stack" style="gap:6px"><b class="small">Anni passati</b>${b.passati.map((p) => `<div class="riga tra small"><span>${p.anno} · ${p.n} classi</span>${p.badge ? htmlBadge({ ...p.badge, n: p.n, anno: p.anno }) : '<span class="muted">—</span>'}</div>`).join("")}</div>` : ""}</div>${b.ricordo ? htmlMieMedaglie(b) : ""}`;
 }
 schermi.profilo = {
   titolo: "Profilo", tab: "profilo",

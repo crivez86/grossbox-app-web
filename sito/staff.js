@@ -2656,7 +2656,7 @@ schermi.notifiche = {
       ${mod ? '<button class="btn full" data-act="notUtProva">Vedi chi lo riceve</button>' : ""}</div>
     <div class="card" style="gap:8px;margin-top:14px"><b>Prova del nuovo badge</b><span class="small muted">Arriva solo a te: la notifica push di un nuovo badge e la finestra che compare dentro l'app.</span>
       <button class="btn full" data-act="provaPushBadge">Invia la notifica di prova al mio telefono</button>
-      <button class="btn full" data-act="provaAvvisoBadge">Mostra l'avviso in app</button></div>`;
+      <span class="small muted">Prova il passaggio di livello in app</span><div class="seg" style="flex-wrap:wrap">${[["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["beast", "Beast"], ["legend", "Legend"]].map(([k, t]) => `<button class="btn sm" data-act="provaAvvisoBadge" data-k="${k}">${t}</button>`).join("")}</div></div>`;
   },
 };
 const salvaNotUt = async (el, dati, msg) => {
@@ -2686,7 +2686,10 @@ azioni.provaPushBadge = (el) => esegui(el, async () => {
   await api("inviaNotifica", { utenteId: S.utente._id, titolo: "Nuovo badge: Gold! 🏅", testo: "Hai raggiunto 100 classi nel 2027: sei Gold. Continua così! (notifica di prova)", schermo: "profilo" });
   toast("Notifica di prova inviata al tuo telefono");
 });
-azioni.provaAvvisoBadge = () => mostraAvvisoBadge({ k: "gold", nome: "Gold" }, 100, 2027, { nome: "Beast", mancano: 30 });
+azioni.provaAvvisoBadge = (el) => {
+  const l = [["bronze", "Bronze", 30], ["silver", "Silver", 60], ["gold", "Gold", 100], ["beast", "Beast", 130], ["legend", "Legend", 150]], i = Math.max(0, l.findIndex((x) => x[0] === el.dataset.k)), d = l[i + 1];
+  mostraAvvisoBadge({ k: l[i][0], nome: l[i][1] }, l[i][2], new Date().getFullYear(), d ? { nome: d[1], mancano: d[2] - l[i][2] } : null);
+};
 moduliInvio.inviaNotifica = async (f, d) => {
   if (!(await conferma("Inviare la notifica?", "Arriva subito a tutti gli utenti con le notifiche attive.", "Invia"))) return;
   await api("inviaNotifica", { titolo: d.titolo, testo: d.testo, schermo: d.schermo });

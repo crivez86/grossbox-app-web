@@ -1510,8 +1510,8 @@ export async function stampaRicevuta() {
   await condividiPdf(blob, nome);
 }
 // PDF pronto: nell'app si apre il menu Condividi (Stampa, Salva su File, Mail, WhatsApp…), nel browser si scarica
-export async function condividiPdf(blob, nome) {
-  const file = new File([blob], nome, { type: "application/pdf" });
+export async function condividiPdf(blob, nome, tipo = "application/pdf") {
+  const file = new File([blob], nome, { type: tipo });
   if (!appInstallata()) return scaricaBlob(blob, nome);
   let motivo = "menu Condividi non disponibile";
   if (typeof navigator.share === "function") {
@@ -1521,7 +1521,7 @@ export async function condividiPdf(blob, nome) {
     }
   }
   console.warn("PDF:", motivo);
-  toast(`Condivisione non riuscita (${motivo}). Provo a scaricare il PDF…`, true);
+  toast(`Condivisione non riuscita (${motivo}). Provo a scaricare il file…`, true);
   // senza menu Condividi: scarica il PDF (l'app lo propone in "Salva su File")
   scaricaBlob(blob, nome, true);
 }

@@ -448,6 +448,35 @@ span.bdg{cursor:default}
 .festa::before{content:"";position:absolute;z-index:0;top:-30px;left:50%;width:280px;height:280px;margin-left:-140px;border-radius:50%;background:repeating-conic-gradient(rgba(255,138,42,.22) 0 10deg,transparent 10deg 30deg);-webkit-mask:radial-gradient(circle,#000 30%,transparent 70%);mask:radial-gradient(circle,#000 30%,transparent 70%);animation:raggi 14s linear infinite}
 @keyframes raggi{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.mdlGrande .mdl,.festa::before{animation:none}}
+/* passaggio di livello: solo transform e opacity, così resta fluido anche sui telefoni vecchi */
+.popLivello{background:radial-gradient(circle at 50% 34%,#1d1d1d 0,#0c0c0c 62%)}
+.popLivello .corpo{flex:1;justify-content:center;overflow:hidden auto}
+.livSu{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.livScena{position:relative;width:100%;height:330px;display:grid;grid-template:100%/100%;place-items:center}
+.livScena>*{grid-area:1/1}
+.livRaggi{width:420px;height:420px;border-radius:50%;background:repeating-conic-gradient(var(--luce) 0 9deg,transparent 9deg 30deg);-webkit-mask:radial-gradient(circle,#000 12%,transparent 68%);mask:radial-gradient(circle,#000 12%,transparent 68%);opacity:0;animation:livRaggi 1s ease-out 1.15s forwards,raggi 18s linear infinite}
+.livOnda{width:210px;height:210px;border-radius:50%;border:5px solid var(--luce);opacity:0;animation:livOnda .9s ease-out 1.15s forwards}
+.livLampo{width:230px;height:230px;border-radius:50%;background:radial-gradient(circle,#fff 0,#fff 34%,transparent 70%);opacity:0;animation:livLampo .75s ease-out 1s both}
+.livPrima,.livDopo{line-height:0}
+.livPrima{animation:livPrima 1.2s ease-in both}
+.livDopo{animation:livDopo .8s cubic-bezier(.2,.9,.25,1.25) 1.15s both}
+.livCor{position:relative;width:0;height:0}
+.livCor i{position:absolute;left:-4px;top:-4px;border-radius:1px;opacity:0;animation:livCor 1.9s cubic-bezier(.12,.75,.3,1) 1.15s both}
+.livNome{margin:0;font-size:44px;line-height:1;text-transform:uppercase;letter-spacing:.03em;animation:livSale .5s ease-out 1.75s both}
+.livTesto{margin:0;animation:livSale .5s ease-out 1.95s both}
+.livPoi{width:100%;max-width:320px;display:flex;flex-direction:column;gap:8px;animation:livSale .5s ease-out 2.15s both}
+.livPoi p{margin:0}
+.livPoi .barraBadge i{transform-origin:0 50%;animation:livBarra 1s ease-out 2.4s both}
+@keyframes livPrima{0%{transform:scale(.7);opacity:0}22%{transform:none;opacity:1}40%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}60%{transform:rotate(-5deg) scale(1.03)}70%{transform:rotate(5deg) scale(1.05)}80%{transform:rotate(-7deg) scale(1.08)}90%{transform:rotate(6deg) scale(1.12);opacity:1}100%{transform:scale(1.35);opacity:0}}
+@keyframes livDopo{from{transform:scale(.25) rotate(-14deg);opacity:0}45%{opacity:1}to{transform:none;opacity:1}}
+@keyframes livLampo{0%{transform:scale(.2);opacity:0}35%{transform:scale(2.1);opacity:1}100%{transform:scale(2.9);opacity:0}}
+@keyframes livOnda{from{transform:scale(.6);opacity:1}to{transform:scale(2);opacity:0}}
+@keyframes livRaggi{to{opacity:.3}}
+@keyframes livCor{0%{transform:none;opacity:0}12%{opacity:1}55%{transform:translate(var(--x),var(--y)) rotate(var(--g));opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 150px)) rotate(calc(var(--g)*1.6));opacity:0}}
+@keyframes livSale{from{transform:translateY(18px);opacity:0}to{transform:none;opacity:1}}
+@keyframes livBarra{from{transform:scaleX(0)}}
+@media (max-height:640px){.livScena{height:270px}.livScena .mdl{zoom:.84}}
+@media (prefers-reduced-motion:reduce){.livScena>*,.livCor i,.livNome,.livTesto,.livPoi,.livPoi .barraBadge i{animation:none}.livPrima,.livLampo,.livOnda,.livCor{display:none}.livRaggi{opacity:.25}}
 .livRiep{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .livRiep .el{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:10px 4px;text-align:center}
 @media (max-width:420px){.livRiep{grid-template-columns:repeat(3,1fr)}}
