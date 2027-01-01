@@ -15,7 +15,7 @@ Configurazione: grosserg.json nella stessa cartella (creato da solo al primo avv
 import argparse, asyncio, base64, hashlib, http.client, json, math, os, random, secrets, socket, struct, sys, time
 import re, shutil, subprocess, threading, urllib.error, urllib.request
 
-VERSIONE = 35       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
+VERSIONE = 36       # deve corrispondere a VERSIONE_ERG nel server (aggiornamento automatico da AGGIORNA_URL)
 API = os.environ.get("GROSSERG_API", "https://www.asdgrossbox.com/_functions/gbapp")
 AGGIORNA_URL = "https://www.grossbox.app/erg/pi/"
 FILE_AGGIORNATI = [("grosserg_ble.txt", "grosserg_ble.py"), ("grosserg.html", "grosserg.html"),
@@ -507,6 +507,7 @@ class Server:
                     m = json.loads(req.decode("utf-8") or "{}")
                     if m.get("p") in WODTV_PAGINE:
                         FINESTRE[m["p"]] = (time.time(), int(m["w"]), int(m["h"]), "%s, a %d" % (str(m.get("d"))[:6], int(m.get("x") or 0)))
+                        LETTURE_TV[m["p"]] = float(m["s"]) if isinstance(m.get("s"), (int, float)) else 0.0
                 except Exception:
                     pass
                 body, ctype, code = js({"ok": True})
@@ -1280,6 +1281,104 @@ def guardiano_schermo():
             log("schermo:", e)
         time.sleep(60)
 
+# ------------------------------------------------------------------ pagine della TV ferme
+LETTURE_TV = {}                        # pagina -> da quanti secondi non riesce a leggere i dati dall'app
+TV_GUASTO = {"dire": False}            # da dire all'app: una TV resta ferma anche dopo averla riaperta
+TV_FERMA_SEC, TV_GIRI, TV_SENZA_DATI_SEC = 150, 3, 600
+
+def pagine_aperte():
+    """{pagina: (pid, quando e' partito)} dei browser della WOD TV aperti adesso sul Raspberry."""
+    r = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit(): continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f: args = f.read().decode("utf-8", "replace").split("\0")
+            if "chrom" not in args[0]: continue
+            for p in WODTV_PAGINE:
+                if any(re.fullmatch(r"http://localhost:\d+/" + p, a) for a in args): r[p] = (int(pid), os.stat("/proc/%s" % pid).st_ctime)
+        except (OSError, IndexError):
+            continue
+    return r
+
+def _chiedi_timer():
+    req = urllib.request.Request(API, data=json.dumps({"azione": "tvLive"}).encode("utf-8"),
+                                 headers={"Content-Type": "text/plain;charset=utf-8", "User-Agent": "GrossErg/%d" % VERSIONE})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return json.loads(r.read().decode("utf-8")) or {}
+
+def timer_in_corso(r):
+    """Vero se il timer sta andando (anche nella preparazione) o e' in pausa da meno di 30 minuti."""
+    s, ora = r.get("stato") or {}, float(r.get("ora") or 0)
+    if s.get("status") == "paused": return ora - float(s.get("pausedAt") or 0) < 1800e3
+    if s.get("status") != "running": return False
+    w, rec, n = float(s.get("work") or 0), float(s.get("rest") or 0), float(s.get("rounds") or 1)
+    tipo = s.get("type")
+    durata = (w * n if tipo == "emom" else (w + rec) * n if tipo == "tabata"
+              else sum(float(x.get("s") or 0) for x in s.get("intervalli") or []) * n if tipo == "interval" else w)
+    return ora - float(s.get("startAt") or 0) < (durata + float(s.get("prep") or 0) + 60) * 1000
+
+def _chiudi_browser(pid):
+    """Chiude un browser della TV (lo script di avvio lo riapre da solo dopo 5 secondi). Se e' bloccato lo chiude con la forza."""
+    for segnale, attesa in ((15, 5), (9, 2)):
+        try: os.kill(pid, segnale)
+        except ProcessLookupError: return
+        fine = time.time() + attesa
+        while time.time() < fine:
+            time.sleep(0.25)
+            try:
+                with open("/proc/%d/stat" % pid) as f:
+                    if f.read().rsplit(")", 1)[1].split()[0] == "Z": return
+            except OSError: return
+
+class GuardianoPagine:
+    """Ogni 30 secondi: se una pagina della TV non da' piu' segni di vita da circa 3 minuti la riapre,
+    mai con una gara o un timer in corso. Dopo 2 riaperture inutili avvisa l'app e riprova una volta all'ora."""
+    def __init__(self, race):
+        self.race, self.avvio, self.giri, self.tentativi, self.avvisate, self.detto = race, time.time(), {}, {}, set(), {}
+
+    def ferma(self, p, partito, adesso):
+        visto = FINESTRE.get(p, (0,))[0]
+        zitta = adesso - max(visto, partito, self.avvio) > TV_FERMA_SEC
+        return "ferma" if zitta else "senza dati" if LETTURE_TV.get(p, 0) > TV_SENZA_DATI_SEC else ""
+
+    def giro(self):
+        adesso = time.time()
+        for p, (pid, partito) in pagine_aperte().items():
+            perche = self.ferma(p, partito, adesso)
+            if not perche:
+                self.giri[p] = 0
+                if p in self.avvisate and FINESTRE.get(p): self.avvisate.discard(p)
+                continue
+            self.giri[p] = self.giri.get(p, 0) + 1
+            if self.giri[p] < TV_GIRI: continue
+            prove = self.tentativi[p] = [t for t in self.tentativi.get(p, []) if adesso - t < 6 * 3600]
+            if len(prove) >= 2:
+                if p not in self.avvisate:
+                    self.avvisate.add(p); TV_GUASTO["dire"] = True
+                    log("WOD TV /%s ancora %s dopo %d riaperture: avviso l'app" % (p, perche, len(prove)))
+                if adesso - prove[-1] < 3600: continue
+            if self.race.phase == "running" or (self.race.heat and self.race.phase != "done"): motivo = "gara degli erg in corso"
+            else:
+                try: motivo = "timer in corso" if timer_in_corso(_chiedi_timer()) else ""
+                except Exception:                  # senza Internet: le pagine "senza dati" non c'entrano, le ferme aspettano mezz'ora
+                    motivo = "app non raggiungibile" if perche == "senza dati" or self.giri[p] < 60 else ""
+            if motivo:
+                if self.detto.get(p) != motivo: log("WOD TV /%s %s: aspetto (%s)" % (p, perche, motivo))
+                self.detto[p] = motivo
+                continue
+            self.detto.pop(p, None); prove.append(adesso); self.giri[p] = 0
+            log("WOD TV /%s %s: la riapro" % (p, perche))
+            FINESTRE.pop(p, None); LETTURE_TV.pop(p, None)
+            _chiudi_browser(pid)
+
+def guardiano_pagine(race):
+    time.sleep(60)
+    g = GuardianoPagine(race)
+    while True:
+        try: g.giro()
+        except Exception as e: log("guardiano delle TV:", repr(e))
+        time.sleep(30)
+
 def sistema_schermi():
     """Rimette ogni TV accesa in Full HD 16:9, senza cambiare giro e ordine, e riapre le pagine."""
     cod, testo = _randr()
@@ -1564,11 +1663,13 @@ class Cloud:
             dati["corsieLocali"] = {k: int(v.get("lane", 0) or 0) for k, v in self.cfg["ergs"].items()}
         if self.diag_risposta:
             dati["diag"] = self.diag_risposta
+        if TV_GUASTO["dire"]: dati["tvGuasto"] = True
         mark = (heat["id"], R.reset_gen) if heat else None
         if mark and R.phase == "done" and self.ack != mark:
             dati["risultati"] = R.results(); dati["risultatiBatteria"] = heat["id"]
         r = await self.acall(dati)
         self.stato, self.errore = "collegato", ""
+        if "tvGuasto" in dati: TV_GUASTO["dire"] = False
         if "risultati" in dati and r.get("risultatiRicevuti") == heat["id"]:
             self.ack = mark
             log("risultati della batteria mandati all'app")
@@ -1652,7 +1753,11 @@ TV_REGIA = r"""<script>
   var API = 'https://www.asdgrossbox.com/_functions/gbapp';
   var post = function(m){ window.postMessage(m, '*'); };
   var call = function(azione, extra){ var b = { azione: azione }; for (var k in (extra || {})) b[k] = extra[k];
-    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b), cache: 'no-store' }).then(function(r){ return r.json(); }); };
+    /* una richiesta che non risponde si chiude dopo 15 secondi: altrimenti la TV resterebbe ad aspettarla per sempre */
+    var stop = window.AbortController ? new AbortController() : null, t = stop ? setTimeout(function(){ stop.abort(); }, 15000) : 0;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b), cache: 'no-store', signal: stop ? stop.signal : undefined })
+      .then(function(r){ return r.json(); }).then(function(r){ clearTimeout(t); return r; }, function(e){ clearTimeout(t); throw e; }); };
+  var ultimaLettura = Date.now();
   var migliore = null, attuale = null, inLettura = false, eraFermo = false, firma = '', ultimaData = null;
   var oraServer = function(){ return Date.now() + (migliore ? migliore.off : 0); };
   var fermo = function(s){ return s && s.status === 'running' && oraServer() < s.startAt + (s.pausedMs || 0); };
@@ -1673,7 +1778,7 @@ TV_REGIA = r"""<script>
   function aggiorna(){
     if (inLettura) return; inLettura = true;
     call('tvLive').then(function(r){
-      if (r && r.stato) { mostra(r.stato); var k = (r.stato.data || '') + '|' + (r.stato.dataDel || ''); if (k !== ultimaData) { if (ultimaData !== null) aggiornaTV(); ultimaData = k; } }
+      if (r && r.stato) { ultimaLettura = Date.now(); mostra(r.stato); var k = (r.stato.data || '') + '|' + (r.stato.dataDel || ''); if (k !== ultimaData) { if (ultimaData !== null) aggiornaTV(); ultimaData = k; } }
     }).catch(function(){ post({ tipo: 'errore' }); }).then(function(){ inLettura = false; });
   }
   function aggiornaIscritti(tutto){
@@ -1702,7 +1807,7 @@ TV_REGIA = r"""<script>
     var m = W + 'x' + H;
     if (m !== ultima) { ultima = m; misura(); }
   }
-  function misura(){ fetch('/api/finestra', { method: 'POST', body: JSON.stringify({ p: location.pathname.replace(/\//g, ''), w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio, x: window.screenX }) }).catch(function(){}); }
+  function misura(){ fetch('/api/finestra', { method: 'POST', body: JSON.stringify({ p: location.pathname.replace(/\//g, ''), w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio, x: window.screenX, s: Math.round((Date.now() - ultimaLettura) / 1000) }) }).catch(function(){}); }
   window.addEventListener('resize', riempi);
   riempi(); setInterval(riempi, 1500); setInterval(misura, 60000);
 })();
@@ -1833,6 +1938,7 @@ async def main():
         await asyncio.get_running_loop().run_in_executor(None, ripara_pagine)
         srv.cloud = Cloud(cfg, race)
         threading.Thread(target=guardiano_schermo, daemon=True).start()
+        threading.Thread(target=guardiano_pagine, args=(race,), daemon=True).start()
         asyncio.create_task(srv.cloud.run())
     log("GrossErg versione %d" % VERSIONE)
     while True:
