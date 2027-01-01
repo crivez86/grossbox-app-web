@@ -1093,6 +1093,7 @@ azioni.vendi = (el) => esegui(el, async () => {
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Registra pagamento e ricevuta</button></form>`,
   });
   const f = document.getElementById("formVendi");
+  if (el.dataset.piano && [...f.piano.options].some((o) => o.value === el.dataset.piano)) f.piano.value = el.dataset.piano;
   const tot = () => {
     const o = f.piano.selectedOptions[0];
     const solo = f.piano.value === "solo_tesseramento";
@@ -1147,7 +1148,7 @@ moduliInvio.vendi = async (f, d) => {
     primaRata: d.primaRata || "", ratePagate: Number(d.ratePagate) || 1, ...(cod ? { codice: codCassa.codiceSconto } : {}),
     rataCent: d.rataImp ? Math.round(Number(String(d.rataImp).replace(",", ".")) * 100) : undefined,
   });
-  S.cache.soci = null;
+  S.cache.soci = null; S.cache.tessEl = null;
   const prossima = r.abbonamento && r.abbonamento.conRate ? (r.abbonamento.rate || []).find((x) => !x.pagata) : null;
   popup({ titolo: "Registrato", corpo: `<div class="avviso ok">Ricevuta n. ${h(r.ricevuta)} emessa.${r.abbonamento ? ` Abbonamento valido dal ${dataIt(r.abbonamento.inizio)} al ${dataIt(r.abbonamento.fine)}.` : ""}${prossima ? ` Prossima rata (${prossima.n}/${r.abbonamento.rate.length}, ${euro(prossima.cent)}) il ${dataIt(prossima.scad)}: l'utente la può pagare dall'app.` : ""}</div>`, piede: `<button class="btn full" data-act="apriRicevuta" data-id="${r.ricevutaId}">Vedi / stampa ricevuta</button><button class="btn pri full" data-act="chiudiPopupRicarica">Fatto</button>` });
 };
@@ -1490,6 +1491,7 @@ schermi.altro = {
       ${puo("richiesteSito") ? `<button class="el" data-act="vai" data-to="richiesteSito"><span class="elIco">${icona("campana")}</span><div class="cosa"><b>Richieste dal sito</b><span class="small muted">Chi lascia i suoi dati nei moduli di asdgrossbox.com: chiama, WhatsApp, stato e note</span></div>${S.richiesteNuove ? `<span class="badge bad">${S.richiesteNuove}</span>` : ""}${icona("chev", "chev")}</button>` : ""}
       ${puo("modUtenti") ? `<button class="el" data-act="vai" data-to="daApprovare"><span class="elIco">${icona("users")}</span><div class="cosa"><b>Nuovi iscritti da approvare</b><span class="small muted">Chi si è registrato dall'app: prenota e acquista solo dopo l'approvazione</span></div>${S.daApprovare ? `<span class="badge warn">${S.daApprovare}</span>` : ""}${icona("chev", "chev")}</button>` : ""}
       ${puo("certificati") ? `<button class="el" data-act="vai" data-to="certVerifica"><span class="elIco">${icona("certOk")}</span><div class="cosa"><b>Certificati da verificare</b><span class="small muted">Certificati medici caricati dagli utenti</span></div>${S.certDaVerificare ? `<span class="badge warn">${S.certDaVerificare}</span>` : ""}${icona("chev", "chev")}</button>` : ""}
+      ${puo("cassa") ? `<button class="el" data-act="vai" data-to="tesseramenti"><span class="elIco">${icona("euro")}</span><div class="cosa"><b>Tesseramenti da incassare</b><span class="small muted">Chi ha l'abbonamento ma non il tesseramento dell'anno: WhatsApp, incasso, proroghe</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("certificati") ? `<button class="el" data-act="vai" data-to="scadenze"><span class="elIco">${icona("sveglia")}</span><div class="cosa"><b>Scadenze</b><span class="small muted">Certificati, tesseramenti e abbonamenti</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("news") ? `<button class="el" data-act="vai" data-to="newsStaff"><span class="elIco">${icona("news")}</span><div class="cosa"><b>News</b><span class="small muted">Pubblica avvisi e novità, anche in homepage</span></div>${icona("chev", "chev")}</button>` : ""}
       <button class="el" data-act="vai" data-to="raccolta"><span class="elIco">${icona("riciclo")}</span><div class="cosa"><b>Raccolta differenziata</b><span class="small muted">Calendario ETRA del box e notifica la sera prima con i rifiuti da esporre</span></div>${icona("chev", "chev")}</button>
@@ -5387,6 +5389,44 @@ schermi.rate = {
       <p class="small muted">Qui ci sono gli abbonamenti a rate venduti in Cassa o passati a rate dalla scheda utente. Gli annuali comprati online si addebitano da soli ogni mese.</p>`;
   },
 };
+
+// ── Tesseramenti da incassare: chi ha un abbonamento attivo ma non il tesseramento dell'anno (drop-in, On-Ramp e staff esclusi) ──
+const testoTess = (x, r) => `Ciao ${String(x.nome || "").split(" ")[0]}, il tuo tesseramento GrossBox ${r.oggi.slice(0, 4)} è da rinnovare: ${euro2(r.cent)}. ${r.attivo ? "Puoi pagarlo in un minuto dall'app GrossBox (lo trovi in Home) oppure in segreteria" : "Puoi pagarlo in segreteria"}${x.wellhub ? "" : `, entro il ${dataIt(x.proroga && x.proroga >= r.bloccoDal ? x.proroga : addGiorni(r.bloccoDal, -1))} per continuare a prenotare`}. Se l'hai già pagato scrivici e controlliamo. Grazie!`;
+schermi.tesseramenti = {
+  titolo: "Tesseramenti da incassare", tab: "altro", indietro: "altro",
+  pronto: () => !!S.cache.tessEl,
+  carica: async () => { S.cache.tessEl = await api("tessElenco"); },
+  html: () => {
+    const r = S.cache.tessEl, q = S.cache.tessQ || "tutti", fineMese = addGiorni(`${r.oggi.slice(0, 7)}-01`, 31).slice(0, 7) + "-01", annoPrec = `${Number(r.oggi.slice(0, 4)) - 1}-12-31`;
+    const filtri = { tutti: ["Tutti", () => true], presto: ["Rinnovano nel mese", (x) => !x.wellhub && x.fine < fineMese], dopo: ["Rinnovano dopo", (x) => !x.wellhub && x.fine >= fineMese], vecchi: ["Mancava già prima", (x) => x.tessScadenza < annoPrec], wellhub: ["Wellhub", (x) => x.wellhub] };
+    const l = r.lista.filter(filtri[q][1]);
+    const riga = (x) => `<div class="el" style="cursor:default;align-items:flex-start"><div class="cosa"><b>${h(x.nome)}</b><span class="small muted">${h(x.piano)} · fino al ${dataIt(x.fine)}</span>
+      <span class="small">${x.tessScadenza ? `tesseramento scaduto il ${dataIt(x.tessScadenza)}` : "nessun tesseramento registrato"}${x.proroga ? ` · proroga al ${dataIt(x.proroga)}` : ""}</span>
+      <span class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" data-act="vendi" data-id="${h(x._id)}" data-piano="solo_tesseramento">Incassa</button>${x.telefono ? `<a class="btn sm" href="https://wa.me/${h(waNum(x.telefono))}?text=${encodeURIComponent(testoTess(x, r))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${segr() && !x.wellhub ? `<button class="btn sm ghost" data-act="tessProroga" data-id="${h(x._id)}">Proroga</button>` : ""}<button class="btn sm ghost" data-act="apriSocio" data-id="${h(x._id)}">Scheda</button></span></div>${x.tessScadenza < annoPrec ? '<span class="badge warn">Da verificare</span>' : ""}</div>`;
+    const prossimo = (r.promemoria || []).filter((d) => d >= r.oggi && r.inviati[d] === undefined)[0];
+    return `<div class="kpi"><div><span class="small muted">Da incassare</span><b>${r.lista.length}</b><span class="tiny muted">persone con abbonamento attivo</span></div><div><span class="small muted">Valore</span><b>${euroT(r.lista.length * r.cent)}</b><span class="tiny muted">${euro(r.cent)} a testa</span></div></div>
+      <div class="card ${r.attivo ? "acc" : ""}" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Pagamento dall'app</h3><span class="badge ${r.attivo ? "ok" : ""}">${r.attivo ? "Attivo" : "Spento"}</span></div>
+        <span class="small muted">${r.attivo ? `Gli utenti vedono l'avviso in Home e pagano da soli. ${r.oggi >= r.bloccoDal ? "Chi non ha pagato non può prenotare." : `Dal ${dataIt(r.bloccoDal)} chi non ha pagato non può prenotare.`}${prossimo ? ` Prossima notifica: ${dataIt(prossimo)}.` : ""}` : `Gli utenti non vedono ancora niente. Attivandolo compaiono l'avviso in Home e il pulsante per pagare; le notifiche partono ${(r.promemoria || []).map((d) => d.slice(8) + "/" + d.slice(5, 7)).join(", ")} e dal ${dataIt(r.bloccoDal)} chi non ha pagato non prenota.`}</span>
+        <div class="riga" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="tessAnteprima">Anteprima utente</button>${admin() ? `<button class="btn sm ${r.attivo ? "ghost" : "pri"}" data-act="tessAttiva" data-on="${r.attivo ? "" : "1"}">${r.attivo ? "Spegni" : "Attiva per tutti"}</button>` : ""}</div></div>
+      <div class="seg" style="flex-wrap:wrap">${Object.entries(filtri).map(([k, [n, f]]) => `<button class="btn sm ${q === k ? "pri" : ""}" data-act="tessFiltro" data-k="${k}" aria-pressed="${q === k}">${n} (${r.lista.filter(f).length})</button>`).join("")}</div>
+      ${l.length ? `<div class="lista">${l.map(riga).join("")}</div>` : '<p class="vuoto">Nessuno in questo elenco.</p>'}
+      <p class="small muted">Non ci sono staff, drop-in e On-Ramp. Chi è segnato «Da verificare» non risultava in regola già l'anno scorso: controlla se ha pagato senza che sia stato registrato. I Wellhub prenotano dalla loro app, quindi il blocco per loro non vale.</p>`;
+  },
+};
+azioni.tessFiltro = (el) => { S.cache.tessQ = el.dataset.k; ridisegna(); };
+azioni.tessAnteprima = async () => { const r = S.cache.tessEl, m = await import("/socio.js?v=20261224i"); m.popupTess({ anno: r.oggi.slice(0, 4), cent: r.cent, bloccoDal: r.bloccoDal, bloccato: false }, true); };
+azioni.tessAttiva = async (el) => {
+  const on = el.dataset.on === "1", r = S.cache.tessEl;
+  if (on && !(await conferma("Attivare per tutti?", `${r.lista.length} persone vedranno subito l'avviso in Home con il pulsante per pagare ${euro(r.cent)}.`, "Attiva"))) return;
+  await esegui(el, async () => { await api("tessImposta", { attivo: on }); S.cache.tessEl = await api("tessElenco"); ridisegna(); toast(on ? "Pagamento del tesseramento attivo" : "Spento"); });
+};
+azioni.tessProroga = (el) => {
+  const x = S.cache.tessEl.lista.find((y) => y._id === el.dataset.id);
+  if (x) popup({ titolo: "Proroga", corpo: `<p style="margin:0"><b>${h(x.nome)}</b> potrà prenotare senza tesseramento fino al giorno scelto.</p><form class="form" data-form="tessProroga" data-id="${h(x._id)}"><label class="campo">Fino al<input type="date" name="fino" min="${oggi()}" value="${h(x.proroga || addGiorni(S.cache.tessEl.bloccoDal, 14))}" required></label><p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva</button>${x.proroga ? '<button type="button" class="btn ghost full" data-act="tessTogliProroga">Togli la proroga</button>' : ""}</form>` });
+};
+const salvaProrogaTess = async (id, fino) => { await api("tessProroga", { utenteId: id, fino }); S.cache.tessEl = await api("tessElenco"); chiudiPopup(); ridisegna(); toast(fino ? "Proroga salvata" : "Proroga tolta"); };
+moduliInvio.tessProroga = (f, d) => salvaProrogaTess(f.dataset.id, d.fino);
+azioni.tessTogliProroga = (el) => esegui(el, () => salvaProrogaTess(el.closest("form").dataset.id, ""));
 
 // ── Soci che non hanno rinnovato: chi ricontattare (WhatsApp, telefono) e messaggio WhatsApp automatico ──
 const COME_RIC = { whatsapp: "WhatsApp", "whatsapp-auto": "WhatsApp automatico", telefono: "Telefono", persona: "Di persona", altro: "Altro" };

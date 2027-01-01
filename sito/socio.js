@@ -42,6 +42,8 @@ export function htmlAvvisiSocio(senzaCert) {
   if (av.daApprovare) out += `<div class="avviso info"><div><b>Account in attesa di approvazione</b><br>Lo staff deve approvare la tua iscrizione: appena fatto potrai acquistare l'abbonamento e prenotare le classi.</div></div>`;
   const ra = av.rata;
   if (ra && (ra.bloccato || ra.scaduta || ra.scad <= addGiorni(oggi(), 3))) out += `<div class="avviso ${ra.bloccato ? "bad" : "warn"}"><div><b>${ra.bloccato ? "Rata non pagata: prenotazioni e ingresso bloccati" : ra.scaduta ? "Rata scaduta" : "Rata in scadenza"}</b><br>Rata ${ra.n}/${ra.tot} di ${euro(ra.cent)} · ${ra.scaduta ? "scaduta" : "scade"} il ${dataIt(ra.scad)}${!ra.bloccato && ra.scaduta && !ra.proroga ? `. Pagala entro il ${dataIt(addGiorni(ra.bloccoDal, -1))} per non bloccare prenotazioni e ingresso.` : ""}<br><button class="btn pri sm" data-act="pagaRata" data-id="${h(ra.abbonamentoId)}" style="margin-top:6px">Paga la rata</button></div></div>`;
+  if (av.tess && !av.daApprovare) out += `<div class="avviso ${av.tess.bloccato ? "bad" : "warn"}"><div><b>${av.tess.bloccato ? "Tesseramento non pagato: prenotazioni bloccate" : `Tesseramento ${h(av.tess.anno)} da pagare`}</b><br>${av.tess.bloccato ? "Appena lo paghi torni a prenotare." : av.tess.wellhub ? "Il tuo tesseramento è da rinnovare." : `Pagalo entro il ${dataIt(addGiorni(av.tess.bloccoDal, -1))}: dal giorno dopo non potrai prenotare.`}
+    <div class="riga" style="gap:8px;margin-top:8px"><button class="btn pri sm" data-act="apriTess">Paga il tesseramento · ${euro(av.tess.cent)}</button></div></div></div>`;
   if (av.masterKey && av.abbonamentoScaduto) out += `<div class="avviso info"><div><b>Master key attiva</b><br>Lo staff ti ha abilitato a prenotare le classi ed entrare al box anche senza abbonamento attivo.</div></div>`;
   if (senzaCert) return out;
   if (!bannerCertChiuso && av.certificatoScaduto && !av.certificatoInVerifica) {
@@ -232,6 +234,7 @@ azioni.prenota = (el) => { vibra(); return esegui(el, async () => {
   } catch (e) {
     if (e.codice === "ABBONAMENTO") return mostraPopupScaduto("scaduto");
     if (e.codice === "RATA") return popup({ titolo: "Rata da pagare", corpo: `<div class="avviso bad"><div>${h(e.message)}</div></div>`, piede: S.avvisi && S.avvisi.rata ? `<button class="btn pri full" data-act="pagaRata" data-id="${h(S.avvisi.rata.abbonamentoId)}">Paga la rata (${euro(S.avvisi.rata.cent)})</button>` : '<button class="btn pri full" data-act="vai" data-to="abbonamento">Vai all\'abbonamento</button>' });
+    if (e.codice === "TESSERAMENTO") return S.avvisi && S.avvisi.tess ? azioni.apriTess() : popup({ titolo: "Tesseramento da pagare", corpo: `<div class="avviso bad"><div>${h(e.message)}</div></div>`, piede: '<button class="btn pri full" data-act="vai" data-to="profilo">Vai al profilo</button>' });
     if (e.codice === "APPROVAZIONE") { toast(e.message, true); return; }
     throw e;
   }
@@ -371,6 +374,22 @@ function htmlRateSocio(ra, a, auto) {
 azioni.pagaRata = (el) => esegui(el, async () => {
   el.textContent = "Ti porto su Nexi…";
   const r = await api("pagaRata", { abbonamentoId: el.dataset.id });
+  vaiANexi(r.action, r.campi);
+});
+
+// ── Tesseramento da solo, senza aspettare il rinnovo dell'abbonamento ──
+export function popupTess(t, prova) {
+  popup({ titolo: `Tesseramento ${t.anno}`, corpo: `<p style="margin:0">Il tesseramento vale fino al <b>31 dicembre ${h(t.anno)}</b> ed è richiesto a chi ha un abbonamento.</p>
+      ${t.wellhub ? "" : `<div class="avviso ${t.bloccato ? "bad" : "info"}"><div>${t.bloccato ? "Finché non è pagato non puoi prenotare le classi." : `Puoi pagarlo entro il <b>${dataIt(addGiorni(t.bloccoDal, -1))}</b>. Dal giorno dopo non potrai prenotare finché non è in regola.`}</div></div>`}
+      <div id="tessFascia">${htmlSceltaFascia((S.utente || {}).fipeFascia)}</div>
+      <div class="totale"><span>Totale</span><span>${euro(t.cent)}</span></div>`,
+    piede: `<button class="btn pri full" ${prova ? 'data-act="chiudiPopup"' : 'data-act="pagaTess"'}>${prova ? "Anteprima: qui si paga con Nexi" : "Paga con Nexi"}</button><p class="tiny muted" style="margin:0;text-align:center">Puoi pagarlo anche in segreteria.</p>` });
+}
+azioni.apriTess = () => { const t = (S.avvisi || {}).tess; if (t) popupTess(t); };
+azioni.pagaTess = (el) => esegui(el, async () => {
+  const f = document.querySelector("#tessFascia input[name=fipeFascia]:checked");
+  el.textContent = "Ti porto su Nexi…";
+  const r = await api("pagaTesseramento", f ? { fipeFascia: f.value } : {});
   vaiANexi(r.action, r.campi);
 });
 
@@ -776,6 +795,7 @@ schermi.profilo = {
         <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Carica certificato</button></form>
       <p class="tiny muted">Il certificato è valido solo dopo la verifica dello staff. Con il certificato scaduto puoi comunque prenotare, ma lo staff lo vedrà segnalato.</p></div>
     <div class="card"><div class="riga tra"><h3>Tesseramento</h3>${tess}</div>${u.tessEmissione ? `<p class="small muted">Emesso il ${dataIt(u.tessEmissione)}</p>` : ""}
+      ${av.tess ? `<button class="btn pri full" data-act="apriTess">Paga il tesseramento ${h(av.tess.anno)} · ${euro(av.tess.cent)}</button>` : ""}
       ${u.fipeTessera ? `<p class="small" style="margin:0">Tessera FIPE n. <b>${h(u.fipeTessera)}</b>${u.fipeAnno ? ` · anno ${h(u.fipeAnno)}` : ""}${u.fipeFasciaTesserata ? ` · ${FASCE_FIPE[u.fipeFasciaTesserata] || ""}` : ""}</p>` : ""}
       ${Number(u.fipeAnno) >= Number(u.fipeAnnoCorrente)
         ? `<p class="small" style="margin:0">Fascia FIPE: <b>${FASCE_FIPE[u.fipeFasciaTesserata || u.fipeFascia] || "Non agonista"}</b></p><p class="tiny muted" style="margin:0">Sei già tesserato FIPE per il ${h(u.fipeAnno)}. Per passare ad agonista chiedi in segreteria: la modifica del tesseramento sul portale FIPE è a pagamento.</p>`
