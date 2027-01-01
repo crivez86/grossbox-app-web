@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 31       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 32       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -711,6 +711,8 @@ def diagnostica(tipo):
         return diag_nvr(tipo[4:])
     if tipo in ("foto:INFO", "foto:ATTIVA"):
         return foto_impostazioni(tipo == "foto:ATTIVA")
+    if tipo == "foto:CODICI":
+        return codici_speciali()
     if re.match(r"^foto:Q\d{12}$", tipo):
         return foto_attorno(tipo[6:])
     if tipo.startswith("foto:"):
@@ -759,6 +761,28 @@ def foto_impostazioni(attiva):
         t = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
         parti.append("== %s ==\n%s" % (k, t[:5000]))
     return "\n".join(parti)[-29000:]
+
+
+def copri_codici(testo):
+    """Toglie il valore di ogni campo che contiene una password o un codice: resta solo se c'e' e quanto e' lungo."""
+    def via(m):
+        v = m.group(3).strip()
+        return "<%s%s>%s</%s>" % (m.group(1), m.group(2), "(presente, %d caratteri)" % len(v) if v else "", m.group(1))
+    return re.sub(r"<([A-Za-z]*(?:[Pp]ass[Ww]or[dt]|[Pp]asswd|[Cc]ode|[Pp]in))((?:\s[^<>]*)?)>([^<]*)</\1>", via, testo)
+
+
+def codici_speciali():
+    """Codici di emergenza e di coercizione della porta (superPassword, stressPassword...): solo lettura, mai i valori."""
+    porta = Porta(leggi(CONFIG, {}))
+    righe = []
+    for nome, percorso in (("param", "/ISAPI/AccessControl/Door/param/1"), ("capabilities", "/ISAPI/AccessControl/Door/param/1/capabilities")):
+        try:
+            r = porta.chiama("GET", percorso, attesa=15)
+            t = copri_codici(r["testo"]) if "testo" in r else "risposta JSON, campi: " + ", ".join(sorted(str(k) for k in r))
+        except RuntimeError as e:
+            t = "errore: " + str(e)[:300]
+        righe.append("== %s ==\n%s" % (nome, t[:9000]))
+    return "\n".join(righe)
 
 
 def foto_attorno(quando):
