@@ -20,6 +20,7 @@ const coperture = (c, prezzoCent) => {
   const bonusUso = c.bonus ? Math.min(c.bonus.restoCent, prezzoCent) : 0;
   return { bonusUso, resto: prezzoCent - bonusUso, saldo: c.credito ? c.credito.saldoCent : 0 };
 };
+const nomeMov = (m) => (String(m.orderId || "").startsWith("REGALO-") ? "Bonus compleanno" : TIPI_MOV[m.tipo] || m.tipo);
 const TIPI_MOV = { RICARICA: "Ricarica", SPESA: "Distributore", RIMBORSO: "Rimborso", RETTIFICA: "Rettifica" };
 
 // ── compra ──
@@ -70,7 +71,7 @@ function htmlCredito(c) {
   if (!cr) return "";
   const promo = cr.promoPerc ? `<span class="badge ok">+${cr.promoPerc}% su ogni ricarica</span>` : "";
   const bonus = b ? `<div class="riga tra" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--bordo,rgba(255,255,255,.08))"><div><b>Bonus coach di oggi</b><br><span class="small muted">${euro(b.totaleCent)} al giorno, si azzera a mezzanotte</span></div><div class="big" style="color:${b.restoCent ? "var(--acc)" : "inherit"}">${euro(b.restoCent)}</div></div>` : "";
-  const mov = (cr.movimenti || []).length ? `<details style="margin-top:10px"><summary class="small">Ultimi movimenti</summary><div class="lista" style="margin-top:6px">${cr.movimenti.map((m) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(TIPI_MOV[m.tipo] || m.tipo)}</b><span class="small muted">${ora(m.il)}${m.dettaglio ? ` · ${h(m.dettaglio)}` : ""}${m.tipo === "RICARICA" ? ` · pagati ${euro(m.pagatoCent)}${m.promoCent ? `, +${euro(m.promoCent)} promo` : ""}` : ""}</span></div><b style="white-space:nowrap;color:${m.cent > 0 ? "var(--ok,#3ecf8e)" : "inherit"}">${m.cent > 0 ? "+" : "−"}${euro(Math.abs(m.cent))}</b></div>`).join("")}</div></details>` : "";
+  const mov = (cr.movimenti || []).length ? `<details style="margin-top:10px"><summary class="small">Ultimi movimenti</summary><div class="lista" style="margin-top:6px">${cr.movimenti.map((m) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeMov(m))}</b><span class="small muted">${ora(m.il)}${m.dettaglio ? ` · ${h(m.dettaglio)}` : ""}${m.tipo === "RICARICA" ? ` · pagati ${euro(m.pagatoCent)}${m.promoCent ? `, +${euro(m.promoCent)} promo` : ""}` : ""}</span></div><b style="white-space:nowrap;color:${m.cent > 0 ? "var(--ok,#3ecf8e)" : "inherit"}">${m.cent > 0 ? "+" : "−"}${euro(Math.abs(m.cent))}</b></div>`).join("")}</div></details>` : "";
   return `<div class="card"><div class="riga tra" style="gap:10px"><div><span class="small muted">Il tuo credito</span><div class="big">${euro(cr.saldoCent)}</div></div><button class="btn pri sm" data-act="vendRicarica">Ricarica</button></div>
     ${promo ? `<div style="margin-top:8px">${promo}</div>` : ""}${bonus}${mov}</div>`;
 }
@@ -256,7 +257,7 @@ document.addEventListener("toggle", (e) => {
   if (!d || !d.matches || !d.matches("details.vSez")) return;
   const st = sezStato(); st[d.dataset.sez] = d.open;
   try { localStorage.setItem(SEZ_KEY, JSON.stringify(st)); } catch (x) { /* niente */ }
-  if (d.open && d.dataset.sez === "clienti" && !S.cache.vCli) caricaClienti();
+  if (d.open && ["clienti", "compleanno"].includes(d.dataset.sez) && !S.cache.vCli) caricaClienti();
 }, true);
 // credito dei clienti: chi ha caricato, quanto ha speso, quanto gli resta (si carica quando apri la sezione)
 const htmlClienti = (c) => {
@@ -267,9 +268,18 @@ const htmlClienti = (c) => {
     ${c.clienti.length > 6 ? `<input type="search" id="vCliCerca" placeholder="Cerca cliente" value="${h(S.cache.vCliQ || "")}" style="margin-top:10px" autocomplete="off">` : ""}
     <div class="lista" id="vCliLista" style="margin-top:10px">${lista.map((x) => `<button class="el" data-act="vendCliente" data-id="${h(x.utenteId)}" data-n="${h(x.nome)}"><div class="cosa"><b>${h(x.nome)}</b><span class="small muted">caricati ${euro(x.caricatoCent)}${x.promoCent ? ` (+${euro(x.promoCent)} promo)` : ""} · spesi ${euro(x.spesoCent)}${x.ultima ? ` · ultima ricarica ${ora(x.ultima)}` : ""}</span></div><b style="white-space:nowrap;${x.saldoCent > 0 ? "color:var(--ok)" : ""}">${euro(x.saldoCent)}</b></button>`).join("") || '<p class="vuoto">Nessun cliente ha ancora caricato credito.</p>'}</div>`;
 };
+// bonus vinto col regalo di compleanno: a chi è stato dato, che cosa ci ha comprato e quanto resta
+const htmlCompleannoV = (c) => {
+  const b = c && c.compleanno;
+  if (!b || !b.persone.length) return '<p class="vuoto">Nessuno ha ancora vinto il credito per il distributore.</p>';
+  return `<div class="riga" style="gap:20px;flex-wrap:wrap"><div><div class="big">${euro(b.caricatoCent)}</div><span class="small muted">regalati</span></div><div><div class="big">${euro(b.usatoCent)}</div><span class="small muted">usati · ${b.acquisti} ${b.acquisti === 1 ? "acquisto" : "acquisti"}</span></div><div><div class="big">${euro(b.restoCent)}</div><span class="small muted">ancora da usare</span></div></div>
+    <p class="small muted" style="margin:8px 0 0">Il bonus si spende per primo, prima del credito ricaricato.</p>
+    <div class="lista" style="margin-top:10px">${b.persone.map((p) => `<div class="el" style="cursor:default;align-items:flex-start"><div class="cosa"><b>${h(p.nome)}</b><span class="small muted">${euro(p.caricatoCent)} il ${ora(p.il)}</span>${p.acquisti.map((a) => `<span class="small">${h(a.prodotto)} · ${ora(a.il)} · <b>${euro(a.cent)}</b>${a.totaleCent > a.cent ? ` <span class="muted">su ${euro(a.totaleCent)}</span>` : ""}</span>`).join("")}</div><span class="badge ${p.restoCent ? "warn" : "ok"}" style="white-space:nowrap">${p.restoCent ? `restano ${euro(p.restoCent)}` : "usato tutto"}</span></div>`).join("")}</div>`;
+};
 async function caricaClienti() {
-  try { S.cache.vCli = await api("vendingCrediti"); } catch (e) { const b = document.getElementById("vClienti"); if (b) b.innerHTML = `<p class="errore">${h(e.message)}</p>`; return; }
-  const b = document.getElementById("vClienti");
+  try { S.cache.vCli = await api("vendingCrediti"); } catch (e) { const b = document.getElementById("vClienti"); [b, document.getElementById("vCompl")].forEach((x) => { if (x) x.innerHTML = `<p class="errore">${h(e.message)}</p>`; }); return; }
+  const b = document.getElementById("vClienti"), k = document.getElementById("vCompl");
+  if (k) k.innerHTML = htmlCompleannoV(S.cache.vCli);
   if (b) { b.innerHTML = htmlClienti(S.cache.vCli); collegaCercaClienti(); }
 }
 function collegaCercaClienti() {
@@ -278,7 +288,7 @@ function collegaCercaClienti() {
 }
 azioni.vendCliente = (el) => esegui(el, async () => {
   const r = await api("vendingCreditoUtente", { utenteId: el.dataset.id });
-  popup({ titolo: el.dataset.n, corpo: `<p style="margin:0 0 10px">Credito da spendere: <b>${euro(r.saldoCent)}</b></p><div class="lista">${r.movimenti.map((m) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(TIPI_MOV[m.tipo] || m.tipo)}${m.test ? ' <span class="badge">prova</span>' : ""}</b><span class="small muted">${ora(m.il)}${m.dettaglio ? ` · ${h(m.dettaglio)}` : ""}${m.tipo === "RICARICA" ? ` · pagati ${euro(m.pagatoCent)}${m.promoCent ? `, +${euro(m.promoCent)} promo` : ""}` : ""}</span></div><b style="white-space:nowrap;color:${m.cent > 0 ? "var(--ok)" : "inherit"}">${m.cent > 0 ? "+" : "−"}${euro(Math.abs(m.cent))}</b></div>`).join("") || '<p class="vuoto">Nessun movimento.</p>'}</div>` });
+  popup({ titolo: el.dataset.n, corpo: `<p style="margin:0 0 10px">Credito da spendere: <b>${euro(r.saldoCent)}</b></p><div class="lista">${r.movimenti.map((m) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(nomeMov(m))}${m.test ? ' <span class="badge">prova</span>' : ""}</b><span class="small muted">${ora(m.il)}${m.dettaglio ? ` · ${h(m.dettaglio)}` : ""}${m.tipo === "RICARICA" ? ` · pagati ${euro(m.pagatoCent)}${m.promoCent ? `, +${euro(m.promoCent)} promo` : ""}` : ""}</span></div><b style="white-space:nowrap;color:${m.cent > 0 ? "var(--ok)" : "inherit"}">${m.cent > 0 ? "+" : "−"}${euro(Math.abs(m.cent))}</b></div>`).join("") || '<p class="vuoto">Nessun movimento.</p>'}</div>` });
 });
 schermi.distributoreGestione = {
   titolo: "Distributore", tab: "altro", indietro: "altro",
@@ -299,6 +309,8 @@ schermi.distributoreGestione = {
     const credito = cr ? sez("credito", "Credito dell'app", `<span class="small muted">${euro(cr.saldoTotaleCent)} da spendere</span>`, `<div class="riga" style="gap:24px"><div><div class="big">${euro(cr.ricaricheMeseCent)}</div><span class="small muted">ricariche questo mese · ${cr.ricaricheMeseN}</span></div><div><div class="big">${euro(cr.promoMeseCent)}</div><span class="small muted">credito regalato con la promo</span></div><div><div class="big">${euro(cr.saldoTotaleCent)}</div><span class="small muted">credito ancora da spendere</span></div></div>
       ${cr.ultimeRicariche.length ? `<details style="margin-top:10px"><summary class="small">Ultime ricariche</summary><div class="lista" style="margin-top:6px">${cr.ultimeRicariche.map((m) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(m.nome)} · ${euro(m.pagatoCent)}${m.test ? ' <span class="badge">prova</span>' : ""}</b><span class="small muted">${ora(m.il)} · credito ${euro(m.cent)}</span></div></div>`).join("")}</div></details>` : ""}`) : "";
     const clienti = sez("clienti", "Credito dei clienti", S.cache.vCli ? `<span class="small muted">${S.cache.vCli.totali.n} clienti</span>` : "", `<div id="vClienti">${S.cache.vCli ? htmlClienti(S.cache.vCli) : '<div class="carica"><div class="spinner"></div></div>'}</div>`);
+    const bc = S.cache.vCli && S.cache.vCli.compleanno;
+    const compl = sez("compleanno", "Bonus compleanno", bc ? `<span class="small muted">${euro(bc.usatoCent)} usati su ${euro(bc.caricatoCent)}</span>` : "", `<div id="vCompl">${S.cache.vCli ? htmlCompleannoV(S.cache.vCli) : '<div class="carica"><div class="spinner"></div></div>'}</div>`);
     const imp = g.admin ? sez("bonus", "Bonus e promozione", `<span class="small muted">${euro(g.bonusCoachCent)} · ${g.promoPerc ? `+${g.promoPerc}%` : "promo spenta"}</span>`, `
       <form data-form="vendImpostazioni" class="stack" style="gap:10px">
         <label class="campo">Bonus giornaliero di ogni coach (€)<input type="number" name="bonus" min="0" max="50" step="0.10" inputmode="decimal" value="${(g.bonusCoachCent / 100).toFixed(2)}"></label>
@@ -315,8 +327,8 @@ schermi.distributoreGestione = {
       <div class="riga" style="gap:8px;margin-top:10px;flex-wrap:wrap">${Object.keys(mod).length ? '<button class="btn pri sm" data-act="vendSalvaGia">Salva giacenze</button>' : ""}<button class="btn sm ghost" data-act="vendAggiorna">Aggiorna dal portale</button></div>`, { aperta: true, forza: Object.keys(mod).length > 0 });
     const ord = sez("ordini", "Ultimi ordini dall'app", `<span class="small muted">${g.ordini.length}</span>`, `${g.ordini.length ? `<div class="lista">${g.ordini.map((o) => `<div class="el" style="cursor:default"><div class="cosa"><b>${h(o.prodotto)} · ${euro(prezzo(o))}${o.test ? ' <span class="badge">prova</span>' : ""}</b><span class="small muted">${ora(o.il)} · ${h(o.nome)} · spirale ${o.cassetto}${comePagato(o) ? ` · ${comePagato(o)}` : ""}</span></div>${badge(o.stato)}</div>`).join("")}</div>` : '<p class="vuoto">Nessun ordine dall\'app negli ultimi 30 giorni.</p>'}`);
     const vg = '<button class="btn full" data-act="vai" data-to="venditeDistributore">📊 Vendite giorno per giorno · macchina e app</button>';
-    if (S.cache.vCli === undefined || S.cache.vCliVecchio) { S.cache.vCliVecchio = false; S.cache.vCli = S.cache.vCli || null; if (sezAperta("clienti")) setTimeout(caricaClienti, 0); }
-    return SEZ_CSS + sess + sist + vg + cas + inc + credito + clienti + ord + imp;
+    if (S.cache.vCli === undefined || S.cache.vCliVecchio) { S.cache.vCliVecchio = false; S.cache.vCli = S.cache.vCli || null; if (sezAperta("clienti") || sezAperta("compleanno")) setTimeout(caricaClienti, 0); }
+    return SEZ_CSS + sess + sist + vg + cas + inc + credito + clienti + compl + ord + imp;
   },
 };
 azioni.vendAggiorna = () => { S.cache.vGForza = true; vai("distributoreGestione"); };
@@ -436,9 +448,9 @@ moduliInvio.vendImpostazioni = async (f, d) => {
 
 // ── vendite giorno per giorno: alla macchina (monete, tessera) e dall'app ──
 const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-const COLORE_METODO = { Monete: "var(--warn)", Tessera: "var(--ok)", App: "var(--acc)", "Carta app": "var(--acc)", "Credito app": "#5aa9ff", "Bonus coach": "#b48cff" };
+const COLORE_METODO = { Monete: "var(--warn)", Tessera: "var(--ok)", App: "var(--acc)", "Carta app": "var(--acc)", "Credito app": "#5aa9ff", "Bonus coach": "#b48cff", "Bonus compleanno": "#ff6fa5" };
 // filtro dei mezzi di pagamento: quelli spenti restano spenti su questo telefono
-const ORDINE_METODI = ["Monete", "Tessera", "Carta app", "Credito app", "Bonus coach", "App", "Altro"];
+const ORDINE_METODI = ["Monete", "Tessera", "Carta app", "Credito app", "Bonus compleanno", "Bonus coach", "App", "Altro"];
 const MET_KEY = "gb-vend-metodi-off";
 const metodiOff = () => { try { return JSON.parse(localStorage.getItem(MET_KEY) || "[]"); } catch (e) { return []; } };
 const quoteDi = (x) => x.quote && x.quote.length ? x.quote : [{ metodo: x.metodo, cent: x.cent }];
@@ -469,7 +481,7 @@ schermi.venditeDistributore = {
     const v = { ...v0, ...filtraVendite(v0, off) };
     const filtro = presenti.length > 1 ? `<div class="card" style="padding:10px 12px"><div class="riga tra" style="gap:8px"><span class="small muted">Conta nei totali</span>${off.length ? '<button class="btn sm ghost" data-act="vendMetodiTutti">Tutti</button>' : ""}</div>
       <div class="riga" style="gap:6px;flex-wrap:wrap;margin-top:8px">${presenti.map((m) => { const on = !off.includes(m); return `<button class="btn sm ${on ? "" : "ghost"}" data-act="vendMetodo" data-m="${h(m)}" aria-pressed="${on}" style="${on ? "" : "opacity:.55;text-decoration:line-through"}"><b style="color:${COLORE_METODO[m] || "var(--muted)"}">●</b> ${h(m)}</button>`; }).join("")}</div>
-      ${presenti.some((m) => m === "Credito app" || m === "Bonus coach") ? '<p class="tiny muted" style="margin:8px 0 0">Il credito app è già stato incassato con le ricariche e il bonus coach non è un incasso: per vedere solo i soldi entrati lascia accesi Monete, Tessera e Carta app.</p>' : ""}</div>` : "";
+      ${presenti.some((m) => ["Credito app", "Bonus coach", "Bonus compleanno"].includes(m)) ? '<p class="tiny muted" style="margin:8px 0 0">Il credito app è già stato incassato con le ricariche e i bonus (coach e compleanno) non sono incassi: per vedere solo i soldi entrati lascia accesi Monete, Tessera e Carta app.</p>' : ""}</div>` : "";
     const nav = `<div class="riga tra" style="gap:8px;margin-bottom:10px"><button class="btn sm" data-act="vendMese" data-d="-1" aria-label="Mese prima">‹</button><b style="text-transform:capitalize">${h(nomeMese(v.mese))}</b><button class="btn sm" data-act="vendMese" data-d="1" aria-label="Mese dopo" ${v.mese >= oggiM ? "disabled" : ""}>›</button></div>`;
     const err = v.errore ? `<div class="avviso warn" style="margin-bottom:10px"><div>${h(v.errore)} Qui sotto ci sono solo gli acquisti dall'app.</div></div>` : "";
     const tot = `<div class="card"><div class="big">${euro(v.totale.cent)}</div><span class="small muted">${v.totale.n} vendite nel mese${off.length ? ` · senza ${off.map(h).join(", ")}` : ""}</span>
