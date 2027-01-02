@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 35       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 36       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1187,8 +1187,10 @@ CORRIDOIO_PTZ = [(0, .35), (.16, .60), (.25, .61), (.30, .78), (.50, .90), (.60,
 # dei rack e dalle pedane di legno (scarto 30 cm). Se si sposta una delle due telecamere vanno rifatte.
 PIANO = {4: (0.5245, (8.94327, -38.77823, -18.83341, 8.51105, 15.90063, 2.86709, -0.05332, 1.06753, 1.00000)),
          11: (0.3827, (7.26654, 16.79540, -0.22781, -7.88018, 24.99327, 3.54182, -0.01580, 1.97481, 1.00000))}
-SALA_VICINI = 1.5     # metri: sotto questa distanza due riquadri delle due telecamere sono la stessa persona
+SALA_VICINI = 2     # metri: sotto questa distanza due riquadri delle due telecamere sono la stessa persona
 SALA_SICURA = .5      # chi è visto da una telecamera sola conta se il riconoscimento è almeno così sicuro
+# quanto è alta nella foto una persona in piedi, secondo dove ha i piedi (a * y + b): chi è chinato arriva a metà, le cose sono più piccole
+ALTEZZA = {4: (.25, .075, .28), 11: (.4, -.01, .46)}
 FERMO = .12           # quota del riquadro cambiata dal giro prima: sotto è un oggetto (felpa appesa, zaino), non una persona
 OCCHI_PROGRAMMA = """
 import io, json, struct, sys, time
@@ -1231,7 +1233,7 @@ def vedi(im, nx, ny, giri, soglia):
         i = resto.pop(0); out.append(i)
         def doppio(j):
             I = max(0, min(b[i][2], b[j][2]) - max(b[i][0], b[j][0])) * max(0, min(b[i][3], b[j][3]) - max(b[i][1], b[j][1]))
-            return I / (area(b[i]) + area(b[j]) - I) > .45 or I / min(area(b[i]), area(b[j])) > .7
+            return I / (area(b[i]) + area(b[j]) - I) > .45 or I / min(area(b[i]), area(b[j])) > .55
         resto = [j for j in resto if not doppio(j)]
     return [[round(float(v[i]), 2)] + [round(float(x), 4) for x in b[i] / [im.width, im.height, im.width, im.height]] for i in out]
 def cambiato(a, b, q):
@@ -1348,10 +1350,18 @@ def _sovrapposti(a, b):
     return i / max(1e-9, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
 
 
+def alto_giusto(n, q):
+    """Scarta dischi, bottiglie e mensole scambiati per persone: troppo piccoli per il punto della sala in cui si trovano."""
+    if n not in ALTEZZA:
+        return True
+    a, b, minimo = ALTEZZA[n]
+    return q[4] - q[2] >= minimo * max(.03, a * q[4] + b)
+
+
 def conta_zone(viste):
     """Dai riquadri delle persone ai numeri per zona. PTZ e BOX 3 guardano la sala dai due lati opposti: si uniscono sul pavimento;
     INT1 vale come minimo. None = zona non vista in questo giro."""
-    viste = {n: None if v is None else [q[:5] for q in v if len(q) < 6 or q[5] >= FERMO] for n, v in viste.items()}   # via gli oggetti fermi
+    viste = {n: None if v is None else [q[:5] for q in v if (len(q) < 6 or q[5] >= FERMO) and alto_giusto(n, q)] for n, v in viste.items()}   # via gli oggetti fermi
 
     def punti(n, y_centro=False):
         v = viste.get(n)
