@@ -660,7 +660,7 @@ body.tmPieno .tmArea>.riga{flex:none;width:100%;max-width:560px;align-self:cente
 .occLeg i{width:12px;height:12px;border-radius:3px;background:var(--acc)}.occLeg u{width:14px;border-top:2px solid var(--ink);text-decoration:none}
 
 /* compleanno: pacco regalo in Home, si apre con un tocco */
-.aug{position:relative;overflow:hidden;border-radius:18px;border:1px solid #6b3206;background:radial-gradient(circle at 50% 32%,#5a2a06 0,#241204 58%,#170c04 100%);text-align:center;padding:18px 16px 20px;width:100%;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:4px;font:inherit;max-width:560px;margin:0 auto;box-sizing:border-box}
+.aug{position:relative;overflow:hidden;border-radius:18px;border:1px solid #6b3206;background:radial-gradient(circle at 50% 32%,#5a2a06 0,#241204 58%,#170c04 100%);text-align:center;padding:18px 16px 20px;width:100%;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:4px;font:inherit;max-width:560px;margin:0 auto;justify-self:center;align-self:center;box-sizing:border-box}
 button.aug{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .augPacco{position:relative;width:172px;height:166px}
 .augPacco svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
