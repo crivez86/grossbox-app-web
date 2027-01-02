@@ -1,5 +1,5 @@
 // GrossBox App – parte pubblica: benvenuto, accesso, registrazione, lezione di prova.
-import { S, api, h, schermi, azioni, moduliInvio, vai, toast, salvaToken, salvaArea, padFirma, giornoBreve, numGiorno, giornoLungo, oggi, popup, chiudiPopup, apriFile, LOGO, htmlNews, htmlDocumento, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, collegaCampiDoc, bioPresente, bioInfo, bioNome, bioAccedi, sessoDaCf } from "/core.js?v=20261224i";
+import { S, api, h, schermi, azioni, moduliInvio, vai, toast, salvaToken, salvaArea, padFirma, giornoBreve, numGiorno, giornoLungo, oggi, popup, chiudiPopup, apriFile, LOGO, htmlNews, htmlDocumento, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, collegaCampiDoc, bioPresente, bioInfo, bioNome, bioAccedi, sessoDaCf, htmlSenzaCf } from "/core.js?v=20261224i";
 import { avvia } from "/app.js?v=20261224i";
 import { htmlEventiHome, htmlTestataReg, scriviPettorale, ricordaGara } from "/evento.js?v=20261224i";
 
@@ -160,7 +160,8 @@ schermi.registrati = {
         <label class="campo">Sesso<select name="sesso"><option value="">Scegli…</option><option value="M" ${v("sesso") === "M" ? "selected" : ""}>Uomo</option><option value="F" ${v("sesso") === "F" ? "selected" : ""}>Donna</option></select></label>
         <label class="campo">Data di nascita<input type="date" name="dataNascita" required value="${v("dataNascita")}" max="${oggi()}"></label>
         <label class="campo">Luogo di nascita<input type="text" name="luogoNascita" required value="${v("luogoNascita")}"></label>
-        <label class="campo">Codice fiscale<input type="text" name="codiceFiscale" class="maiusc" maxlength="16" autocapitalize="characters" autocomplete="off" spellcheck="false" required value="${v("codiceFiscale")}"></label>
+        <label class="campo">Codice fiscale<input type="text" name="codiceFiscale" class="maiusc" maxlength="16" autocapitalize="characters" autocomplete="off" spellcheck="false" ${R.dati.senzaCf ? 'disabled placeholder="Non richiesto"' : "required"} value="${v("codiceFiscale")}"></label>
+        ${htmlSenzaCf("codiceFiscale", "senzaCf", R.dati.senzaCf)}
         <label class="campo">Cellulare <small>(${R.prova ? (eDropin() ? "per contattarti per il drop-in" : "per contattarti per la prova") : "per le conferme su WhatsApp"})</small><input type="tel" name="telefono" inputmode="tel" autocomplete="tel" ${R.prova ? "required" : ""} value="${v("telefono")}"></label>
         <p class="errore" role="alert"></p>
         <button class="btn pri full" type="submit">Avanti</button>
@@ -244,7 +245,9 @@ azioni.apriDocPdf = (el) => {
   if (d && d.pdf) apriFile(d.pdf, el.dataset.tipo);
 };
 moduliInvio.reg1 = (f, d) => {
-  if (!/^[A-Z0-9]{16}$/.test(d.codiceFiscale)) throw new Error("Il codice fiscale ha 16 caratteri.");
+  d.senzaCf = !!d.senzaCf;
+  if (d.senzaCf) d.codiceFiscale = "";
+  else if (!/^[A-Z0-9]{16}$/.test(d.codiceFiscale || "")) throw new Error("Il codice fiscale ha 16 caratteri.");
   if (!d.sesso) d.sesso = sessoDaCf(d.codiceFiscale);
   if (!d.sesso) throw new Error("Indica il sesso.");
   Object.assign(R.dati, d); R.minore = eMinorenne(d.dataNascita); if (!R.minore) R.genitore = null; R.passo = 2; vai("registrati");
@@ -252,8 +255,8 @@ moduliInvio.reg1 = (f, d) => {
 moduliInvio.reg2 = (f, d) => { R.password = d.password; delete d.password; d.provincia = String(d.provincia || "").toUpperCase(); Object.assign(R.dati, d); R.passo = R.minore ? 5 : 3; vai("registrati"); };
 moduliInvio.reg5 = (f, d) => {
   const g = genitoreDaForm(d);
-  if (!/^[A-Z0-9]{16}$/.test(g.codiceFiscale)) throw new Error("Il codice fiscale del genitore ha 16 caratteri.");
-  if (g.codiceFiscale === R.dati.codiceFiscale) throw new Error("Il codice fiscale del genitore deve essere diverso da quello del minore.");
+  if (!g.senzaCf && !/^[A-Z0-9]{16}$/.test(g.codiceFiscale)) throw new Error("Il codice fiscale del genitore ha 16 caratteri.");
+  if (g.codiceFiscale && g.codiceFiscale === R.dati.codiceFiscale) throw new Error("Il codice fiscale del genitore deve essere diverso da quello del minore.");
   if (eMinorenne(g.dataNascita)) throw new Error("Chi firma come genitore o tutore deve essere maggiorenne.");
   const stessaRes = !!d.gStessaRes;
   if (stessaRes) Object.assign(g, { via: R.dati.via, citta: R.dati.citta, cap: R.dati.cap, provincia: R.dati.provincia });

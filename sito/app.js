@@ -1,5 +1,5 @@
 // GrossBox App – avvio, menu in basso per ruolo, ritorno da Nexi, firme e password temporanee.
-import { bloccaSelezione, vaiANexi, S, api, h, schermi, azioni, moduliInvio, vai, render, toast, salvaToken, salvaArea, popup, chiudiPopup, impostaNav, isStaff, padFirma, euro, htmlDocumento, campiDocumento, collegaCampiDoc, ultimaRisposta, quandoRisposta, ridisegnaChrome, vibra, tokenWidget, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, oggi, addGiorni, bioPresente, bioInfo, bioNome, bioVerifica, LOGO, recuperaMemoriaSicura, salvaMemoriaSicura, NEXI_IN_CORSO, popupNexiInCorso } from "/core.js?v=20261224i";
+import { bloccaSelezione, vaiANexi, S, api, h, schermi, azioni, moduliInvio, vai, render, toast, salvaToken, salvaArea, popup, chiudiPopup, impostaNav, isStaff, padFirma, euro, htmlDocumento, campiDocumento, collegaCampiDoc, ultimaRisposta, quandoRisposta, ridisegnaChrome, vibra, tokenWidget, eMinorenne, conGenitore, genitoreDaForm, htmlCampiGenitore, collegaResidenzaGenitore, htmlSenzaCf, oggi, addGiorni, bioPresente, bioInfo, bioNome, bioVerifica, LOGO, recuperaMemoriaSicura, salvaMemoriaSicura, NEXI_IN_CORSO, popupNexiInCorso } from "/core.js?v=20261224i";
 import "/pubblico.js?v=20261224i";
 import { controllaAggiornamento, aperturaRiuscita, appLocale } from "/aggiorna.js?v=20261224i";
 import { mostraPopupScaduto, controllaNuovoBadge, avvisoTessApertura } from "/socio.js?v=20261224i";
@@ -510,7 +510,7 @@ schermi.firmaDocumenti = {
   carica: async () => { S.info = await api("info"); },
   html: () => {
     const reg = S.info.regolamento, pr = S.info.privacy, u = S.utente || {}, c = u.consensi || {};
-    const mancanti = reg && reg.testo ? campiDocumento(reg.testo).filter((k) => !u[k]) : [];
+    const mancanti = reg && reg.testo ? campiDocumento(reg.testo).filter((k) => !u[k] && !(k === "codiceFiscale" && u.senzaCf)) : [];
     // minorenne: firma il genitore o tutore, con i suoi dati e lo scarico di responsabilità
     const min = eMinorenne(u.dataNascita) ? S.info.minori : null, g = u.genitore || null;
     const stessaRes = !g || (g.via === u.via && g.citta === u.citta && g.cap === u.cap);
@@ -557,17 +557,18 @@ const CAMPI_COMPLETA = {
 };
 function campoMancante(k) {
   const c = CAMPI_COMPLETA[k];
-  return c ? `<label class="campo">${c[0]}<input name="${k}" ${c[1]} required></label>` : "";
+  return c ? `<label class="campo">${c[0]}<input name="${k}" ${c[1]} required></label>${k === "codiceFiscale" ? htmlSenzaCf("codiceFiscale", "senzaCf", false) : ""}` : "";
 }
 azioni.cancellaFirma2 = () => pad && pad.pulisci();
 moduliInvio.firmaDocumenti = async (f, d) => {
   if (pad.vuota()) throw new Error("Manca la firma.");
   const completa = {};
   Object.keys(CAMPI_COMPLETA).forEach((k) => { if (d[k] !== undefined && d[k] !== "") completa[k] = k === "codiceFiscale" || k === "provincia" ? String(d[k]).toUpperCase() : d[k]; });
+  if (d.senzaCf) completa.senzaCf = true;
   const extra = {};
   if (eMinorenne((S.utente || {}).dataNascita || completa.dataNascita)) {
     const u = { ...(S.utente || {}), ...completa }, g = genitoreDaForm(d);
-    if (!/^[A-Z0-9]{16}$/.test(g.codiceFiscale)) throw new Error("Il codice fiscale del genitore ha 16 caratteri.");
+    if (!g.senzaCf && !/^[A-Z0-9]{16}$/.test(g.codiceFiscale)) throw new Error("Il codice fiscale del genitore ha 16 caratteri.");
     if (eMinorenne(g.dataNascita)) throw new Error("Chi firma come genitore o tutore deve essere maggiorenne.");
     if (d.gStessaRes) Object.assign(g, { via: u.via, citta: u.citta, cap: u.cap, provincia: u.provincia });
     if (!d.immaginiMinore) throw new Error("Indica se autorizzi l'utilizzo delle immagini del minore.");

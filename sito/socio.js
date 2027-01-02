@@ -1,5 +1,5 @@
 // GrossBox App – area socio: palinsesto, prenotazioni, abbonamento con Nexi, profilo.
-import { condividiPdf, eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
+import { htmlSenzaCf, condividiPdf, eMinorenne, bioInfo, imgSicura, qrSvg, S, api, h, schermi, azioni, moduliInvio, vai, ridisegna, toast, popup, chiudiPopup, conferma, esegui, euro, dataIt, salvaToken, impostaNav, giornoBreve, giornoLungo, numGiorno, oggi, addGiorni, iniziali, leggiFile, apriFile, vaiANexi, htmlRicevuta, icona, htmlNews, apiVeloce, apiOffline, quandoRisposta, vibra, chiudiCambioPw, htmlApriPorta, htmlRateBarre, htmlBadge, htmlMedaglia , htmlBio , htmlCoach, caricaFotoStaff, SESSI, htmlSceltaSesso, FASCE_FIPE, htmlSceltaFascia, htmlTipoCert, scorriAllApertura, orientamentoLibero } from "/core.js?v=20261224i";
 import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
 import { aggiornaMe } from "/app.js?v=20261224i";
 
@@ -860,7 +860,7 @@ schermi.profilo = {
     <div class="card"><div class="riga tra"><h3>Dati personali</h3><button class="btn sm ghost" data-act="modDatiPersonali">Modifica</button></div><dl class="kv">
       <dt>Sesso</dt><dd>${SESSI[u.sesso] || '<span style="color:var(--warn)">da indicare</span>'}</dd>
       <dt>Nato/a</dt><dd>${dataIt(u.dataNascita)}${u.luogoNascita ? ` a ${h(u.luogoNascita)}` : ""}</dd>
-      <dt>Cod. fiscale</dt><dd>${h(u.codiceFiscale || "—")}</dd>
+      <dt>Cod. fiscale</dt><dd>${h(u.codiceFiscale || (u.senzaCf ? "non presente" : "—"))}</dd>
       <dt>Residenza</dt><dd>${h(u.via || "")} ${h(u.cap || "")} ${h(u.citta || "")}</dd></dl>
       <form class="form" data-form="profilo"><label class="campo">Cellulare<input type="tel" name="telefono" inputmode="tel" value="${h(u.telefono || "")}"></label>
         <label class="check"><input type="checkbox" name="comunicazioni" ${c.comunicazioni ? "checked" : ""}><span>Comunicazioni su eventi e promozioni via WhatsApp ed email</span></label>
@@ -915,7 +915,8 @@ azioni.modDatiPersonali = () => {
     corpo: `<form class="form" data-form="datiPersonali">
       ${htmlSceltaSesso(u.sesso)}
       ${campo("dataNascita", "Data di nascita", "date", `required max="${oggi()}" ${spento("dataNascita")}`)}${campo("luogoNascita", "Luogo di nascita", "text", 'required maxlength="80"')}
-      ${campo("codiceFiscale", "Codice fiscale", "text", `class="maiusc" required maxlength="16" autocapitalize="characters" ${spento("codiceFiscale")}`)}
+      ${campo("codiceFiscale", "Codice fiscale", "text", `class="maiusc" ${u.senzaCf && !u.codiceFiscale ? 'disabled placeholder="Non richiesto"' : "required"} maxlength="16" autocapitalize="characters" ${spento("codiceFiscale")}`)}
+      ${spento("codiceFiscale") ? "" : htmlSenzaCf("codiceFiscale", "senzaCf", u.senzaCf && !u.codiceFiscale)}
       ${campo("via", "Via e numero civico", "text", 'required maxlength="120" autocomplete="street-address"')}${campo("citta", "Città", "text", 'required maxlength="80" autocomplete="address-level2"')}
       <div class="riga" style="gap:10px">${campo("cap", "CAP", "text", 'required inputmode="numeric" maxlength="5" pattern="[0-9]{5}"')}${campo("provincia", "Provincia (sigla)", "text", 'class="maiusc" maxlength="2" placeholder="PD"')}</div>
       <p class="tiny muted" style="margin:0">${eMinorenne(u.dataNascita) ? "Nome, cognome, email, data di nascita e codice fiscale" : "Nome, cognome ed email"} li corregge la segreteria.</p>
@@ -923,7 +924,7 @@ azioni.modDatiPersonali = () => {
   });
 };
 moduliInvio.datiPersonali = async (f, d) => {
-  const r = await api("aggiornaDatiPersonali", { dati: { sesso: d.sesso, dataNascita: d.dataNascita, luogoNascita: d.luogoNascita, codiceFiscale: d.codiceFiscale, via: d.via, citta: d.citta, cap: d.cap, provincia: d.provincia } });
+  const r = await api("aggiornaDatiPersonali", { dati: { sesso: d.sesso, dataNascita: d.dataNascita, luogoNascita: d.luogoNascita, codiceFiscale: d.senzaCf ? "" : d.codiceFiscale, ...(d.senzaCf ? { senzaCf: true } : {}), via: d.via, citta: d.citta, cap: d.cap, provincia: d.provincia } });
   S.utente = r.utente; chiudiPopup(); toast("Dati personali aggiornati"); ridisegna();
 };
 // alias (pulsante accanto al nome nel profilo): il nome mostrato agli altri nel palinsesto e sulla WOD TV

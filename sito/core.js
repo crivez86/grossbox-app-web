@@ -1056,6 +1056,17 @@ document.addEventListener("input", (e) => {
   if (t.classList && t.classList.contains("maiusc")) { const p = t.selectionStart; t.value = t.value.toUpperCase().replace(/\s/g, ""); try { t.setSelectionRange(p, p); } catch (x) {} }
 });
 
+// Nati all'estero senza codice fiscale italiano: con la casella spuntata il campo si spegne e non è più obbligatorio
+export const htmlSenzaCf = (campo, casella, on) => `<label class="check"><input type="checkbox" name="${casella}" data-senza-cf="${campo}" ${on ? "checked" : ""}><span>Sono nato/a all'estero e non ho il codice fiscale italiano</span></label>`;
+document.addEventListener("change", (e) => {
+  const campo = e.target.dataset && e.target.dataset.senzaCf, f = campo && e.target.form, i = f && f.elements[campo];
+  if (!i) return;
+  const senza = e.target.checked;
+  if (senza) { i.dataset.prima = i.value; i.value = ""; } else if (i.dataset.prima) i.value = i.dataset.prima;
+  i.disabled = senza; i.required = !senza; i.placeholder = senza ? "Non richiesto" : "";
+  i.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
 /** Esegue un'azione del server con il pulsante disattivato e i messaggi di errore. */
 export async function esegui(el, fn) {
   if (el) el.disabled = true;
@@ -1234,12 +1245,13 @@ export function conGenitore(u, g, immagini) {
   const o = { ...(u || {}) };
   const mappa = { gNome: "nome", gCognome: "cognome", gCodiceFiscale: "codiceFiscale", gDataNascita: "dataNascita", gLuogoNascita: "luogoNascita", gVia: "via", gCitta: "citta", gCap: "cap", gProvincia: "provincia", gTelefono: "telefono", gEmail: "email", gQualita: "qualita", gDocumento: "documento", gRilascio: "documentoRilascio" };
   Object.entries(mappa).forEach(([k, src]) => { if (g[src]) o[k] = g[src]; });
+  if (g.senzaCf && !g.codiceFiscale) o.gSenzaCf = true;
   if (typeof immagini === "boolean") o.immaginiMinore = immagini ? "AUTORIZZO" : "NON AUTORIZZO";
   return o;
 }
 // i campi g… di un modulo diventano l'oggetto genitore che si manda al server
 export function genitoreDaForm(d) {
-  return { nome: d.gNome, cognome: d.gCognome, codiceFiscale: String(d.gCodiceFiscale || "").toUpperCase(), dataNascita: d.gDataNascita, luogoNascita: d.gLuogoNascita, via: d.gVia, citta: d.gCitta, cap: d.gCap, provincia: String(d.gProvincia || "").toUpperCase(), telefono: d.gTelefono, email: d.gEmail, qualita: d.gQualita, documento: d.gDocumento, documentoRilascio: d.gRilascio };
+  return { nome: d.gNome, cognome: d.gCognome, codiceFiscale: String(d.gCodiceFiscale || "").toUpperCase(), ...(d.gSenzaCf ? { senzaCf: true } : {}), dataNascita: d.gDataNascita, luogoNascita: d.gLuogoNascita, via: d.gVia, citta: d.gCitta, cap: d.gCap, provincia: String(d.gProvincia || "").toUpperCase(), telefono: d.gTelefono, email: d.gEmail, qualita: d.gQualita, documento: d.gDocumento, documentoRilascio: d.gRilascio };
 }
 // campi del genitore (registrazione e nuova firma); g = dati già noti, stessaRes = residenza come il minore
 export function htmlCampiGenitore(g = {}, stessaRes = true) {
@@ -1250,7 +1262,8 @@ export function htmlCampiGenitore(g = {}, stessaRes = true) {
     <label class="campo">Cognome<input type="text" name="gCognome" autocomplete="off" required value="${v("cognome")}"></label>
     <label class="campo">Data di nascita<input type="date" name="gDataNascita" required value="${v("dataNascita")}" max="${oggi()}"></label>
     <label class="campo">Luogo di nascita<input type="text" name="gLuogoNascita" required value="${v("luogoNascita")}"></label>
-    <label class="campo">Codice fiscale<input type="text" name="gCodiceFiscale" class="maiusc" maxlength="16" autocapitalize="characters" autocomplete="off" spellcheck="false" required value="${v("codiceFiscale")}"></label>
+    <label class="campo">Codice fiscale<input type="text" name="gCodiceFiscale" class="maiusc" maxlength="16" autocapitalize="characters" autocomplete="off" spellcheck="false" ${g.senzaCf ? 'disabled placeholder="Non richiesto"' : "required"} value="${v("codiceFiscale")}"></label>
+    ${htmlSenzaCf("gCodiceFiscale", "gSenzaCf", g.senzaCf)}
     <label class="campo">Cellulare<input type="tel" name="gTelefono" inputmode="tel" required value="${v("telefono")}"></label>
     <label class="campo">Email<input type="email" name="gEmail" inputmode="email" required value="${v("email")}"></label>
     <label class="check"><input type="checkbox" name="gStessaRes" data-stessa-res ${stessaRes ? "checked" : ""}><span>Residenza uguale a quella del minore</span></label>
@@ -1294,7 +1307,7 @@ export function htmlDocumento(testo, u = {}, opz = {}) {
     if (n === "data_odierna") return dataIt(opz.data || oggi());
     const c = CAMPI_DOC[n];
     if (!c) return null;
-    const v = u[c.k];
+    const v = u[c.k] || ((c.k === "codiceFiscale" && u.senzaCf) || (c.k === "gCodiceFiscale" && u.gSenzaCf) ? "non presente (nato/a all'estero)" : "");
     return v ? (c.data ? dataIt(v) : String(v)) : "";
   };
   const firma = () => (opz.firma ? `<img class="doc-firma" src="${imgSicura(opz.firma)}" alt="Firma">` : '<span class="doc-firma vuota">Firma</span>');
