@@ -697,6 +697,9 @@ button.aug{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .regDopo>.augT{color:#ffc23d;font-size:30px}.regDopo>button{border:0;font:700 16px/1.2 var(--body);cursor:pointer;min-height:44px}.regProva{color:#e9c9ae;font-size:13px}
 .aug.aperto .regDopo>*{animation:augSale .5s ease-out 4.25s both}.aug.aperto .regDopo>*:nth-child(2){animation-delay:4.4s}.aug.aperto .regDopo>*:nth-child(n+3){animation-delay:4.55s}
 .regDopo>.regPrima{position:absolute;left:0;right:0;top:34px;font:700 19px/1.2 var(--body);color:#e9c9ae;opacity:0}.aug.aperto .regDopo>.regPrima{animation:regVia .25s 3.85s both}
+.regDopo>.regAltro{background:none;color:#f4f4f2;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.uno .regNastro{transform:translateX(-66px);animation:none}.uno .regCarta.vince{animation-delay:.8s}.uno .regFreccia,.uno .regPrima{display:none}
+.aug.premio.uno .augCor i{animation-delay:.8s!important}.aug.aperto.uno .regDopo>*{animation-delay:1.1s}.aug.aperto.uno .regDopo>*:nth-child(n+2){animation-delay:1.3s}
 @keyframes regCorre{from{transform:translateX(-212px)}to{transform:translateX(-2548px)}}
 @keyframes regVince{from{transform:none}to{transform:scale(1.13)}}@keyframes regSpegne{from{opacity:1}to{opacity:.22}}
 @keyframes regEntra{from{transform:translateY(120px) scale(.3);opacity:0}}@keyframes regVia{from{opacity:1}to{opacity:0}}

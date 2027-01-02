@@ -221,18 +221,21 @@ const REGALI = {
   sconto: ["#d62839", "Sconto 5% sul rinnovo", "Hai vinto il 5% di sconto", "Vale sul prossimo rinnovo dell'abbonamento.", '<path d="M8 20h58a4 4 0 0 1 4 4v8a6 6 0 0 0 0 12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-8a6 6 0 0 0 0-12v-8a4 4 0 0 1 4-4Z" fill="#d62839"/><text x="37" y="48" font-family="Barlow Condensed" font-weight="800" font-size="29" fill="#fff" text-anchor="middle">-5%</text>'],
   ingresso: ["#e0a100", "Un ingresso omaggio", "Hai vinto un ingresso omaggio", "Una classe in più, offerta da noi.", '<rect x="4" y="33" width="66" height="8" rx="3" fill="#141414"/><rect x="14" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="50" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="8" y="24" width="6" height="26" rx="3" fill="#141414"/><rect x="60" y="24" width="6" height="26" rx="3" fill="#141414"/>'],
 };
-const cartaRegalo = (k, vince) => `<div class="regCarta${vince ? " vince" : ""}" style="--k:${REGALI[k][0]}"><svg viewBox="0 0 74 74">${REGALI[k][4]}</svg><b>${REGALI[k][1]}</b></div>`;
-function htmlRegalo(nome, k, ferma) {
-  const giro = Object.keys(REGALI), v = giro.indexOf(k);
+// chi non ha un abbonamento da più di un mese non partecipa all'estrazione: nel pacco trova sempre un drop-in gratuito
+const REGALO_EX = { dropin: ["#fd7205", "Un drop-in gratuito", "Il tuo regalo è un drop-in gratuito", "Ci manchi! Torna ad allenarti con noi.", REGALI.amico[4].replace(/<circle cx="52".*$/, "").replace('cx="26"', 'cx="37"').replace("M6 62c0-15 9-22 20-22s20 7 20 22Z", "M13 62c0-15 10-22 24-22s24 7 24 22Z")] };
+const regaloDi = (k) => REGALI[k] || REGALO_EX[k];
+const cartaRegalo = (k, vince) => `<div class="regCarta${vince ? " vince" : ""}" style="--k:${regaloDi(k)[0]}"><svg viewBox="0 0 74 74">${regaloDi(k)[4]}</svg><b>${regaloDi(k)[1]}</b></div>`;
+function htmlRegalo(nome, k, ferma, al) {
+  const giro = Object.keys(REGALI), v = giro.indexOf(k), uno = v < 0, g = regaloDi(k);
   // 20 carte, la diciottesima è quella estratta; le altre girano in ordine, così due vicine non sono mai uguali
-  const nastro = Array.from({ length: 20 }, (_, i) => cartaRegalo(giro[(v + i - 17 + 20) % 4], i === 17)).join("");
-  return `<section class="aug premio aperto${ferma ? " ferma" : ""}" aria-label="${h(REGALI[k][2])}">${ferma ? "" : corAuguri()}<b class="augT">Tanti auguri ${h(nome)}!</b>
+  const nastro = uno ? cartaRegalo(k, true) : Array.from({ length: 20 }, (_, i) => cartaRegalo(giro[(v + i - 17 + 20) % 4], i === 17)).join("");
+  return `<section class="aug premio aperto${uno ? " uno" : ""}${ferma ? " ferma" : ""}" aria-label="${h(g[2])}">${ferma ? "" : corAuguri()}<b class="augT">Tanti auguri ${h(nome)}!</b>
     <div class="regEst" aria-hidden="true"><i class="regFreccia"></i><div class="regEntra"><div class="regNastro">${nastro}</div></div></div><div class="regScatola" aria-hidden="true">${svgPacco(true)}</div>
-    <div class="regDopo"><b class="augT">${h(REGALI[k][2])}</b><span class="augS">${h(REGALI[k][3])}</span><button type="button" class="augTocca" data-act="regaloAncora">Riprova l'estrazione</button><span class="regProva">Prova visibile solo a te: nessun premio viene assegnato.</span><span class="regPrima" aria-hidden="true">Che cosa ci sarà dentro?</span></div></section>`;
+    <div class="regDopo"><b class="augT">${h(g[2])}</b><span class="augS">${h(g[3])}${al ? ` Hai tempo fino al ${h(giornoLungo(al))}.` : ""}</span><button type="button" class="augTocca" data-act="regaloAncora" data-caso="socio">${uno ? "Prova l'estrazione" : "Riprova l'estrazione"}</button><button type="button" class="regAltro" data-act="regaloAncora" data-caso="ex">${uno ? "Rivedi il pacco di chi è senza abbonamento" : "Vedi il pacco di chi è senza abbonamento"}</button><span class="regProva">Prova visibile solo a te: nessun premio viene assegnato.</span><span class="regPrima" aria-hidden="true">Che cosa ci sarà dentro?</span></div></section>`;
 }
 const regaloInProva = () => !!(S.avvisi && S.avvisi.regalo === "prova");
 const htmlCompleanno = () => {
-  if (regaloInProva()) { const r = S.cache.regaloProva; return r ? htmlRegalo(nomeAuguri(), r.k, Date.now() - r.il > 5500) : htmlAuguri(nomeAuguri(), false, true); }
+  if (regaloInProva()) { const r = S.cache.regaloProva; return r ? htmlRegalo(nomeAuguri(), r.k, Date.now() - r.il > 5500, r.al) : htmlAuguri(nomeAuguri(), false, true); }
   return S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "";
 };
 azioni.apriAuguri = async (el) => {
@@ -240,11 +243,11 @@ azioni.apriAuguri = async (el) => {
     if (el.dataset.apro) return;
     el.dataset.apro = "1"; vibra();
     try {
-      const r = await api("regaloApri", {});
-      if (!REGALI[r.premio]) throw new Error("Aggiorna l'app e riprova.");
-      S.cache.regaloProva = { k: r.premio, il: Date.now() };
+      const r = await api("regaloApri", { caso: S.cache.regaloCaso || "socio" });
+      if (!regaloDi(r.premio)) throw new Error("Aggiorna l'app e riprova.");
+      S.cache.regaloProva = { k: r.premio, al: r.al || "", il: Date.now() };
       const qui = el.isConnected ? el : document.querySelector(".nh .aug");
-      if (qui) qui.outerHTML = htmlRegalo(nomeAuguri(), r.premio, false);
+      if (qui) qui.outerHTML = htmlRegalo(nomeAuguri(), r.premio, false, r.al);
     } catch (e) { delete el.dataset.apro; toast(e.message, true); }
     return;
   }
@@ -252,7 +255,7 @@ azioni.apriAuguri = async (el) => {
   try { localStorage.setItem("gbAuguri", `${S.utente._id}|${oggi()}`); } catch (e) { /* si riapre la prossima volta */ }
   vibra(); el.outerHTML = htmlAuguri(nomeAuguri(), true, false);
 };
-azioni.regaloAncora = (el) => { S.cache.regaloProva = null; const c = el.closest(".aug"); if (c) c.outerHTML = htmlAuguri(nomeAuguri(), false, true); };
+azioni.regaloAncora = (el) => { S.cache.regaloProva = null; S.cache.regaloCaso = el.dataset.caso; const c = el.closest(".aug"); if (c) c.outerHTML = htmlAuguri(nomeAuguri(), false, true); };
 function htmlSettimana(scelto) {
   // questa settimana e, scorrendo di lato, la prossima (fin dove arriva il palinsesto)
   const o = oggi(), l = lunedi(o), mie = S.cache.mie || [], pross = mieProssime();
