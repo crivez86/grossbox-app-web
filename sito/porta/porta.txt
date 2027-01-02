@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 37       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 38       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1439,6 +1439,14 @@ def conta_media(ultimi):
     return zone
 
 
+def conta_punti(ultimi, sala):
+    """Posizioni per la mappa: quelle del giro più recente che ha dato proprio il numero mostrato, così punti e numero coincidono."""
+    for z in reversed(ultimi):
+        if z["sala"] == sala:
+            return z.get("punti") or []
+    return []
+
+
 def giro_conta(cfg):
     while True:
         attesa = CONTA_OGNI
@@ -1451,9 +1459,10 @@ def giro_conta(cfg):
             else:
                 inizio = time.time()
                 r = conta_giro()
-                CONTA["ultimi"] = (CONTA["ultimi"] + [r["zone"]])[-3:]
+                CONTA["ultimi"] = (CONTA["ultimi"] + [dict(r["zone"], punti=r["punti"])])[-3:]
                 if CONTA["attiva"]:
-                    chiama_app({"azione": "portaConta", "chiave": cfg.get("chiave", ""), "zone": conta_media(CONTA["ultimi"]), "punti": r["punti"]}, attesa=20)
+                    zone = conta_media(CONTA["ultimi"])
+                    chiama_app({"azione": "portaConta", "chiave": cfg.get("chiave", ""), "zone": zone, "punti": conta_punti(CONTA["ultimi"], zone["sala"])}, attesa=20)
                 CONTA["stato"] = "attiva, %.0f secondi a giro" % r["secondi"]
                 attesa = max(30, CONTA_OGNI - (time.time() - inizio))
         except Exception as e:
