@@ -35,6 +35,7 @@ import getpass
 import glob
 import http.client
 import hashlib
+import html
 import ipaddress
 import json
 import math
@@ -52,9 +53,12 @@ import tarfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 import wave
 import xml.etree.ElementTree as ET
+import zlib
 
 CARTELLA = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(CARTELLA, "config.json")
@@ -63,7 +67,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 39       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 40       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1003,6 +1007,21 @@ class Nvr:
         except (OSError, http.client.HTTPException) as e:
             raise RuntimeError("l'NVR non risponde (%s)" % e.__class__.__name__)
 
+    def chiedi_video(self, percorso, corpo, attesa, metodo="POST"):
+        """Solo lettura: elenco e copia delle registrazioni."""
+        if percorso not in ("/ISAPI/ContentMgmt/search", "/ISAPI/ContentMgmt/download"):
+            raise RuntimeError("richiesta non prevista")
+        req = urllib.request.Request(self.base + percorso, data=corpo.encode("utf-8"), method=metodo, headers={"Content-Type": "application/xml"})
+        try:
+            return self.opener.open(req, timeout=attesa)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise PermissionError("l'NVR rifiuta utente o password per le registrazioni")
+            dettaglio = re.sub(r"<[^>]+>|\s+", " ", e.read(2000).decode("utf-8", "replace"))[:200]
+            raise RuntimeError("l'NVR non dà le registrazioni (errore %s:%s)" % (e.code, dettaglio))
+        except (OSError, http.client.HTTPException) as e:
+            raise RuntimeError("l'NVR non risponde (%s)" % e.__class__.__name__)
+
     def xml(self, percorso):
         try:
             return ET.fromstring(self.leggi(percorso))
@@ -1883,7 +1902,7 @@ W, H = 128, 72
 (ax, ay), (bx, by) = json.loads(sys.argv[1]); FUORI, DENTRO = .45, .68
 dx, dy = (bx - ax) * 16, (by - ay) * 9; L2 = dx * dx + dy * dy
 Y, X = np.mgrid[:H, :W]; U = (((X + .5) / W - ax) * 16 * dx + ((Y + .5) / H - ay) * 9 * dy) / L2
-sfondo, prima, tracce, ultime, prossima = None, None, [], [], 1
+sfondo, prima, tracce, ultime, prossima, tenuta, vista = None, None, [], [], 1, 0., 0.
 def macchie(c):
     resto, out = set(zip(*(k.tolist() for k in np.nonzero(c)))), []
     while resto:
@@ -1937,11 +1956,13 @@ while True:
             if luce: sfondo = a.copy(); tracce = []
             else:
                 m = macchie(c) if tot >= .008 else []; fatti = segui(m, ora)
-                sfondo = np.where(c[..., None], sfondo * .985 + a * .015, sfondo * .85 + a * .15)
-            if m and (mosso > .004 or fatti):
+                dt = min(3., max(.05, ora - vista)) if vista else .4; vista = ora; k1, k2 = .985 ** (dt / .4), .85 ** (dt / .4)
+                sfondo = np.where(c[..., None], sfondo * k1 + a * (1 - k1), sfondo * k2 + a * (1 - k2))
+            if m and (fatti or (mosso > .004 and ora - tenuta >= .3)):
+                tenuta = ora
                 b = io.BytesIO(); vera.resize((320, 180), Image.BOX).save(b, "JPEG", quality=70)
                 ultime = (ultime + [(time.strftime("%H:%M:%S", time.localtime(ora)) + ".%d" % (ms % 1000 // 100), b.getvalue(), m)])[-90:]
-            r = {"m": round(100 * mosso, 2), "macchie": len(m), "fatti": fatti, "luce": int(luce), "foto": "%dx%d" % vera.size}
+            r = {"m": round(100 * mosso, 2), "macchie": len(m), "dove": [[round(b["u"], 2), b["n"]] + [round(z, 2) for z in b["q"]] for b in m], "fatti": fatti, "luce": int(luce), "foto": "%dx%d" % vera.size}
     except Exception as e: r = {"errore": "%s %s" % (e.__class__.__name__, str(e)[:80])}
     print(json.dumps(r), flush=True)
 """
@@ -1973,6 +1994,71 @@ class Passi:
     chiudi = OcchiVivi.chiudi
 
 
+def video_pronto():
+    """Il lettore dei video (PyAV), una volta sola, nell'ambiente a parte del conteggio."""
+    _occhi_pronti()
+    if subprocess.run([OCCHI_PY, "-c", "import av"], capture_output=True, timeout=60).returncode != 0:
+        r = subprocess.run(["nice", "-n", "19", OCCHI_PY, "-m", "pip", "install", "--disable-pip-version-check", "-q", "--only-binary", ":all:", "av"],
+                           capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0:
+            raise RuntimeError("lettore video non installato: %s" % (r.stderr or "").strip()[-200:])
+
+
+DIRETTA_PROGRAMMA = """
+import io, struct, sys, time
+import av
+av.logging.set_level(av.logging.PANIC)
+url = sys.stdin.readline().strip()
+try:
+    f = av.open(url, options={"rtsp_transport": "tcp", "stimeout": "8000000", "timeout": "8000000"}, timeout=10); s = f.streams.video[0]; ultima = 0
+    for q in f.decode(s):
+        t = time.time()
+        if t - ultima < .19: continue
+        ultima = t; b = io.BytesIO(); q.to_image(width=704, height=576).save(b, "JPEG", quality=80); d = b.getvalue()
+        sys.stdout.buffer.write(struct.pack(">I", len(d)) + d); sys.stdout.buffer.flush()
+except Exception as e: sys.stderr.write(e.__class__.__name__)
+"""
+
+
+class Diretta:
+    """Le immagini in diretta di BOX INGRESSO, 5 al secondo: una foto per volta chiesta all'NVR arriva troppo lentamente."""
+    def __init__(self, cfg):
+        video_pronto()
+        ip = cfg["ip"].split(":")[0]
+        self.nuova, self.foto, self.finita = threading.Event(), None, False
+        self.p = subprocess.Popen(["nice", "-n", "5", OCCHI_PY, "-c", DIRETTA_PROGRAMMA], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        quota = lambda x: urllib.parse.quote(str(x), safe="")
+        self.p.stdin.write(("rtsp://%s:%s@%s:554/Streaming/Channels/%d02\n" % (quota(cfg["utente"]), quota(cfg["password"]), ip, PASSI_TELE)).encode())
+        self.p.stdin.close()
+        threading.Thread(target=self._leggi, daemon=True).start()
+
+    def _leggi(self):
+        try:
+            while True:
+                t = self.p.stdout.read(4)
+                if len(t) < 4:
+                    break
+                d = self.p.stdout.read(int.from_bytes(t, "big"))
+                self.foto = (time.time(), d)
+                self.nuova.set()
+        except (OSError, ValueError):
+            pass
+        self.finita = True
+        self.nuova.set()
+
+    def prossima(self, attesa=15):
+        if not self.nuova.wait(attesa) or self.finita:
+            errore = self.p.stderr.read(60).decode("ascii", "replace") if self.p.poll() is not None else "nessuna immagine"
+            self.chiudi()
+            raise RuntimeError("diretta interrotta (%s)" % (errore or "chiusa"))
+        self.nuova.clear()
+        return self.foto
+
+    def chiudi(self):
+        self.p.kill()
+        self.p.wait()
+
+
 def passi_quanti(viste, q):
     """Quante persone riconosciute stanno nella macchia che si è mossa (almeno una)."""
     x0, y0, x1, y1 = q[0] - .05, q[1] - .05, q[2] + .05, q[3] + .05
@@ -1980,39 +2066,58 @@ def passi_quanti(viste, q):
 
 
 def giro_passi(cfg):
-    """Guarda il corridoio: una foto ogni mezzo secondo circa, di seguito quando c'è movimento."""
-    vivo = 0
+    """Guarda il corridoio in diretta; se la diretta non va, una foto per volta (e la diretta si riprova dopo 5 minuti)."""
+    diretta, riprova, tempi = None, 0, []
+
+    def ferma():
+        if PASSI["prog"]:
+            PASSI["prog"].chiudi()
+            PASSI["prog"] = None
+        if diretta:
+            diretta.chiudi()
     while True:
-        attesa = .2
+        attesa = 0
         t = time.localtime()
         try:
             nc = leggi(NVR_FILE, None) if PASSI["attiva"] and CONTA_DALLE <= t.tm_hour * 60 + t.tm_min < CONTA_ALLE else None
             if not nc:
-                if PASSI["prog"]:
-                    PASSI["prog"].chiudi()
-                    PASSI["prog"] = None
+                ferma()
+                diretta = None
                 PASSI["stato"], attesa = "in pausa di notte" if PASSI["attiva"] else "spenta", 20
             else:
+                if diretta is None and time.time() > riprova:
+                    try:
+                        diretta = Diretta(nc)
+                        diretta.prossima(25)
+                    except Exception as e:
+                        diretta, riprova = None, time.time() + 300
+                        PASSI["diretta"] = str(e)[:120]
                 PASSI["prog"] = PASSI["prog"] or Passi()
-                inizio = time.time()
-                foto = nvr_foto(Nvr(nc), PASSI_TELE, ("02", "01"))
-                v = PASSI["prog"].chiedi(foto, inizio)
+                if diretta:
+                    try:
+                        ora, foto = diretta.prossima()
+                    except RuntimeError as e:
+                        diretta, riprova, PASSI["diretta"] = None, time.time() + 5, str(e)[:120]
+                        continue
+                else:
+                    ora = time.time()
+                    foto = nvr_foto(Nvr(nc), PASSI_TELE, ("02", "01"))
+                v = PASSI["prog"].chiedi(foto, ora)
                 PASSI["foto"] += 1
-                if v["m"] > .4 or v["macchie"]:
-                    vivo = inizio + 3
                 for f in v["fatti"]:
                     try:
-                        PASSI["coda"].put_nowait((inizio, f, foto))
+                        PASSI["coda"].put_nowait((ora, f, foto))
                     except queue.Full:
                         pass
-                giro = time.time() - inizio
-                PASSI["stato"] = "attiva, foto %s in %.2f secondi" % (v["foto"], giro)
-                attesa = .02 if inizio < vivo else max(.05, .6 - giro)
+                tempi = (tempi + [time.time()])[-50:]
+                PASSI["stato"] = "attiva, %s, %.1f immagini al secondo" % ("diretta" if diretta else "foto singole (%s)" % PASSI.get("diretta", ""), (len(tempi) - 1) / max(.01, tempi[-1] - tempi[0]))
+                attesa = 0 if diretta else .05
         except Exception as e:
             PASSI["stato"] = "errore: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__)
             attesa = 900 if isinstance(e, PermissionError) else 20
-        PASSI["sveglia"].wait(attesa)
-        PASSI["sveglia"].clear()
+        if attesa:
+            PASSI["sveglia"].wait(attesa)
+            PASSI["sveglia"].clear()
 
 
 def giro_passi_conta(cfg):
@@ -2040,6 +2145,131 @@ def giro_passi_conta(cfg):
                     log("Passaggio non mandato all'app: %s" % e)
                 time.sleep(5)
         CONTA["sveglia"].set()       # qualcuno è passato: il conteggio della sala riparte prima
+
+
+# ── video già registrati di BOX INGRESSO, per tarare i passaggi (dalla versione 40) ──
+# Si scarica dall'NVR il pezzo richiesto, si guarda qui con lo stesso programma della prova dal vivo e poi si cancella. All'app tornano
+# passaggi e numeri; qualche immagine rimpicciolita solo se l'admin la chiede (",F").
+VIDEO = {"stato": "mai usato", "righe": [], "dati": "", "vivo": False}
+VIDEO_MAX = 6 * 1024 ** 3
+VIDEO_PROGRAMMA = """
+import io, struct, sys
+import av
+from PIL import Image
+f = av.open(sys.argv[1]); s = f.streams.video[0]; s.thread_type = "AUTO"
+dal, al, ogni = float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]); primo, prossimo = None, dal
+def quadri():
+    for p in f.demux(s):
+        try: yield from p.decode()
+        except av.error.FFmpegError: pass
+n = 0
+for q in quadri():
+    n += 1; t = q.time if q.time is not None else n / 25.
+    if primo is None: primo = t
+    t -= primo
+    if t > al: break
+    if t < prossimo: continue
+    prossimo = max(prossimo + ogni, t); b = io.BytesIO(); q.to_image(width=704, height=576).save(b, "JPEG", quality=80); d = b.getvalue()
+    sys.stdout.buffer.write(struct.pack(">2I", int(t * 1000), len(d)) + d); sys.stdout.buffer.flush()
+"""
+
+
+def video_cerca(nvr, dal, al):
+    """Pezzi registrati tra due orari: [(inizio, fine, indirizzo)]. L'NVR scrive gli orari locali con la Z."""
+    f = "%Y-%m-%dT%H:%M:%SZ"
+    for traccia in ("02", "01"):
+        corpo = ('<?xml version="1.0" encoding="utf-8"?><CMSearchDescription><searchID>%s</searchID><trackList><trackID>%d%s</trackID></trackList>'
+                 '<timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList><maxResults>40</maxResults>'
+                 '<searchResultPostion>0</searchResultPostion><metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList>'
+                 '</CMSearchDescription>') % (str(uuid.uuid4()).upper(), PASSI_TELE, traccia, time.strftime(f, time.localtime(dal)), time.strftime(f, time.localtime(al)))
+        try:
+            with nvr.chiedi_video("/ISAPI/ContentMgmt/search", corpo, 30) as x:
+                radice = ET.fromstring(x.read(2000000))
+        except (RuntimeError, ET.ParseError) as e:
+            VIDEO["righe"].append("ricerca %s: %s" % (traccia, e))
+            continue
+        pezzi, stato = [], ""
+        for nodo in radice.iter():
+            nome = nodo.tag.split("}")[-1]
+            if nome == "responseStatusStrg":
+                stato = nodo.text or ""
+            if nome != "searchMatchItem":
+                continue
+            v = {k.tag.split("}")[-1]: (k.text or "").strip() for k in nodo.iter()}
+            if v.get("playbackURI"):
+                leggi_ora = lambda z: time.mktime(time.strptime(z[:19], "%Y-%m-%dT%H:%M:%S"))
+                pezzi.append((leggi_ora(v["startTime"]), leggi_ora(v["endTime"]), v["playbackURI"]))
+        VIDEO["righe"].append("registrazioni %s: %d (%s)" % (traccia, len(pezzi), stato))
+        if pezzi:
+            return sorted(pezzi)
+    return []
+
+
+def video_guarda(cfg, dal, minuti, con_foto):
+    """Scarica, guarda e cancella. Gira da solo in sottofondo, con priorità bassa."""
+    nvr, al, prog, occhi = Nvr(cfg), dal + minuti * 60, Passi(), OcchiVivi()
+    tmp, grezzi, fogli, visti, conti = os.path.join(OCCHI_DIR, "video.tmp"), [], 0, 0, {"entra": 0, "esce": 0}
+
+    def manda_foglio():
+        v = prog.chiedi(b"", time.time(), 2)
+        if v.get("foglio"):
+            chiama_app({"azione": "portaFoto", "chiave": leggi(CONFIG, {}).get("chiave", ""), "numero": "NVR%d" % PASSI_TELE, "ora": iso_locale(time.time())[:25],
+                        "nome": "video", "foto": v["foglio"]}, attesa=90)
+            return 1
+        return 0
+    try:
+        VIDEO["stato"] = "preparo il lettore video"
+        video_pronto()
+        pezzi = video_cerca(nvr, dal, al)
+        for a, b, uri in pezzi:
+            VIDEO["stato"] = "scarico il video delle %s" % time.strftime("%H:%M", time.localtime(a))
+            corpo, peso, t0 = '<?xml version="1.0" encoding="utf-8"?><downloadRequest><playbackURI>%s</playbackURI></downloadRequest>' % html.escape(uri, quote=False), 0, time.time()
+            with nvr.chiedi_video("/ISAPI/ContentMgmt/download", corpo, 60, "GET") as x, open(tmp, "wb") as f:
+                while True:
+                    d = x.read(1 << 20)
+                    if not d:
+                        break
+                    peso += len(d)
+                    if peso > VIDEO_MAX:
+                        raise RuntimeError("video troppo grande")
+                    f.write(d)
+            VIDEO["righe"].append("pezzo %s-%s: %d MB in %.0f s" % (time.strftime("%H:%M:%S", time.localtime(a)), time.strftime("%H:%M:%S", time.localtime(b)), peso >> 20, time.time() - t0))
+            p, t0 = subprocess.Popen(["nice", "-n", "19", OCCHI_PY, "-c", VIDEO_PROGRAMMA, tmp, str(max(0, dal - a)), str(al - a), ".35"], stdout=subprocess.PIPE, stderr=subprocess.PIPE), time.time()
+            n = 0
+            while True:
+                t = p.stdout.read(8)
+                if len(t) < 8:
+                    break
+                ms, lung = int.from_bytes(t[:4], "big"), int.from_bytes(t[4:], "big")
+                foto, ora = p.stdout.read(lung), a + ms / 1000
+                v = prog.chiedi(foto, ora)
+                n += 1
+                visti += v["macchie"] > 0
+                if v["macchie"]:
+                    grezzi.append([round(ora - dal, 2), v["dove"]])
+                if con_foto and visti >= 88 and fogli < 8:
+                    fogli, visti = fogli + manda_foglio(), 0
+                for f in v["fatti"]:
+                    q = passi_quanti(occhi.vedi(foto, CONTA_RIQUADRI[PASSI_TELE], 120), f["q"])
+                    conti[f["verso"]] += q
+                    VIDEO["righe"].append("%s %s %d" % (time.strftime("%H:%M:%S", time.localtime(ora)), f["verso"], q))
+                if n % 50 == 0:
+                    VIDEO["stato"] = "guardo il video, arrivato alle %s" % time.strftime("%H:%M:%S", time.localtime(ora))
+            errore = p.stderr.read().decode("utf-8", "replace").strip()[-200:]
+            p.wait()
+            VIDEO["righe"].append("%d immagini guardate in %.0f s%s" % (n, time.time() - t0, " · " + errore if errore and not n else ""))
+        if con_foto and fogli < 8:
+            manda_foglio()
+        VIDEO["dati"] = base64.b64encode(zlib.compress(json.dumps(grezzi, separators=(",", ":")).encode(), 9)).decode("ascii")
+        VIDEO["stato"] = "finito: %d entrate, %d uscite" % (conti["entra"], conti["esce"])
+    except Exception as e:
+        VIDEO["stato"] = "errore: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else "%s %s" % (e.__class__.__name__, str(e)[:120]))
+    finally:
+        prog.chiudi()
+        occhi.chiudi()
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        VIDEO["vivo"] = False
 
 
 def nvr_regola_leggi(nvr):
@@ -2157,6 +2387,18 @@ def diag_nvr(cosa):
         chiama_app({"azione": "portaFoto", "chiave": leggi(CONFIG, {}).get("chiave", ""), "numero": "NVR%d" % PASSI_TELE, "ora": iso_locale(time.time())[:25],
                     "nome": "passaggi", "foto": v["foglio"]}, attesa=90)
         return "mandate %d immagini" % v["quante"]
+    m = re.match(r"^VIDEO=(\d{12}),(\d{1,3})(,F)?$", cosa)
+    if m:
+        if VIDEO["vivo"]:
+            return "sto già guardando un video: %s" % VIDEO["stato"]
+        VIDEO.update(vivo=True, stato="in partenza", righe=[], dati="")
+        threading.Thread(target=video_guarda, args=(cfg, time.mktime(time.strptime(m.group(1), "%Y%m%d%H%M")), min(180, max(1, int(m.group(2)))), bool(m.group(3))), daemon=True).start()
+        return "avviato"
+    if cosa == "VIDEOESITO":
+        return "%s · dati %d\n%s" % (VIDEO["stato"], len(VIDEO["dati"]), "\n".join(VIDEO["righe"]))
+    m = re.match(r"^VIDEODATI=(\d{1,2})$", cosa)
+    if m:
+        return VIDEO["dati"][int(m.group(1)) * 29000:][:29000]
     if cosa == "SEGNALI":
         return "ascolto: %s, ultimo contatto %s\n%s" % (CORTILE["ascolto"] or "in partenza",
             "%d secondi fa" % (time.time() - CORTILE["sentito"]) if CORTILE["sentito"] else "mai", "\n".join(CORTILE["elenco"]) or "nessuna intrusione segnalata")
