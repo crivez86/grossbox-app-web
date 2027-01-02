@@ -122,6 +122,7 @@ function htmlCamere(c) {
   if (c.totale === null) return `<div class="card" style="gap:8px">${testa('<b style="font-size:20px">In attesa del primo conteggio</b>')}</div>`;
   return `<div class="card" style="gap:10px">${testa(`<b style="font-size:26px">${c.totale ? `Circa ${c.totale} ${c.totale === 1 ? "persona" : "persone"}` : "Nessuno"}</b>`)}
     ${c.punti ? htmlMappa(c) : `<dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>`}
+    ${c.passaggi ? `<div class="riga tra" style="align-items:center;border-top:1px solid var(--line);padding-top:10px"><div><div class="small muted">Dall'ingresso (in prova)</div><b style="font-size:20px">${Number(c.passaggi.dentro)} dentro</b></div><span class="small muted" style="text-align:right">Oggi ${Number(c.passaggi.entrati)} in entrata, ${Number(c.passaggi.usciti)} in uscita${c.passaggi.ultimo ? `<br>Ultimo passaggio ${h(c.passaggi.ultimo)}` : ""}</span></div>` : ""}
     <span class="tiny muted">Contate alle ${h(c.ora)}, circa ogni minuto e mezzo. È una stima: bagni e spogliatoi non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
 }
 // ── occupazione ora per ora (solo admin): telecamere, e dove non hanno contato la stima dagli ingressi della porta ──

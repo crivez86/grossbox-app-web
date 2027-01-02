@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 38       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 39       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -689,6 +689,7 @@ def diagnostica(tipo):
             + ", grossbox-ap " + _cmd(["systemctl", "is-active", "grossbox-ap"]) + " (robot App Palestre " + robot + ")",
             "ultima sincronizzazione utenti: " + (ULTIMO_ESITO or "nessuna da quando e' acceso"),
             "conteggio persone: " + CONTA["stato"],
+            "passaggi all'ingresso: " + PASSI["stato"],
             "avviso cortile: " + CORTILE["stato"] + " · movimento " + MOTO["stato"] + (" · ultimo " + CORTILE["ultimo"] if CORTILE["ultimo"] else ""),
             "voce all'ingresso: " + VOCE["stato"] + " · uscita scelta: " + VOCE["uscita"],
             "schede audio: " + (", ".join("%d %s" % x for x in schede_audio()) or "nessuna") + " · " + (modello_pi() or "modello ?")
@@ -1867,6 +1868,180 @@ def giro_moto():
         time.sleep(attesa)
 
 
+# ── passaggi nel corridoio d'ingresso (prova, dalla versione 39) ──
+# BOX INGRESSO guarda la porta e il corridoio: quando qualcosa si muove si scattano foto di seguito e dalla direzione si capisce se
+# è un'entrata o un'uscita. All'app vanno solo orario, direzione e quante persone: niente volti, niente foto. Le ultime immagini
+# restano in memoria, rimpicciolite, e si mandano solo se l'admin le chiede per tarare la prova (nvr:PASSAGGIFOTO).
+PASSI = {"attiva": False, "stato": "spenta", "elenco": [], "prog": None, "sveglia": threading.Event(), "coda": queue.Queue(maxsize=40), "foto": 0}
+PASSI_TELE = 10
+PASSI_ASSE = [(.27, .80), (.95, .47)]      # il pavimento dalla porta (0) alla sala (1)
+PASSI_PROGRAMMA = """
+import base64, io, json, struct, sys, time
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+W, H = 128, 72
+(ax, ay), (bx, by) = json.loads(sys.argv[1]); FUORI, DENTRO = .45, .68
+dx, dy = (bx - ax) * 16, (by - ay) * 9; L2 = dx * dx + dy * dy
+Y, X = np.mgrid[:H, :W]; U = (((X + .5) / W - ax) * 16 * dx + ((Y + .5) / H - ay) * 9 * dy) / L2
+sfondo, prima, tracce, ultime, prossima = None, None, [], [], 1
+def macchie(c):
+    resto, out = set(zip(*(k.tolist() for k in np.nonzero(c)))), []
+    while resto:
+        coda, pts = [resto.pop()], []
+        while coda:
+            y, x = coda.pop(); pts.append((y, x))
+            for q in ((y + i, x + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                if q in resto: resto.remove(q); coda.append(q)
+        if len(pts) >= .008 * W * H:
+            p = np.array(pts); u = U[p[:, 0], p[:, 1]]
+            out.append({"u": float(np.percentile(u, 92)), "n": len(pts), "q": [float(p[:, 1].min() / W), float(p[:, 0].min() / H), float((p[:, 1].max() + 1) / W), float((p[:, 0].max() + 1) / H)]})
+    return out
+def segui(m, t):
+    global tracce, prossima
+    fatti, liberi = [], list(range(len(m)))
+    coppie = sorted((abs(b["u"] - (k["u"] + k["v"] * min(1, t - k["t"]))), i, j) for i, k in enumerate(tracce) for j, b in enumerate(m))
+    presi = set()
+    for d, i, j in coppie:
+        k = tracce[i]
+        if i in presi or j not in liberi or d > .22 + .45 * min(1.2, t - k["t"]): continue
+        presi.add(i); liberi.remove(j); b = m[j]; dt = max(.05, t - k["t"])
+        k["v"] = .5 * k["v"] + .5 * max(-.8, min(.8, (b["u"] - k["u"]) / dt)); k["u"], k["t"], k["q"] = b["u"], t, b["q"]; k["k"] += 1
+        lato = "f" if b["u"] < FUORI else "d" if b["u"] > DENTRO else k["lato"]
+        da = k["lato"] or ("f" if lato == "d" and k["u0"] < .6 else "d" if lato == "f" and k["u0"] > .53 else "")   # comparso a metà corridoio
+        if da and lato != da: fatti.append({"verso": "entra" if lato == "d" else "esce", "q": b["q"], "id": k["id"]})
+        k["lato"] = lato
+    for j in liberi:
+        b = m[j]; tracce.append({"id": prossima, "u": b["u"], "u0": b["u"], "v": 0., "t": t, "q": b["q"], "k": 1, "lato": "f" if b["u"] < FUORI else "d" if b["u"] > DENTRO else ""}); prossima += 1
+    tracce = [k for k in tracce if t - k["t"] < 1.6]
+    return fatti
+def foglio():
+    im = Image.new("RGB", (6 * 320, max(1, -(-len(ultime) // 6)) * 180))
+    for i, (ora, d, m) in enumerate(ultime):
+        z = Image.open(io.BytesIO(d)); g = ImageDraw.Draw(z)
+        for b in m: g.rectangle([b["q"][0] * 320, b["q"][1] * 180, b["q"][2] * 320, b["q"][3] * 180], outline=(255, 120, 0)); g.text((b["q"][0] * 320 + 3, b["q"][1] * 180 + 2), "%.2f" % b["u"], fill=(255, 255, 0))
+        g.text((4, 166), ora, fill=(255, 255, 255)); im.paste(z, (i % 6 * 320, i // 6 * 180))
+    b = io.BytesIO(); im.save(b, "JPEG", quality=70); return base64.b64encode(b.getvalue()).decode()
+while True:
+    t = sys.stdin.buffer.read(16)
+    if len(t) < 16: break
+    cosa, lung, ms = struct.unpack(">2IQ", t); dati = sys.stdin.buffer.read(lung); ora = ms / 1000
+    try:
+        if cosa == 2: r = {"m": 0, "foglio": foglio() if ultime else "", "quante": len(ultime)}; ultime = []
+        else:
+            vera = Image.open(io.BytesIO(dati)).convert("RGB")
+            a = np.asarray(vera.resize((W, H), Image.BOX).filter(ImageFilter.GaussianBlur(.8)), np.float32); med = np.median(a, (0, 1))
+            if sfondo is None: sfondo = a.copy()
+            d = np.abs(a - med - sfondo + np.median(sfondo, (0, 1))).max(2); c = d > 20; tot = float(c.mean())
+            mosso = 0. if prima is None else float((np.abs(a - med - prima + np.median(prima, (0, 1))).max(2) > 16).mean()); prima = a
+            m, fatti, luce = [], [], tot > .75
+            if luce: sfondo = a.copy(); tracce = []
+            else:
+                m = macchie(c) if tot >= .008 else []; fatti = segui(m, ora)
+                sfondo = np.where(c[..., None], sfondo * .985 + a * .015, sfondo * .85 + a * .15)
+            if m and (mosso > .004 or fatti):
+                b = io.BytesIO(); vera.resize((320, 180), Image.BOX).save(b, "JPEG", quality=70)
+                ultime = (ultime + [(time.strftime("%H:%M:%S", time.localtime(ora)) + ".%d" % (ms % 1000 // 100), b.getvalue(), m)])[-90:]
+            r = {"m": round(100 * mosso, 2), "macchie": len(m), "fatti": fatti, "luce": int(luce), "foto": "%dx%d" % vera.size}
+    except Exception as e: r = {"errore": "%s %s" % (e.__class__.__name__, str(e)[:80])}
+    print(json.dumps(r), flush=True)
+"""
+
+
+class Passi:
+    def __init__(self):
+        self.p, self.lock = None, threading.Lock()
+
+    def chiedi(self, jpeg, ora, cosa=1):
+        with self.lock:
+            if self.p is None or self.p.poll() is not None:
+                _occhi_pronti()
+                self.p = subprocess.Popen(["nice", "-n", "5", OCCHI_PY, "-c", PASSI_PROGRAMMA, json.dumps(PASSI_ASSE)],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                self.p.stdin.write(cosa.to_bytes(4, "big") + len(jpeg).to_bytes(4, "big") + int(ora * 1000).to_bytes(8, "big") + jpeg)
+                self.p.stdin.flush()
+                if not select.select([self.p.stdout], [], [], 30)[0]:
+                    raise RuntimeError("confronto troppo lento")
+                v = json.loads(self.p.stdout.readline() or b"{}")
+            except (OSError, ValueError, RuntimeError) as e:
+                self.chiudi()
+                raise RuntimeError("confronto non riuscito (%s)" % e)
+        if "m" not in v:
+            raise RuntimeError("foto non confrontabile (%s)" % v.get("errore", "?"))
+        return v
+
+    chiudi = OcchiVivi.chiudi
+
+
+def passi_quanti(viste, q):
+    """Quante persone riconosciute stanno nella macchia che si è mossa (almeno una)."""
+    x0, y0, x1, y1 = q[0] - .05, q[1] - .05, q[2] + .05, q[3] + .05
+    return max(1, sum(x0 <= (a + c) / 2 <= x1 and y0 <= (b + d) / 2 <= y1 for _, a, b, c, d in viste))
+
+
+def giro_passi(cfg):
+    """Guarda il corridoio: una foto ogni mezzo secondo circa, di seguito quando c'è movimento."""
+    vivo = 0
+    while True:
+        attesa = .2
+        t = time.localtime()
+        try:
+            nc = leggi(NVR_FILE, None) if PASSI["attiva"] and CONTA_DALLE <= t.tm_hour * 60 + t.tm_min < CONTA_ALLE else None
+            if not nc:
+                if PASSI["prog"]:
+                    PASSI["prog"].chiudi()
+                    PASSI["prog"] = None
+                PASSI["stato"], attesa = "in pausa di notte" if PASSI["attiva"] else "spenta", 20
+            else:
+                PASSI["prog"] = PASSI["prog"] or Passi()
+                inizio = time.time()
+                foto = nvr_foto(Nvr(nc), PASSI_TELE, ("02", "01"))
+                v = PASSI["prog"].chiedi(foto, inizio)
+                PASSI["foto"] += 1
+                if v["m"] > .4 or v["macchie"]:
+                    vivo = inizio + 3
+                for f in v["fatti"]:
+                    try:
+                        PASSI["coda"].put_nowait((inizio, f, foto))
+                    except queue.Full:
+                        pass
+                giro = time.time() - inizio
+                PASSI["stato"] = "attiva, foto %s in %.2f secondi" % (v["foto"], giro)
+                attesa = .02 if inizio < vivo else max(.05, .6 - giro)
+        except Exception as e:
+            PASSI["stato"] = "errore: %s" % (e if isinstance(e, (RuntimeError, PermissionError)) else e.__class__.__name__)
+            attesa = 900 if isinstance(e, PermissionError) else 20
+        PASSI["sveglia"].wait(attesa)
+        PASSI["sveglia"].clear()
+
+
+def giro_passi_conta(cfg):
+    """Con calma, per ogni passaggio: quante persone erano insieme, poi si manda all'app."""
+    occhi = OcchiVivi()
+    while True:
+        try:
+            ora, f, foto = PASSI["coda"].get(timeout=120)
+        except queue.Empty:
+            occhi.chiudi()
+            continue
+        n = 1
+        try:
+            n = passi_quanti(occhi.vedi(foto, CONTA_RIQUADRI[PASSI_TELE], 90), f["q"])
+        except Exception as e:
+            log("Passaggi: analisi non riuscita, conto una persona (%s)" % e)
+        riga = "%s %s %d" % (time.strftime("%d/%m %H:%M:%S", time.localtime(ora)), f["verso"], n)
+        PASSI["elenco"] = (PASSI["elenco"] + [riga])[-200:]
+        for prova in range(3):
+            try:
+                chiama_app({"azione": "portaPassaggio", "chiave": cfg.get("chiave", ""), "ora": iso_locale(ora)[:25], "verso": f["verso"], "n": n}, attesa=20)
+                break
+            except Exception as e:
+                if prova == 2:
+                    log("Passaggio non mandato all'app: %s" % e)
+                time.sleep(5)
+        CONTA["sveglia"].set()       # qualcuno è passato: il conteggio della sala riparte prima
+
+
 def nvr_regola_leggi(nvr):
     """Com'è impostata la regola intrusione delle telecamere dell'avviso: si legge soltanto."""
     righe = []
@@ -1973,6 +2148,15 @@ def diag_nvr(cosa):
         return "misura avviata"
     if cosa == "MOTO":
         return "movimento: %s\n%s" % (MOTO["stato"], "\n".join(MOTO["elenco"]) or "nessun passaggio")
+    if cosa == "PASSAGGI":
+        return "passaggi: %s, %d foto guardate\n%s" % (PASSI["stato"], PASSI["foto"], "\n".join(PASSI["elenco"]) or "nessun passaggio")
+    if cosa == "PASSAGGIFOTO":
+        v = PASSI["prog"].chiedi(b"", time.time(), 2) if PASSI["prog"] else {}
+        if not v.get("foglio"):
+            return "nessun movimento in memoria"
+        chiama_app({"azione": "portaFoto", "chiave": leggi(CONFIG, {}).get("chiave", ""), "numero": "NVR%d" % PASSI_TELE, "ora": iso_locale(time.time())[:25],
+                    "nome": "passaggi", "foto": v["foglio"]}, attesa=90)
+        return "mandate %d immagini" % v["quante"]
     if cosa == "SEGNALI":
         return "ascolto: %s, ultimo contatto %s\n%s" % (CORTILE["ascolto"] or "in partenza",
             "%d secondi fa" % (time.time() - CORTILE["sentito"]) if CORTILE["sentito"] else "mai", "\n".join(CORTILE["elenco"]) or "nessuna intrusione segnalata")
@@ -2065,6 +2249,9 @@ def giro_comandi(cfg):
             if isinstance(r.get("conta"), bool) and r["conta"] != CONTA["attiva"]:
                 CONTA["attiva"] = r["conta"]
                 CONTA["sveglia"].set()
+            if isinstance(r.get("passaggi"), bool) and r["passaggi"] != PASSI["attiva"]:
+                PASSI["attiva"] = r["passaggi"]
+                PASSI["sveglia"].set()
             if isinstance(r.get("cortile"), bool) and r["cortile"] != CORTILE["attiva"]:
                 CORTILE["attiva"] = r["cortile"]
                 CORTILE["sveglia"].set()
@@ -2872,6 +3059,8 @@ def avvia():
     threading.Thread(target=giro_parla, daemon=True).start()
     threading.Thread(target=giro_prepara, daemon=True).start()
     threading.Thread(target=giro_conta, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_passi, args=(cfg,), daemon=True).start()
+    threading.Thread(target=giro_passi_conta, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_cortile, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_segnali, daemon=True).start()
     threading.Thread(target=giro_moto, daemon=True).start()
