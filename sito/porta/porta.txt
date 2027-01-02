@@ -63,7 +63,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 36       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 37       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1188,6 +1188,7 @@ CORRIDOIO_PTZ = [(0, .35), (.16, .60), (.25, .61), (.30, .78), (.50, .90), (.60,
 PIANO = {4: (0.5245, (8.94327, -38.77823, -18.83341, 8.51105, 15.90063, 2.86709, -0.05332, 1.06753, 1.00000)),
          11: (0.3827, (7.26654, 16.79540, -0.22781, -7.88018, 24.99327, 3.54182, -0.01580, 1.97481, 1.00000))}
 SALA_VICINI = 2     # metri: sotto questa distanza due riquadri delle due telecamere sono la stessa persona
+SALA_BORDI = ((-24.5, 7), (-6.5, 11.5))   # pareti della sala nelle coordinate di PIANO
 SALA_SICURA = .5      # chi è visto da una telecamera sola conta se il riconoscimento è almeno così sicuro
 # quanto è alta nella foto una persona in piedi, secondo dove ha i piedi (a * y + b): chi è chinato arriva a metà, le cose sono più piccole
 ALTEZZA = {4: (.25, .075, .28), 11: (.4, -.01, .46)}
@@ -1315,18 +1316,24 @@ def sul_pavimento(n, x, y):
 def conta_sala(a, b):
     """Persone viste da PTZ (a) e BOX 3 (b), come (sicurezza, x, y, altezza): chi è nello stesso punto del pavimento conta una
     volta, chi è coperto in una telecamera si recupera dall'altra. Le gambe spesso non si vedono (attrezzi, vogatori): i piedi
-    possono essere più in basso del riquadro, quindi si provano alcuni punti e vale il più vicino."""
+    possono essere più in basso del riquadro, quindi si provano alcuni punti e vale il più vicino.
+    Risponde (quante persone, dove sono: [x, y] in metri, senza altro)."""
     def posti(n, v):
         return [(s, [p for p in (sul_pavimento(n, x, y + h * k) for k in (0, .2, .4, .6)) if p]) for s, x, y, h in v]
     pa, pb = posti(4, a), posti(11, b)
-    coppie = sorted((min(math.dist(p, q) for p in u for q in v), i, j) for i, (_, u) in enumerate(pa) for j, (_, v) in enumerate(pb) if u and v)
-    usati_a, usati_b = set(), set()
-    for d, i, j in coppie:
+    coppie = sorted((min((math.dist(p, q), p, q) for p in u for q in v), i, j) for i, (_, u) in enumerate(pa) for j, (_, v) in enumerate(pb) if u and v)
+    usati_a, usati_b, dove = set(), set(), []
+    for (d, p, q), i, j in coppie:
         if d <= SALA_VICINI and i not in usati_a and j not in usati_b:
             usati_a.add(i)
             usati_b.add(j)
-    soli = sum(s >= SALA_SICURA for i, (s, _) in enumerate(pa) if i not in usati_a) + sum(s >= SALA_SICURA for j, (s, _) in enumerate(pb) if j not in usati_b)
-    return max(len(a), len(b), len(usati_a) + soli)
+            dove.append(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))
+    altri = [(s, v[0]) for i, (s, v) in enumerate(pa) if i not in usati_a and v] + [(s, v[0]) for j, (s, v) in enumerate(pb) if j not in usati_b and v]
+    soli = sum(s >= SALA_SICURA for s, _ in altri)
+    n = max(len(a), len(b), len(usati_a) + soli)
+    dove += [p for _, p in sorted(altri, key=lambda x: -x[0])[:n - len(dove)]]
+    lim = lambda v, k: round(min(max(v, SALA_BORDI[k][0]), SALA_BORDI[k][1]), 1)
+    return n, [[lim(x, 0), lim(y, 1)] for x, y in dove]
 
 
 def togli_fermi(viste):
@@ -1378,10 +1385,11 @@ def conta_zone(viste):
     con = lambda n, v, ok: [(q[0],) + p + (q[4] - q[2],) for q, p in zip(viste[n], v) if ok(*p)]
     a = None if ptz is None else con(4, ptz, lambda x, y: not _dentro(x, y, CORRIDOIO_PTZ))
     b = None if box3 is None else con(11, box3, lambda x, y: not (x < .33 and y < .15))     # lì si vede il soppalco
-    sala = [] if a is None and b is None else [conta_sala(a or [], b or [])]
+    quanti, dove = (None, []) if a is None and b is None else conta_sala(a or [], b or [])
+    sala = [] if quanti is None else [quanti]
     if int1 is not None:
         sala.append(sum(x > .5 and not _dentro(x, y, CORRIDOIO_INT1) for x, y in int1))
-    return {"sala": max(sala) if sala and (ptz is not None or box3 is not None) else None,
+    return {"punti": dove, "sala": max(sala) if sala and (ptz is not None or box3 is not None) else None,
             "corridoio": max(corr) if corr else None,
             "soppalco": None if sopp is None else sum(not (x > .55 and y < .2) for x, y in sopp),   # in alto a destra si vede la sala
             "divano": None if boiler is None else sum(y > .3 for _, y in boiler)}                    # più in alto: vogatori, contati nella sala
@@ -1418,7 +1426,8 @@ def conta_giro(con_foto=False):
         for n, d in foto.items():
             chiama_app({"azione": "portaFoto", "chiave": leggi(CONFIG, {}).get("chiave", ""), "numero": "NVR%d" % n, "ora": inizio,
                         "nome": "conteggio", "foto": base64.b64encode(d).decode("ascii")}, attesa=90)
-    return {"il": inizio, "secondi": out["secondi"], "zone": conta_zone(viste), "viste": grezze if con_foto else viste}
+    zone = conta_zone(viste)
+    return {"il": inizio, "secondi": out["secondi"], "punti": zone.pop("punti"), "zone": zone, "viste": grezze if con_foto else viste}
 
 
 def conta_media(ultimi):
@@ -1444,7 +1453,7 @@ def giro_conta(cfg):
                 r = conta_giro()
                 CONTA["ultimi"] = (CONTA["ultimi"] + [r["zone"]])[-3:]
                 if CONTA["attiva"]:
-                    chiama_app({"azione": "portaConta", "chiave": cfg.get("chiave", ""), "zone": conta_media(CONTA["ultimi"])}, attesa=20)
+                    chiama_app({"azione": "portaConta", "chiave": cfg.get("chiave", ""), "zone": conta_media(CONTA["ultimi"]), "punti": r["punti"]}, attesa=20)
                 CONTA["stato"] = "attiva, %.0f secondi a giro" % r["secondi"]
                 attesa = max(30, CONTA_OGNI - (time.time() - inizio))
         except Exception as e:

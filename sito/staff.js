@@ -95,12 +95,33 @@ function htmlAlBoxScheda() {
 }
 // quante persone vedono le telecamere (solo admin): il Raspberry conta e manda solo i numeri, mai le immagini
 const ZONE_CAMERE = [["sala", "Sala"], ["corridoio", "Ingresso e corridoio"], ["soppalco", "Soppalco"], ["divano", "Zona divano"]];
+// mappa della sala dall'alto: le posizioni arrivano in metri dal Raspberry (pavimento unico delle due telecamere della sala).
+// Si vede solo l'ultimo conteggio, le posizioni non si conservano. Attrezzi e pareti sono disegnati dalle misure ricavate dalle foto.
+const mapX = (x) => Math.round((x + 25) * 100) / 10 + 66, mapY = (y) => Math.round((y + 7) * 100) / 10 + 4;
+function htmlMappa(c) {
+  const pt = c.punti || [], z = c.zone || {}, n = typeof z.sala === "number" ? z.sala : null;
+  const zone = [["soppalco", "Soppalco"], ["corridoio", "Ingresso"], ["divano", "Divano"]].map(([k, t], i) => {
+    const q = typeof z[k] === "number" ? z[k] : null;
+    return `<g transform="translate(1 ${4 + i * 65})"><rect width="58" height="60" rx="6" class="mpZona${q ? " pieno" : ""}"/><text x="29" y="17" class="mpEt">${t}</text><text x="29" y="46" class="mpNum">${q === null ? "–" : q}</text></g>`;
+  }).join("");
+  const attrezzi = [-16.3, -13.8, -11.2, -8.5, -6, -3.5, -1, 1.5, 4, 6.5].map((x) => `<path d="M${mapX(x)} ${mapY(-7)}v14"/>`).join("")
+    + [-20.4, -17, -13.7, -10, -6.3, -2.6].map((x) => `<path d="M${mapX(x)} ${mapY(12)}v-10"/>`).join("") + `<path d="M${mapX(-16.3)} ${mapY(-5.6)}H${mapX(6.5)}M${mapX(-20.4)} ${mapY(11)}H${mapX(-2.6)}"/>`;
+  const cose = [[1.3, 0.75], [1.3, 4.5], [4.8, 2.5], [4.8, 6.5]].map(([x, y]) => `<rect x="${mapX(x - 1.25)}" y="${mapY(y - 0.62)}" width="25" height="12.5" class="mpPed"/>`).join("")
+    + [6, 7.1, 8.2, 9.5, 10.8].map((y) => `<rect x="${mapX(-23.6)}" y="${mapY(y) - 2.5}" width="18" height="5" rx="2.5" class="mpCosa"/>`).join("")
+    + `<rect x="${mapX(-24.7)}" y="${mapY(0)}" width="21" height="24" rx="2" class="mpCosa"/><rect x="${mapX(-24.7)}" y="${mapY(-5.5)}" width="25" height="34" rx="3" class="mpCosa"/>`;
+  const fuori = n !== null && n > pt.length ? n - pt.length : 0;
+  return `<figure class="mappa"><svg viewBox="0 0 395 198" role="img" aria-label="Mappa della sala dall'alto: ${pt.length} ${pt.length === 1 ? "persona" : "persone"} sulla mappa">
+      ${zone}<rect x="66" y="4" width="325" height="190" rx="6" class="mpSala"/><g class="mpRack">${attrezzi}</g>${cose}
+      <text x="${mapX(-23.4)}" y="${mapY(-3.4)}" class="mpEt" style="font-size:9px">Row</text><text x="${mapX(-20)}" y="${mapY(8.6)}" class="mpEt" style="font-size:9px">Bike</text>
+      ${n === null ? `<text x="228" y="102" class="mpEt">Sala non vista in questo giro</text>` : pt.length ? pt.map(([x, y]) => `<circle cx="${mapX(x)}" cy="${mapY(y)}" r="6" class="mpUno"/>`).join("") : `<text x="210" y="102" class="mpEt">${n ? "Posizioni al prossimo conteggio" : "Nessuno in sala"}</text>`}</svg>
+    <figcaption class="tiny muted">${n ? `In sala <b style="color:var(--ink)">${n}</b>. ` : ""}Ogni punto è una persona, con uno scarto di circa un metro.${fuori && pt.length ? ` ${fuori === 1 ? "Un'altra persona è contata ma non ha" : `Altre ${fuori} sono contate ma non hanno`} una posizione sicura.` : ""}</figcaption></figure>`;
+}
 function htmlCamere(c) {
   if (!admin() || !c) return "";
   const testa = (x) => `<div class="riga tra" style="align-items:center"><div><div class="small muted">Viste dalle telecamere</div>${x}</div></div>`;
   if (c.totale === null) return `<div class="card" style="gap:8px">${testa('<b style="font-size:20px">In attesa del primo conteggio</b>')}</div>`;
   return `<div class="card" style="gap:10px">${testa(`<b style="font-size:26px">${c.totale ? `Circa ${c.totale} ${c.totale === 1 ? "persona" : "persone"}` : "Nessuno"}</b>`)}
-    <dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>
+    ${c.punti ? htmlMappa(c) : `<dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>`}
     <span class="tiny muted">Contate alle ${h(c.ora)}, circa ogni minuto e mezzo. È una stima: bagni e spogliatoi non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
 }
 // ── occupazione ora per ora (solo admin): telecamere, e dove non hanno contato la stima dagli ingressi della porta ──

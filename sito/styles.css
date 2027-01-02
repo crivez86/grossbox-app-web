@@ -642,6 +642,12 @@ body.tmPieno .tmArea>.riga{flex:none;width:100%;max-width:560px;align-self:cente
 .rateB b{font-family:var(--display);font-size:22px;line-height:1;color:var(--ink,#f4f4f2)}.rateB .pag b{color:#3ccf74}
 
 /* occupazione ora per ora (Al box adesso) */
+/* mappa della sala con la posizione delle persone */
+.mappa{margin:0;display:flex;flex-direction:column;gap:6px}.mappa svg{width:100%;height:auto;display:block}
+.mpSala{fill:var(--bg,#0c0c0c);stroke:var(--line);stroke-width:1.5}.mpZona{fill:none;stroke:var(--line);stroke-width:1.5}.mpZona.pieno{stroke:var(--acc)}
+.mpRack path{stroke:var(--muted);stroke-width:1.5;fill:none;opacity:.5}.mpCosa{fill:var(--muted);opacity:.28}.mpPed{fill:#b98a4e;opacity:.45}
+.mpEt{font:600 11px/1 var(--body);fill:var(--muted);text-anchor:middle}.mpNum{font:800 24px/1 var(--display);fill:var(--ink);text-anchor:middle}
+.mpUno{fill:var(--acc);stroke:var(--bg,#0c0c0c);stroke-width:1.5}
 .occDett{min-height:48px}.occDett b{font-size:30px;line-height:1.1;font-family:var(--display)}
 .occ{position:relative;height:190px;padding-left:22px}
 .occAsse{position:absolute;left:0;right:0;top:6px;bottom:22px}
