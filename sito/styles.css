@@ -640,3 +640,21 @@ body.tmPieno .tmArea>.riga{flex:none;width:100%;max-width:560px;align-self:cente
 .rateB svg{display:block;height:auto}
 .rateB>div{display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:14px;color:var(--muted)}
 .rateB b{font-family:var(--display);font-size:22px;line-height:1;color:var(--ink,#f4f4f2)}.rateB .pag b{color:#3ccf74}
+
+/* occupazione ora per ora (Al box adesso) */
+.occDett{min-height:48px}.occDett b{font-size:30px;line-height:1.1;font-family:var(--display)}
+.occ{position:relative;height:190px;padding-left:22px}
+.occAsse{position:absolute;left:0;right:0;top:6px;bottom:22px}
+.occAsse i{position:absolute;left:22px;right:0;border-top:1px solid var(--line)}
+.occAsse span{position:absolute;right:100%;margin-right:5px;transform:translateY(-50%);font:600 11px/1 var(--display);font-style:normal;color:var(--muted)}
+.occBarre{position:absolute;left:22px;right:0;top:6px;bottom:0;display:flex}
+.occBarre button{position:relative;flex:1 1 0;min-width:0;padding:0;margin:0;border:0;background:none;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.occBarre button::before{content:"";position:absolute;inset:0 0 22px}
+.occBarre button[aria-pressed="true"]::before{background:var(--line);border-radius:5px 5px 0 0}
+.occBarre button>i,.occBarre button>u{position:absolute;left:50%;transform:translateX(-50%)}
+.occBarre button>i{bottom:22px;width:min(72%,18px);background:var(--acc);border-radius:4px 4px 0 0;min-height:2px;max-height:calc(100% - 22px)}
+.occBarre button>u{width:88%;max-width:24px;height:0;border-top:2px solid var(--ink);text-decoration:none}
+.occBarre small{position:absolute;left:50%;bottom:0;transform:translateX(-50%);font:600 12px/16px var(--display);color:var(--muted)}
+.occ .stima,.occLeg .stima{background:repeating-linear-gradient(135deg,var(--acc) 0 3px,transparent 3px 6px)!important;box-shadow:inset 0 0 0 1.5px var(--acc)}
+.occLeg{display:flex;flex-wrap:wrap;gap:6px 16px}.occLeg span{display:inline-flex;align-items:center;gap:6px}
+.occLeg i{width:12px;height:12px;border-radius:3px;background:var(--acc)}.occLeg u{width:14px;border-top:2px solid var(--ink);text-decoration:none}

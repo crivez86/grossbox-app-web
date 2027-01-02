@@ -101,23 +101,67 @@ function htmlCamere(c) {
   if (c.totale === null) return `<div class="card" style="gap:8px">${testa('<b style="font-size:20px">In attesa del primo conteggio</b>')}</div>`;
   return `<div class="card" style="gap:10px">${testa(`<b style="font-size:26px">${c.totale ? `Circa ${c.totale} ${c.totale === 1 ? "persona" : "persone"}` : "Nessuno"}</b>`)}
     <dl class="kv">${ZONE_CAMERE.map(([k, t]) => `<dt>${t}</dt><dd>${c.zone[k] === null || c.zone[k] === undefined ? "non vista" : Number(c.zone[k])}</dd>`).join("")}</dl>
-    <span class="tiny muted">Contate alle ${h(c.ora)}, ogni 2 minuti. È una stima: bagni e spogliatoi non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
+    <span class="tiny muted">Contate alle ${h(c.ora)}, circa ogni minuto e mezzo. È una stima: bagni e spogliatoi non sono inquadrati. Nessun volto riconosciuto, nessuna immagine salvata.</span></div>`;
 }
+// ── occupazione ora per ora (solo admin): telecamere, e dove non hanno contato la stima dagli ingressi della porta ──
+const numOcc = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+let occGiro = 0;
+async function caricaOccupazione(data) {
+  const giro = ++occGiro;
+  S.cache.occData = data;
+  try {
+    const r = await api("occupazione", { data });
+    if (giro !== occGiro) return;
+    if (!S.cache.occ || S.cache.occ.data !== r.data) S.cache.occOra = null;
+    S.cache.occ = r; S.cache.occErr = "";
+  } catch (e) { if (giro !== occGiro) return; S.cache.occErr = e.message; }
+  const d = document.getElementById("occBox");
+  if (d) d.outerHTML = htmlOccupazione();
+}
+function htmlOccupazione() {
+  if (!admin()) return "";
+  const o = S.cache.occ, data = S.cache.occData || oggi(), vecchio = !o || o.data !== data;
+  const nav = `<div class="riga tra" style="flex-wrap:nowrap;gap:8px"><button type="button" class="btn sm" data-act="occGiorno" data-d="${addGiorni(data, -1)}" aria-label="Giorno prima"${o && data <= o.primoGiorno ? " disabled" : ""}>‹</button>
+    <b style="text-align:center">${data === oggi() ? "Oggi" : h(giornoLungo(data))}</b><button type="button" class="btn sm" data-act="occGiorno" data-d="${addGiorni(data, 1)}" aria-label="Giorno dopo"${data >= oggi() ? " disabled" : ""}>›</button></div>`;
+  const testa = `<h3 style="margin:0">Occupazione ora per ora</h3>${nav}`;
+  if (vecchio) return `<div class="card" id="occBox" style="gap:12px">${testa}<p class="small muted" style="margin:0;min-height:190px">${S.cache.occErr ? h(S.cache.occErr) : "Carico…"}</p></div>`;
+  const conSolito = Array.isArray(o.solito), viste = o.ore.filter((x) => x.media !== null);
+  const giornoNome = giornoLungo(data).split(" ")[0].toLowerCase();
+  const cima = Math.max(4, ...viste.map((x) => x.max), ...(conSolito ? o.solito : []));
+  const passo = [1, 2, 5, 10, 20, 50].find((p) => cima / p <= 4) || 100, alto = Math.ceil(cima / passo) * passo;
+  const perc = (n) => Math.round((n / alto) * 1000) / 10;
+  const piena = viste.filter((x) => x.media > 0).sort((a, b) => b.media - a.media)[0];
+  const scelta = o.ore.find((x) => x.h === S.cache.occOra) || piena || null, iS = scelta ? o.ore.indexOf(scelta) : -1;
+  const ora2 = (x) => `${Number(x.h)}–${Number(x.h) + 1}`;
+  const persone = (n) => `${numOcc(n)} ${n === 1 ? "persona" : "persone"}`;
+  const testo = (x, i) => (x.media === null ? "nessun dato" : `in media ${persone(x.media)}, al massimo ${x.max}${x.f === "p" ? " (stima dagli ingressi)" : ""}`) + (conSolito ? `, di solito ${numOcc(o.solito[i])}` : "");
+  const dettaglio = scelta ? `<div class="occDett"><span class="small muted">Ore ${ora2(scelta)}${scelta === piena && !S.cache.occOra ? " · la più piena" : ""}</span>
+      <div><b>${scelta.media === null ? "—" : numOcc(scelta.media)}</b><span class="small"> in media</span>${scelta.media === null ? "" : `<span class="small muted"> · massimo ${scelta.max}</span>`}${conSolito ? `<span class="small muted"> · di solito ${numOcc(o.solito[iS])}</span>` : ""}</div></div>` : '<div class="occDett"><span class="small muted">Nessuna presenza registrata</span></div>';
+  const fonti = new Set(viste.map((x) => x.f));
+  return `<div class="card" id="occBox" style="gap:12px">${testa}${dettaglio}
+    <div class="occ" role="group" aria-label="Persone al box ora per ora"><div class="occAsse" aria-hidden="true">${Array.from({ length: Math.round(alto / passo) + 1 }, (_, i) => `<i style="bottom:${perc(i * passo)}%"><span>${i * passo}</span></i>`).join("")}</div>
+      <div class="occBarre">${o.ore.map((x, i) => `<button type="button" data-act="occOra" data-h="${x.h}" aria-pressed="${x === scelta}" aria-label="Ore ${ora2(x)}: ${testo(x, i)}">
+        ${x.media ? `<i class="${x.f === "p" ? "stima" : ""}" style="height:calc((100% - 22px) * ${perc(x.media) / 100})"></i>` : ""}${conSolito && o.solito[i] > 0 ? `<u style="bottom:calc(22px + (100% - 22px) * ${perc(o.solito[i]) / 100})"></u>` : ""}<small>${Number(x.h) % 3 === 0 ? Number(x.h) : "&nbsp;"}</small></button>`).join("")}</div></div>
+    <div class="occLeg small muted">${fonti.has("c") ? "<span><i></i>Telecamere</span>" : ""}${fonti.has("p") ? '<span><i class="stima"></i>Stima dagli ingressi</span>' : ""}${conSolito ? `<span><u></u>Di solito (${h(giornoNome)})</span>` : ""}</div>
+    <span class="tiny muted">Media di ogni ora: tocca una colonna per i dettagli.${fonti.has("p") ? " Dove le telecamere non hanno contato c'è una stima: ogni ingresso dalla porta vale 75 minuti." : ""}</span></div>`;
+}
+azioni.occGiorno = (el) => { vibra(); const d = el.dataset.d; S.cache.occData = d; const b = document.getElementById("occBox"); if (b) b.outerHTML = htmlOccupazione(); caricaOccupazione(d); };
+azioni.occOra = (el) => { S.cache.occOra = el.dataset.h; const b = document.getElementById("occBox"); if (b) { b.outerHTML = htmlOccupazione(); const n = document.querySelector(`#occBox [data-h="${S.cache.occOra}"]`); if (n) n.focus({ preventScroll: true }); } };
 schermi.alBox = {
   titolo: "Al box adesso", tab: "oggi", indietro: "oggi",
-  carica: async () => { if (!S.cache.alBox) { alBoxIl = 0; await caricaAlBox(true); } else caricaAlBox(); },
+  carica: async () => { if (admin()) caricaOccupazione(S.cache.occData || oggi()); if (!S.cache.alBox) { alBoxIl = 0; await caricaAlBox(true); } else caricaAlBox(); },
   html: () => {
     const b = S.cache.alBox;
     if (!b) return '<p class="vuoto">Non riesco a leggere chi è al box.</p><button class="btn full" data-act="alBoxAggiorna">Riprova</button>';
     const righe = b.persone.map((p) => `<li class="iscr">${imgSicura(p.foto) ? `<button type="button" class="avatar avBtn" data-act="vediFoto" data-n="${h(p.nome)}" aria-label="Foto di ${h(p.nome)}"><img src="${imgSicura(p.foto)}" alt="" loading="lazy"></button>` : `<span class="avatar">${h(p.i || "?")}</span>`}
       <span class="nome" style="flex:1;min-width:0">${h(p.nome)}<br><span class="small muted">${[p.porta ? `Entrato alle ${h(p.porta)}` : "", p.classe ? h(p.classe) : ""].filter(Boolean).join(" · ")}</span></span>
       ${p.staff ? '<span class="badge acc">Staff</span>' : p.ap ? '<span class="badge">App Palestre</span>' : ""}</li>`).join("");
-    return `${htmlCamere(b.camere)}<div class="card"><p class="small muted" style="margin:0">Chi è entrato dalla porta negli ultimi ${b.minuti} minuti e chi è iscritto alle classi in corso${b.classi.length ? ` (${b.classi.map(h).join(", ")})` : ""}. La porta registra solo gli ingressi: chi esce prima resta in lista fino a ${b.minuti} minuti dall'ingresso. Aggiornato alle ${h(b.aggiornato)}.</p></div>
+    return `${htmlCamere(b.camere)}${htmlOccupazione()}<div class="card"><p class="small muted" style="margin:0">Chi è entrato dalla porta negli ultimi ${b.minuti} minuti e chi è iscritto alle classi in corso${b.classi.length ? ` (${b.classi.map(h).join(", ")})` : ""}. La porta registra solo gli ingressi: chi esce prima resta in lista fino a ${b.minuti} minuti dall'ingresso. Aggiornato alle ${h(b.aggiornato)}.</p></div>
       ${b.persone.length ? `<ul class="listaIscr stack" style="gap:10px;list-style:none;padding:0;margin:0">${righe}</ul>` : '<p class="vuoto">Nessuno al box adesso.</p>'}
       <button class="btn full" style="margin-top:12px" data-act="alBoxAggiorna">Aggiorna</button>`;
   },
 };
-azioni.alBoxAggiorna = (el) => esegui(el, async () => { await caricaAlBox(true); ridisegna(); });
+azioni.alBoxAggiorna = (el) => esegui(el, async () => { await Promise.all([caricaAlBox(true), admin() ? caricaOccupazione(S.cache.occData || oggi()) : null]); ridisegna(); });
 azioni.sGiorno = (el) => { S.cache.sGiorno = el.dataset.d; if (el.dataset.d === oggi()) S.cache.sScorri = true; ridisegna(); };
 // settimane del palinsesto staff: di base da 3 giorni fa a 7 giorni avanti; con ‹ › o 📅 una settimana da lunedì a domenica (anche passata)
 const lunediStaff = (d) => addGiorni(d, -((new Date(`${d}T12:00:00`).getDay() + 6) % 7));
@@ -4218,7 +4262,7 @@ function htmlNvr(p) {
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Salva e collega</button></form>
     <span class="tiny muted">La password viene cifrata su questo telefono e resta solo sul Raspberry: l'app non la conserva e non può mostrarla.</span>
     ${Number(p.versionePi) >= 23 && S.cache.conta ? `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px"><label class="check"><input type="checkbox" id="contaPersone" ${S.cache.conta.attiva ? "checked" : ""}><span>Conta le persone al box</span></label>
-      <span class="tiny muted">Ogni 2 minuti dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, BOX INGRESSO, SOPPALCO ed ENTRATA SPOGLIATOIO UOMINI. Le immagini restano nel Raspberry e si cancellano subito: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
+      <span class="tiny muted">Ogni minuto e mezzo dalle 5:30 alle 23:00, con BOX PTZ, BOX 3, INT1, BOX INGRESSO, SOPPALCO ed ENTRATA SPOGLIATOIO UOMINI. Le immagini restano nella memoria del Raspberry fino al conteggio dopo, poi spariscono: all'app arrivano solo i numeri. Li vedi in «Al box adesso».</span></div>` : ""}
     ${Number(p.versionePi) >= 26 && S.cache.conta && S.cache.conta.cortile ? htmlCortile(S.cache.conta.cortile) : ""}
     <div id="nvrEsito" aria-live="polite">${htmlNvrEsito()}</div>
     <div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nvrProva">Prova il collegamento</button><button type="button" class="btn sm ghost" data-act="nvrTogli">Dimentica i dati</button></div>
