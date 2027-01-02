@@ -658,3 +658,29 @@ body.tmPieno .tmArea>.riga{flex:none;width:100%;max-width:560px;align-self:cente
 .occ .stima,.occLeg .stima{background:repeating-linear-gradient(135deg,var(--acc) 0 3px,transparent 3px 6px)!important;box-shadow:inset 0 0 0 1.5px var(--acc)}
 .occLeg{display:flex;flex-wrap:wrap;gap:6px 16px}.occLeg span{display:inline-flex;align-items:center;gap:6px}
 .occLeg i{width:12px;height:12px;border-radius:3px;background:var(--acc)}.occLeg u{width:14px;border-top:2px solid var(--ink);text-decoration:none}
+
+/* compleanno: pacco regalo in Home, si apre con un tocco */
+.aug{position:relative;overflow:hidden;border-radius:18px;border:1px solid #6b3206;background:radial-gradient(circle at 50% 32%,#5a2a06 0,#241204 58%,#170c04 100%);text-align:center;padding:18px 16px 20px;width:100%;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:4px;font:inherit;max-width:560px;margin:0 auto;box-sizing:border-box}
+button.aug{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.augPacco{position:relative;width:172px;height:166px}
+.augPacco svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.aug:not(.aperto) .augPacco{animation:augDondola 3.2s ease-in-out infinite;transform-origin:50% 92%}
+.augT{font:800 34px/1 var(--display);text-transform:uppercase;letter-spacing:.02em;text-wrap:balance}
+.augS{color:#e9c9ae;font-size:15px;line-height:1.4;max-width:30ch;text-wrap:balance}
+.augTocca{margin-top:10px;font-weight:700;background:var(--acc);color:#111;border-radius:999px;padding:10px 20px}
+.aug.aperto{padding-top:22px}
+.aug.aperto .augCop{animation:augVola .8s cubic-bezier(.2,.7,.4,1) both;transform-box:fill-box;transform-origin:50% 100%}
+.aug.aperto .augLuce{animation:augLuce .9s ease-out .1s both}
+.augScena{position:relative;width:100%;height:236px;display:flex;justify-content:center;align-items:flex-end}
+.augLogo{position:absolute;left:50%;bottom:96px;width:210px;margin-left:-105px;animation:augEsce .9s cubic-bezier(.2,.9,.3,1.2) .18s both}
+.aug.aperto .augT,.aug.aperto .augS{animation:augSale .5s ease-out .75s both}
+.augCor{position:absolute;left:50%;top:120px;width:0;height:0;pointer-events:none}
+.augCor i{position:absolute;border-radius:1.5px;opacity:0;animation:augCor 2.1s cubic-bezier(.12,.75,.3,1) .2s both}
+@keyframes augDondola{0%,62%,100%{transform:none}68%{transform:rotate(-5deg)}74%{transform:rotate(5deg) translateY(-4px)}80%{transform:rotate(-4deg)}86%{transform:rotate(3deg)}92%{transform:rotate(-1deg)}}
+@keyframes augVola{0%{transform:none;opacity:1}100%{transform:translate(92px,-128px) rotate(64deg);opacity:0}}
+@keyframes augLuce{from{opacity:0}to{opacity:1}}
+@keyframes augEsce{from{transform:translateY(118px) scale(.2);opacity:0}30%{opacity:1}to{transform:none;opacity:1}}
+@keyframes augSale{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+@keyframes augCor{0%{transform:none;opacity:0}10%{opacity:1}55%{transform:translate(var(--x),var(--y)) rotate(var(--g));opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 190px)) rotate(calc(var(--g)*1.7));opacity:0}}
+@media (prefers-reduced-motion:reduce){.aug *,.aug{animation:none!important}.augCop,.augCor{display:none}}
+.aug.ferma *{animation:none!important}.aug.ferma .augCop{display:none}

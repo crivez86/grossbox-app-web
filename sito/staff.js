@@ -11,7 +11,7 @@ const boxOk = () => ["admin", "coach"].includes(ruolo());
 const isOpenGym = (nome) => /open\s*gym/i.test(nome || ""); // negli orari OpenGym non c'è un coach da assegnare
 const admin = () => ruolo() === "admin";
 // accessi dello staff decisi dall'admin (Altro → Accessi dello staff); finché il server non li manda valgono quelli del ruolo
-const PERM_DEF = { gare: [1, 1], distributore: [1, 1], modPalinsesto: [1, 1], pt: [1, 1], utenti: [1, 1], modUtenti: [1, 1], cassa: [1, 1], annullaRicevute: [1, 1], certificati: [1, 1], wod: [1, 0], news: [1, 1], box: [1, 0], porta: [1, 1], classifica: [1, 1], qualificheStaff: [1, 1], statistiche: [0, 0], sospensioni: [1, 1], gestioneAbbonamenti: [0, 1], rendiconti: [0, 0], piani: [0, 0], documenti: [0, 0], impostazioni: [0, 0], regole: [0, 0], aspetto: [0, 0], wellhub: [0, 0], spazio: [0, 0], impNotifiche: [0, 0], notificheStaffTutti: [0, 0], impPorta: [0, 0], distributoreAvanzato: [0, 0], accessiStaff: [0, 0], fipe: [0, 0], cockpit: [1, 1], ckCompleanni: [1, 1], ckSoci: [1, 1], ckRicontatti: [0, 1], ckRate: [0, 1], ckIncassi: [0, 0], ckSalute: [0, 0] };
+const PERM_DEF = { gare: [1, 1], distributore: [1, 1], modPalinsesto: [1, 1], pt: [1, 1], utenti: [1, 1], modUtenti: [1, 1], cassa: [1, 1], annullaRicevute: [1, 1], certificati: [1, 1], wod: [1, 0], news: [1, 1], box: [1, 0], porta: [1, 1], classifica: [1, 1], qualificheStaff: [1, 1], statistiche: [0, 0], sospensioni: [1, 1], gestioneAbbonamenti: [0, 1], rendiconti: [0, 0], piani: [0, 0], documenti: [0, 0], impostazioni: [0, 0], regole: [0, 0], aspetto: [0, 0], wellhub: [0, 0], spazio: [0, 0], impNotifiche: [0, 0], notificheStaffTutti: [0, 0], impPorta: [0, 0], distributoreAvanzato: [0, 0], accessiStaff: [0, 0], fipe: [0, 0], cockpit: [1, 1], ckSoci: [1, 1], ckRicontatti: [0, 1], ckRate: [0, 1], ckIncassi: [0, 0], ckSalute: [0, 0] };
 const puo = (k) => {
   if (admin()) return true;
   const p = S.utente && S.utente.permessi;
@@ -1662,7 +1662,7 @@ azioni.rdProva = (el) => esegui(el, async () => { S.cache.rd = await api("raccol
 // gruppi delle voci nella matrice (le voci nuove non elencate finiscono in "Altro")
 const GRUPPI_ACC = [
   ["Menu in basso", ["utenti", "cassa", "pt", "wod", "cockpit"]],
-  ["Cockpit: cosa vede", ["ckCompleanni", "ckSoci", "ckRicontatti", "ckRate", "ckIncassi", "ckSalute"]],
+  ["Cockpit: cosa vede", ["ckSoci", "ckRicontatti", "ckRate", "ckIncassi", "ckSalute"]],
   ["Utenti e abbonamenti", ["modUtenti", "certificati", "sospensioni", "gestioneAbbonamenti", "annullaRicevute"]],
   ["Palinsesto", ["modPalinsesto"]],
   ["Amministrazione", ["rendiconti", "piani", "fipe", "documenti", "impostazioni", "regole", "aspetto", "wellhub", "spazio", "impNotifiche", "notificheStaffTutti", "impPorta", "distributoreAvanzato", "accessiStaff"]],
@@ -5603,21 +5603,8 @@ azioni.ricProva = (el) => esegui(el, async () => {
   toast(r.esiti && r.esiti.length ? `Oggi: ${r.esiti.map((x) => x.nome).join(", ")} (scaduti il ${dataIt(r.fine)})` : `Oggi nessuno (scaduti il ${dataIt(r.fine)} senza rinnovo)`);
 });
 
-// ── Cockpit dello staff (menu in basso): compleanni di oggi, numeri del giorno e del mese, poi la salute del box.
+// ── Cockpit dello staff (menu in basso): numeri del giorno e del mese, poi la salute del box.
 // Ogni persona vede i riquadri spuntati per lei in Altro → Accessi dello staff (l'admin vede tutto); il server manda solo quelli ──
-function htmlCompleanni() {
-  const c = S.cache.crusc;
-  if (!c || !c.vede || !c.vede.compleanni) return "";
-  const l = c.compleanni || [];
-  const apri = puo("utenti");
-  const riga = (u) => {
-    const dentro = `<div class="cosa"><b>${h(u.nome)}</b><span class="small muted">${u.anni ? `Compie ${u.anni} ann${u.anni === 1 ? "o" : "i"}` : "Compie gli anni oggi"}${u.staff ? " · staff" : ""}</span></div>`;
-    return apri ? `<button class="el" data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"><span class="elIco" aria-hidden="true" style="font-size:20px">🎂</span>${dentro}${icona("chev", "chev")}</button>`
-      : `<div class="el" style="cursor:default"><span class="elIco" aria-hidden="true" style="font-size:20px">🎂</span>${dentro}</div>`;
-  };
-  return `<div class="card" style="gap:8px"><div class="riga tra"><h3 style="margin:0">Compleanni di oggi</h3>${l.length ? `<span class="badge ok">${l.length}</span>` : ""}</div>
-    ${l.length ? `<div class="lista">${l.map(riga).join("")}</div>` : '<span class="small muted">Oggi nessun utente compie gli anni.</span>'}</div>`;
-}
 function htmlCockpit() {
   const c = S.cache.crusc;
   if (!c) return "";
@@ -5699,7 +5686,7 @@ azioni.infoApri = (el) => {
 const euroT = (cent) => `${Math.round(Number(cent || 0) / 100).toLocaleString("it-IT")} €`;
 schermi.cockpit = {
   titolo: "Cockpit", tab: "cockpit",
-  // si ricarica al cambio di giorno (compleanni) e quando serve la salute del box
+  // si ricarica al cambio di giorno e quando serve la salute del box
   pronto: () => !!(S.cache.crusc && S.cache.crusc.oggi === oggi() && (!puo("ckSalute") || S.cache.kpi)),
   carica: async () => {
     const salute = puo("ckSalute");
@@ -5713,7 +5700,7 @@ schermi.cockpit = {
   },
   html: () => {
     S.cache.daCockpit = null;
-    const testa = `${htmlDaApprovare()}${htmlCompleanni()}${htmlCockpit()}`;
+    const testa = `${htmlDaApprovare()}${htmlCockpit()}`;
     if (!puo("ckSalute") || !S.cache.kpi) return `${testa || '<p class="vuoto">Nessun riquadro del Cockpit attivo per te: li sceglie l\'admin in Altro → Accessi dello staff.</p>'}<button class="btn full" data-act="kpiAggiorna">Aggiorna</button>`;
     const k = S.cache.kpi, m = k.mrr;
     const affid = k.serie.filter((s) => s.attivi >= 20 && (!k.daMese || s.mese >= k.daMese));

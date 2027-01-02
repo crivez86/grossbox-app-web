@@ -198,6 +198,28 @@ async function caricaWod(data) {
 }
 
 // ── pezzi della Home ──
+// ── compleanno: pacco regalo in Home (solo quel giorno), con gli auguri di GrossBox ──
+const svgPacco = (aperto) => `<svg viewBox="0 0 172 166" aria-hidden="true">
+  <ellipse cx="86" cy="156" rx="66" ry="8" fill="rgba(0,0,0,.45)"/>
+  ${aperto ? '<path class="augLuce" d="M30 72 L-26 -60 H198 L142 72 Z" fill="url(#augG)"/><defs><linearGradient id="augG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd27a" stop-opacity=".75"/><stop offset="1" stop-color="#ffb02e" stop-opacity="0"/></linearGradient></defs>' : ""}
+  <path d="M26 74H146V146a8 8 0 0 1-8 8H34a8 8 0 0 1-8-8Z" fill="#fd7205"/><path d="M110 74H146V146a8 8 0 0 1-8 8H110Z" fill="#d95c00"/>
+  ${aperto ? '<path d="M26 74H146V86H26Z" fill="#7a3300"/>' : ""}<path d="M74 ${aperto ? 86 : 74}H98V154H74Z" fill="#f4f4f2"/><path d="M90 ${aperto ? 86 : 74}H98V154H90Z" fill="#d5d5d0"/>
+  <g class="augCop"><path d="M18 52a6 6 0 0 1 6-6H148a6 6 0 0 1 6 6V74a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4Z" fill="#ff8a2a"/><path d="M112 46H148a6 6 0 0 1 6 6V74a4 4 0 0 1-4 4H112Z" fill="#e96a07"/><path d="M72 46H100V78H72Z" fill="#fff"/><path d="M91 46H100V78H91Z" fill="#dcdcd7"/>
+    <path d="M86 46C66 46 38 38 40 20 42 4 70 8 86 46Z" fill="#f4f4f2"/><path d="M86 46C106 46 134 38 132 20 130 4 102 8 86 46Z" fill="#f4f4f2"/><path d="M82 42C68 40 50 34 51 23 53 15 70 20 82 42Z" fill="#c9c9c4"/><path d="M90 42C104 40 122 34 121 23 119 15 102 20 90 42Z" fill="#c9c9c4"/><circle cx="86" cy="43" r="9" fill="#fff"/></g></svg>`;
+const corAuguri = () => { let s = ""; const col = ["#fd7205", "#ffc23d", "#f4f4f2", "#ff5d52", "#5fc77e"]; for (let i = 0; i < 46; i++) { const a = -Math.PI * (0.06 + 0.88 * ((i * 0.618) % 1)), r = 90 + ((i * 53) % 120); s += `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r * 0.85)}px;--g:${(i * 97) % 540}deg;width:${6 + (i % 3) * 2}px;height:${9 + (i % 4) * 2}px;background:${col[i % 5]};animation-delay:${(0.2 + (i % 6) * 0.03).toFixed(2)}s"></i>`; } return `<span class="augCor" aria-hidden="true">${s}</span>`; };
+const htmlAuguri = (nome, aperto, ferma) => (aperto
+  ? `<section class="aug aperto${ferma ? " ferma" : ""}" aria-label="Auguri di buon compleanno">${ferma ? "" : corAuguri()}<div class="augScena"><div class="augPacco">${svgPacco(true)}</div><img class="augLogo" src="${LOGO}" alt="GrossBox"></div>
+      <b class="augT">Tanti auguri ${h(nome)}!</b><span class="augS">Oggi l'unico carico da alzare è una fetta di torta. Buon compleanno da tutta la famiglia GrossBox.</span></section>`
+  : `<button type="button" class="aug" data-act="apriAuguri"><span class="augPacco">${svgPacco(false)}</span><b class="augT">Oggi è la tua festa, ${h(nome)}!</b><span class="augS">GrossBox ti ha lasciato un pacco.</span><span class="augTocca">Aprilo</span></button>`);
+// il giorno arriva dal server: così una copia salvata ieri sul telefono non mostra gli auguri in ritardo
+const nomeAuguri = () => String((S.utente && S.utente.nome) || "").trim().split(/\s+/)[0];
+const auguriAperti = () => { try { return localStorage.getItem("gbAuguri") === `${S.utente._id}|${oggi()}`; } catch (e) { return S.cache.auguriAperti === oggi(); } };
+const htmlCompleanno = () => (S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "");
+azioni.apriAuguri = (el) => {
+  S.cache.auguriAperti = oggi();
+  try { localStorage.setItem("gbAuguri", `${S.utente._id}|${oggi()}`); } catch (e) { /* si riapre la prossima volta */ }
+  vibra(); el.outerHTML = htmlAuguri(nomeAuguri(), true, false);
+};
 function htmlSettimana(scelto) {
   // questa settimana e, scorrendo di lato, la prossima (fin dove arriva il palinsesto)
   const o = oggi(), l = lunedi(o), mie = S.cache.mie || [], pross = mieProssime();
@@ -477,7 +499,7 @@ schermi.homeSocio = {
     const g = giornoHome(), del = mieProssime().filter((p) => p.data === g);
     // un riquadro con dati sbagliati non deve far sparire tutta la Home
     const pezzo = (fn) => { try { return fn(); } catch (e) { console.error(e); return ""; } };
-    return ultimoHtml = `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlNovita)}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${inRampa() ? pezzo(htmlPacchetti) : ""}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
+    return ultimoHtml = `<div class="nh">${pezzo(() => htmlSettimana(g))}${pezzo(htmlCompleanno)}${pezzo(htmlNovita)}${pezzo(htmlContagiri)}${S.offlineIl ? '<p class="nhC nhRete">Sei senza connessione: vedi gli ultimi dati salvati sul telefono.</p>' : ""}${pezzo(htmlSistema)}${inRampa() ? pezzo(htmlPacchetti) : ""}${pezzo(() => htmlAvvisiSocio(true))}${pezzo(() => (del.length ? htmlPrenotata(del[0], del[1]) : htmlScelta(g)))}${pezzo(() => htmlWod(g))}${pezzo(htmlFondo)}</div>`;
   },
 };
 azioni.nhGiorno = (el) => {
@@ -861,7 +883,6 @@ function htmlDaFare(c) {
   if (v.rate && rate) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${rate}</b> ${rate === 1 ? "rata scaduta" : "rate scadute"}</button>`);
   if (v.rate && c.contrattiFermi) p.push(`<button type="button" class="bad" ${cassa ? 'data-act="ckApri" data-to="rate"' : "disabled"}><b>${c.contrattiFermi}</b> ${c.contrattiFermi === 1 ? "addebito fermo" : "addebiti fermi"}</button>`);
   if (v.ricontatti && c.scaduti30) p.push(`<button type="button" class="warn" ${cassa ? 'data-act="nhRicontatta" data-to="ricontatti"' : "disabled"}><b>${c.scaduti30}</b> da ricontattare</button>`);
-  if (v.compleanni) (c.compleanni || []).forEach((u) => p.push(`<button type="button" class="nhCompl" ${puoStaff("utenti") ? `data-act="vai" data-to="socio" data-id="${h(u._id)}" data-da="cockpit"` : "disabled"}>🎂 <b>${h(u.nome)}</b>${u.anni ? ` ${h(u.anni)}` : ""}</button>`));
   return `<div class="nhFare" role="group" aria-label="Da fare oggi">${p.join("")}</div>`;
 }
 // nei dettagli via il riquadro dei soli incassi dell'app (le entrate sono già tutte nel totale) e autonomia di cassa sulle spese vere
@@ -889,7 +910,7 @@ function senzaIncassiApp(html) {
     const q = x.querySelector(".tiny.muted"), pc = q && /^[▲▼] (\d+)% sullo stesso periodo/.exec(q.textContent);
     if (pc && Number(pc[1]) > 300) q.textContent = "un mese fa l'app era appena partita";
   });
-  // già in alto anche i compleanni e gli iscritti da approvare: qui restano le spiegazioni e le tabelle
+  // già in alto anche gli iscritti da approvare: qui restano le spiegazioni e le tabelle
   const kp = t.content.querySelector(".kpi");
   const tit = t.content.querySelector(".infoBlocco > h2"); if (tit && tit.firstChild) tit.firstChild.textContent = "Nel dettaglio";
   if (kp) while (kp.previousElementSibling) kp.previousElementSibling.remove();
