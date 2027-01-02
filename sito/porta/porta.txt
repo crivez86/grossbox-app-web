@@ -35,7 +35,6 @@ import getpass
 import glob
 import http.client
 import hashlib
-import html
 import ipaddress
 import json
 import math
@@ -67,7 +66,7 @@ STATO_INGRESSI = os.path.join(CARTELLA, "ingressi.json")
 API = "https://www.asdgrossbox.com/_functions/gbapp"
 PREFISSO = "gb"     # la porta tocca solo gli utenti creati dall'app (employeeNo che inizia con "gb")
 OGNI_SECONDI = 120
-VERSIONE = 40       # deve corrispondere a VERSIONE_PORTA nel server
+VERSIONE = 41       # deve corrispondere a VERSIONE_PORTA nel server
 OGNI_SECONDI_COMANDI = 2
 PROGRAMMA = "https://www.grossbox.app/porta/porta.txt"
 OGNI_SECONDI_INGRESSI = 300
@@ -1008,8 +1007,8 @@ class Nvr:
             raise RuntimeError("l'NVR non risponde (%s)" % e.__class__.__name__)
 
     def chiedi_video(self, percorso, corpo, attesa, metodo="POST"):
-        """Solo lettura: elenco e copia delle registrazioni."""
-        if percorso not in ("/ISAPI/ContentMgmt/search", "/ISAPI/ContentMgmt/download"):
+        """Solo lettura: elenco delle registrazioni."""
+        if percorso not in ("/ISAPI/ContentMgmt/search",):
             raise RuntimeError("richiesta non prevista")
         req = urllib.request.Request(self.base + percorso, data=corpo.encode("utf-8"), method=metodo, headers={"Content-Type": "application/xml"})
         try:
@@ -2013,7 +2012,7 @@ try:
     f = av.open(url, options={"rtsp_transport": "tcp", "stimeout": "8000000", "timeout": "8000000"}, timeout=10); s = f.streams.video[0]; ultima = 0
     for q in f.decode(s):
         t = time.time()
-        if t - ultima < .19: continue
+        if t - ultima < .14: continue
         ultima = t; b = io.BytesIO(); q.to_image(width=704, height=576).save(b, "JPEG", quality=80); d = b.getvalue()
         sys.stdout.buffer.write(struct.pack(">I", len(d)) + d); sys.stdout.buffer.flush()
 except Exception as e: sys.stderr.write(e.__class__.__name__)
@@ -2148,20 +2147,22 @@ def giro_passi_conta(cfg):
 
 
 # ── video già registrati di BOX INGRESSO, per tarare i passaggi (dalla versione 40) ──
-# Si scarica dall'NVR il pezzo richiesto, si guarda qui con lo stesso programma della prova dal vivo e poi si cancella. All'app tornano
+# L'NVR lo riproduce in tempo reale, qui si guarda con lo stesso programma della prova dal vivo e non si salva niente. All'app tornano
 # passaggi e numeri; qualche immagine rimpicciolita solo se l'admin la chiede (",F").
 VIDEO = {"stato": "mai usato", "righe": [], "dati": "", "vivo": False}
-VIDEO_MAX = 6 * 1024 ** 3
 VIDEO_PROGRAMMA = """
 import io, struct, sys
 import av
 from PIL import Image
-f = av.open(sys.argv[1]); s = f.streams.video[0]; s.thread_type = "AUTO"
-dal, al, ogni = float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]); primo, prossimo = None, dal
+av.logging.set_level(av.logging.PANIC)
+f = av.open(sys.stdin.readline().strip(), options={"rtsp_transport": "tcp"}, timeout=20); s = f.streams.video[0]; s.thread_type = "AUTO"
+dal, al, ogni = 0., float(sys.argv[1]), float(sys.argv[2]); primo, prossimo = None, dal
 def quadri():
-    for p in f.demux(s):
-        try: yield from p.decode()
-        except av.error.FFmpegError: pass
+    try:
+        for p in f.demux(s):
+            try: yield from p.decode()
+            except av.error.InvalidDataError: pass
+    except av.error.FFmpegError: pass      # fine del pezzo chiesto
 n = 0
 for q in quadri():
     n += 1; t = q.time if q.time is not None else n / 25.
@@ -2177,7 +2178,7 @@ for q in quadri():
 def video_cerca(nvr, dal, al):
     """Pezzi registrati tra due orari: [(inizio, fine, indirizzo)]. L'NVR scrive gli orari locali con la Z."""
     f = "%Y-%m-%dT%H:%M:%SZ"
-    for traccia in ("02", "01"):
+    for traccia in ("01",):
         corpo = ('<?xml version="1.0" encoding="utf-8"?><CMSearchDescription><searchID>%s</searchID><trackList><trackID>%d%s</trackID></trackList>'
                  '<timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList><maxResults>40</maxResults>'
                  '<searchResultPostion>0</searchResultPostion><metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList>'
@@ -2208,7 +2209,7 @@ def video_cerca(nvr, dal, al):
 def video_guarda(cfg, dal, minuti, con_foto):
     """Scarica, guarda e cancella. Gira da solo in sottofondo, con priorità bassa."""
     nvr, al, prog, occhi = Nvr(cfg), dal + minuti * 60, Passi(), OcchiVivi()
-    tmp, grezzi, fogli, visti, conti = os.path.join(OCCHI_DIR, "video.tmp"), [], 0, 0, {"entra": 0, "esce": 0}
+    grezzi, fogli, visti, conti = [], 0, 0, {"entra": 0, "esce": 0}
 
     def manda_foglio():
         v = prog.chiedi(b"", time.time(), 2)
@@ -2222,19 +2223,15 @@ def video_guarda(cfg, dal, minuti, con_foto):
         video_pronto()
         pezzi = video_cerca(nvr, dal, al)
         for a, b, uri in pezzi:
-            VIDEO["stato"] = "scarico il video delle %s" % time.strftime("%H:%M", time.localtime(a))
-            corpo, peso, t0 = '<?xml version="1.0" encoding="utf-8"?><downloadRequest><playbackURI>%s</playbackURI></downloadRequest>' % html.escape(uri, quote=False), 0, time.time()
-            with nvr.chiedi_video("/ISAPI/ContentMgmt/download", corpo, 60, "GET") as x, open(tmp, "wb") as f:
-                while True:
-                    d = x.read(1 << 20)
-                    if not d:
-                        break
-                    peso += len(d)
-                    if peso > VIDEO_MAX:
-                        raise RuntimeError("video troppo grande")
-                    f.write(d)
-            VIDEO["righe"].append("pezzo %s-%s: %d MB in %.0f s" % (time.strftime("%H:%M:%S", time.localtime(a)), time.strftime("%H:%M:%S", time.localtime(b)), peso >> 20, time.time() - t0))
-            p, t0 = subprocess.Popen(["nice", "-n", "19", OCCHI_PY, "-c", VIDEO_PROGRAMMA, tmp, str(max(0, dal - a)), str(al - a), ".35"], stdout=subprocess.PIPE, stderr=subprocess.PIPE), time.time()
+            a, b = max(a, dal), min(b, al)
+            if b - a < 1:
+                continue
+            f, quota, t0 = "%Y%m%dT%H%M%SZ", lambda x: urllib.parse.quote(str(x), safe=""), time.time()
+            m = re.search(r"/tracks/(\d+)", uri)
+            p = subprocess.Popen(["nice", "-n", "19", OCCHI_PY, "-c", VIDEO_PROGRAMMA, str(b - a), ".17"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p.stdin.write(("rtsp://%s:%s@%s:554/Streaming/tracks/%s/?starttime=%s&endtime=%s\n" % (quota(cfg["utente"]), quota(cfg["password"]), cfg["ip"].split(":")[0],
+                          m.group(1) if m else "%d01" % PASSI_TELE, time.strftime(f, time.localtime(a)), time.strftime(f, time.localtime(b)))).encode())
+            p.stdin.close()
             n = 0
             while True:
                 t = p.stdout.read(8)
@@ -2255,9 +2252,9 @@ def video_guarda(cfg, dal, minuti, con_foto):
                     VIDEO["righe"].append("%s %s %d" % (time.strftime("%H:%M:%S", time.localtime(ora)), f["verso"], q))
                 if n % 50 == 0:
                     VIDEO["stato"] = "guardo il video, arrivato alle %s" % time.strftime("%H:%M:%S", time.localtime(ora))
-            errore = p.stderr.read().decode("utf-8", "replace").strip()[-200:]
+            errore = re.sub(r"rtsp://\S+", "", p.stderr.read().decode("utf-8", "replace").strip().split("\n")[-1])[:120]
             p.wait()
-            VIDEO["righe"].append("%d immagini guardate in %.0f s%s" % (n, time.time() - t0, " · " + errore if errore and not n else ""))
+            VIDEO["righe"].append("%s-%s: " % (time.strftime("%H:%M:%S", time.localtime(a)), time.strftime("%H:%M:%S", time.localtime(b))) + "%d immagini guardate in %.0f s%s" % (n, time.time() - t0, " · " + errore if errore and not n else ""))
         if con_foto and fogli < 8:
             manda_foglio()
         VIDEO["dati"] = base64.b64encode(zlib.compress(json.dumps(grezzi, separators=(",", ":")).encode(), 9)).decode("ascii")
@@ -2267,8 +2264,6 @@ def video_guarda(cfg, dal, minuti, con_foto):
     finally:
         prog.chiudi()
         occhi.chiudi()
-        if os.path.exists(tmp):
-            os.remove(tmp)
         VIDEO["vivo"] = False
 
 
@@ -3301,6 +3296,8 @@ def avvia():
     threading.Thread(target=giro_parla, daemon=True).start()
     threading.Thread(target=giro_prepara, daemon=True).start()
     threading.Thread(target=giro_conta, args=(cfg,), daemon=True).start()
+    if os.path.exists(os.path.join(OCCHI_DIR, "video.tmp")):     # resto della versione 40
+        os.remove(os.path.join(OCCHI_DIR, "video.tmp"))
     threading.Thread(target=giro_passi, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_passi_conta, args=(cfg,), daemon=True).start()
     threading.Thread(target=giro_cortile, args=(cfg,), daemon=True).start()
