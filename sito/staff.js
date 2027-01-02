@@ -114,7 +114,7 @@ function htmlMappa(c) {
       ${zone}<rect x="66" y="4" width="325" height="190" rx="6" class="mpSala"/><g class="mpRack">${attrezzi}</g>${cose}
       <text x="${mapX(-23.4)}" y="${mapY(-3.4)}" class="mpEt" style="font-size:9px">Row</text><text x="${mapX(-20)}" y="${mapY(8.6)}" class="mpEt" style="font-size:9px">Bike</text>
       ${n === null ? `<text x="228" y="102" class="mpEt">Sala non vista in questo giro</text>` : pt.length ? pt.map(([x, y]) => `<circle cx="${mapX(x)}" cy="${mapY(y)}" r="6" class="mpUno"/>`).join("") : `<text x="210" y="102" class="mpEt">${n ? "Posizioni al prossimo conteggio" : "Nessuno in sala"}</text>`}</svg>
-    <figcaption class="tiny muted">${n ? `In sala <b style="color:var(--ink)">${n}</b>. ` : ""}Ogni punto è una persona, con uno scarto di circa un metro.${fuori && pt.length ? ` ${fuori === 1 ? "Un'altra persona è contata ma non ha" : `Altre ${fuori} sono contate ma non hanno`} una posizione sicura.` : ""}</figcaption></figure>`;
+    <figcaption class="tiny muted">${n ? `In sala <b style="color:var(--ink)">${n}</b>. ` : ""}Ogni punto è una persona, con uno scarto di circa un metro. I punti sono dell'ultimo conteggio, i numeri tengono conto degli ultimi tre: per un attimo possono non coincidere.${fuori && pt.length ? ` ${fuori === 1 ? "Un'altra persona è contata ma non ha" : `Altre ${fuori} sono contate ma non hanno`} una posizione sicura.` : ""}</figcaption></figure>`;
 }
 function htmlCamere(c) {
   if (!admin() || !c) return "";
