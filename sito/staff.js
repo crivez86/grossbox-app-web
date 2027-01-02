@@ -1109,7 +1109,7 @@ async function datiPiani() { if (!S.cache.piani) S.cache.piani = await api("pian
 azioni.vendi = (el) => esegui(el, async () => {
   const { piani, tesseramentoCent, cambioFasciaCent, codicePiani } = await datiPiani();
   const id = el.dataset.id;
-  codCassa = null;
+  codCassa = null; regaloCassa = null;
   const socio = (S.cache.scheda && S.cache.scheda.socio && S.cache.scheda.socio._id === id) ? S.cache.scheda.socio : (await caricaSoci()).find((s) => s._id === id);
   const tessOk = socio && socio.tessScadenza && socio.tessScadenza >= oggi();
   popup({
@@ -1130,9 +1130,10 @@ azioni.vendi = (el) => esegui(el, async () => {
       <div id="vFascia">${htmlSceltaFascia(socio && socio.fipeFascia)}</div>
       <label class="campo">Metodo di pagamento<select name="metodo" required>${METODI.map((m) => `<option>${m}</option>`).join("")}</select></label>
       ${segr() ? '<label class="campo">Importo diverso (facoltativo, €)<input type="text" name="importo" inputmode="decimal" data-decimale pattern="[0-9]+([.,][0-9]{1,2})?" title="Un numero, con la virgola per i centesimi (es. 12,50)" placeholder="lascia vuoto per il prezzo di listino"></label>' : ""}
-      <div class="campo" id="vCodice" hidden><label for="vCod">Codice sconto sul tesseramento (facoltativo)</label>
+      <div class="campo" id="vCodice" hidden><label for="vCod">Codice sconto (facoltativo)</label>
         <div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="text" id="vCod" class="maiusc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" style="flex:1;min-width:0"><button type="button" class="btn" data-act="codiceCassa">Applica</button></div>
         <p class="small" id="vCodEsito" role="status" style="margin:0"></p></div>
+      <div class="avviso ok" id="vRegalo" hidden></div>
       <div class="totale"><span>Totale</span><span id="vTot"></span></div>
       <p class="errore" role="alert"></p><button class="btn pri full" type="submit">Registra pagamento e ricevuta</button></form>`,
   });
@@ -1149,10 +1150,14 @@ azioni.vendi = (el) => esegui(el, async () => {
     document.getElementById("vFascia").hidden = !conTess;
     const cambio = f.piano.value === "cambio_fascia";
     f.tesseramento.closest("label").hidden = cambio; f.dataPartenza.closest("label").hidden = cambio;
-    const aMano = !!(f.importo && f.importo.value !== ""), conCod = conTess && !solo && !aMano && (codicePiani || []).includes(f.piano.value);
+    const aMano = !!(f.importo && f.importo.value !== ""), conCod = !aMano && (f.piano.value === "dropin" || (conTess && !solo && (codicePiani || []).includes(f.piano.value)));
+    const p = piani.find((x) => x.codice === f.piano.value), rg = regaloCassa && regaloCassa.uid === id && p && !aMano && !p.personal && !p.ingressi && p.codice !== "onramp" && p.prezzoCent > 0 ? Math.round((p.prezzoCent * regaloCassa.perc) / 100) : 0;
+    const vr2 = document.getElementById("vRegalo");
+    vr2.hidden = !rg; vr2.textContent = rg ? `Regalo di compleanno: sconto del ${regaloCassa.perc}% (− ${euro2(rg)}), già tolto dal totale.` : "";
+    f.dataset.regalo = rg ? "1" : "";
     document.getElementById("vCodice").hidden = !conCod;
     const sconto = conCod && codCassa && codCassa.piano === f.piano.value ? codCassa.scontoCent : 0;
-    const imp = aMano ? Math.round(Number(f.importo.value.replace(",", ".")) * 100) : Number(o.dataset.prezzo) + t - sconto;
+    const imp = aMano ? Math.round(Number(f.importo.value.replace(",", ".")) * 100) : Number(o.dataset.prezzo) + t - sconto - rg;
     document.getElementById("vTot").textContent = euro2(imp);
     // abbonamento a rate: piano delle rate mensili, la ricevuta di oggi vale come rata
     const nr = Number(o.dataset.rate) || 0, vr = document.getElementById("vRate");
@@ -1170,7 +1175,10 @@ azioni.vendi = (el) => esegui(el, async () => {
   cod.addEventListener("input", azzera); f.piano.addEventListener("change", azzera);
   cod.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); document.querySelector('[data-act="codiceCassa"]').click(); } });
   f.addEventListener("input", tot); f.addEventListener("change", tot); tot();
+  // sconto vinto col regalo di compleanno e non ancora usato
+  api("regaloSconto", { utenteId: id }).then((r) => { regaloCassa = r.sconto ? { ...r.sconto, uid: id } : null; if (f.isConnected) tot(); }).catch(() => {});
 });
+let regaloCassa = null;
 let codCassa = null; // codice sconto accettato dal server per questa vendita
 azioni.codiceCassa = (el) => esegui(el, async () => {
   const f = document.getElementById("formVendi"), e = document.getElementById("vCodEsito"), piano = f.piano.value;
@@ -1178,7 +1186,7 @@ azioni.codiceCassa = (el) => esegui(el, async () => {
   try {
     const r = await api("verificaCodice", { codice: document.getElementById("vCod").value, piano, utenteId: f.utenteId.value });
     codCassa = { ...r, piano };
-    e.style.color = "var(--ok)"; e.textContent = r.tessCent ? `Codice applicato: tesseramento a ${euro2(r.tessCent)}` : "Codice applicato: tesseramento gratis";
+    e.style.color = "var(--ok)"; e.textContent = r.omaggio ? "Codice di un amico valido: il drop-in è gratis" : r.tessCent ? `Codice applicato: tesseramento a ${euro2(r.tessCent)}` : "Codice applicato: tesseramento gratis";
   } catch (x) { e.style.color = "var(--bad)"; e.textContent = x.message; }
   f.dispatchEvent(new Event("change"));
 });
@@ -1189,10 +1197,11 @@ moduliInvio.vendi = async (f, d) => {
     utenteId: d.utenteId, piano: d.piano, dataPartenza: d.dataPartenza, tesseramento: !!d.tesseramento, tessScadenza: d.tessScadenza || "", metodo: d.metodo,
     ...(document.getElementById("vFascia") && !document.getElementById("vFascia").hidden && d.fipeFascia ? { fipeFascia: d.fipeFascia } : {}),
     importoCent: d.importo ? Math.round(Number(String(d.importo).replace(",", ".")) * 100) : undefined,
-    primaRata: d.primaRata || "", ratePagate: Number(d.ratePagate) || 1, ...(cod ? { codice: codCassa.codiceSconto } : {}),
+    primaRata: d.primaRata || "", ratePagate: Number(d.ratePagate) || 1, ...(cod ? { codice: codCassa.codiceSconto } : {}), ...(f.dataset.regalo ? { regalo: true } : {}),
     rataCent: d.rataImp ? Math.round(Number(String(d.rataImp).replace(",", ".")) * 100) : undefined,
   });
   S.cache.soci = null; S.cache.tessEl = null;
+  if (r.omaggio) { popup({ titolo: "Ingresso attivato", corpo: `<div class="avviso ok">Drop-in gratuito caricato, valido fino al ${dataIt(r.abbonamento.fine)}. Nessun pagamento e nessuna ricevuta.</div>`, piede: '<button class="btn pri full" data-act="chiudiPopupRicarica">Fatto</button>' }); return; }
   const prossima = r.abbonamento && r.abbonamento.conRate ? (r.abbonamento.rate || []).find((x) => !x.pagata) : null;
   popup({ titolo: "Registrato", corpo: `<div class="avviso ok">Ricevuta n. ${h(r.ricevuta)} emessa.${r.abbonamento ? ` Abbonamento valido dal ${dataIt(r.abbonamento.inizio)} al ${dataIt(r.abbonamento.fine)}.` : ""}${prossima ? ` Prossima rata (${prossima.n}/${r.abbonamento.rate.length}, ${euro(prossima.cent)}) il ${dataIt(prossima.scad)}: l'utente la può pagare dall'app.` : ""}</div>`, piede: `<button class="btn full" data-act="apriRicevuta" data-id="${r.ricevutaId}">Vedi / stampa ricevuta</button><button class="btn pri full" data-act="chiudiPopupRicarica">Fatto</button>` });
 };
@@ -1553,6 +1562,7 @@ schermi.altro = {
       ${puo("spazio") ? `<button class="el" data-act="vai" data-to="spazio"><span class="elIco">${icona("database")}</span><div class="cosa"><b>Spazio dati</b><span class="small muted">Quanto è pieno il database del piano Wix</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("aspetto") ? `<button class="el" data-act="vai" data-to="aspetto"><span class="elIco">${icona("immagine")}</span><div class="cosa"><b>Logo e icone</b><span class="small muted">Logo dell'app, favicon e icona della schermata Home</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("piani") ? `<button class="el" data-act="vai" data-to="piani"><span class="elIco">${icona("euro")}</span><div class="cosa"><b>Abbonamenti e prezzi</b><span class="small muted">Piani, tesseramento</span></div>${icona("chev", "chev")}</button>` : ""}
+      ${admin() ? `<button class="el" data-act="vai" data-to="regali"><span class="elIco">${icona("regalo")}</span><div class="cosa"><b>Regali di compleanno</b><span class="small muted">Accendi l'estrazione, scorte, premi usciti e da consegnare</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("fipe") ? `<button class="el" data-act="vai" data-to="fipe"><span class="elIco">${icona("medaglia")}</span><div class="cosa"><b>Tesseramento FIPE</b><span class="small muted">Robot del portale FIPE: tessere fatte, da pagare nel Carrello, da controllare</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("documenti") ? `<button class="el" data-act="vai" data-to="documenti"><span class="elIco">${icona("scudo")}</span><div class="cosa"><b>Regolamento e privacy</b><span class="small muted">Testi e versioni</span></div>${icona("chev", "chev")}</button>` : ""}
       ${puo("impostazioni") ? `<button class="el" data-act="vai" data-to="impostazioni"><span class="elIco">${icona("regola")}</span><div class="cosa"><b>Impostazioni</b><span class="small muted">Dati della società</span></div>${icona("chev", "chev")}</button>` : ""}
@@ -2343,6 +2353,33 @@ schermi.scadenze = {
       <h3>Tesseramenti (scaduti o entro 30 giorni)</h3>${lista(s.tesseramenti, "Tutti in regola.")}`;
   },
 };
+
+// ── Regali di compleanno (solo admin) ──
+schermi.regali = {
+  titolo: "Regali di compleanno", tab: "altro", indietro: "altro",
+  carica: async () => { S.cache.regali = await api("regaliStato"); },
+  html: () => {
+    const r = S.cache.regali, daDare = r.elenco.filter((x) => x.daDare), altri = r.elenco.filter((x) => !x.daDare);
+    const stato = (x) => (x.usatoIl ? `<span class="badge ok">${["paracalli", "occhiali"].includes(x.k) ? "consegnato" : ["sconto", "amico"].includes(x.k) ? "usato" : "caricato"}</span>` : x.scaduto ? '<span class="badge">scaduto</span>' : '<span class="badge warn">da usare</span>');
+    return `<div class="card"><div class="riga tra"><h3 style="margin:0">Estrazione</h3><label class="interr"><input type="checkbox" role="switch" data-act="regaliAttivo" ${r.attivo ? "checked" : ""} aria-label="Estrazione attiva per tutti"><span>${r.attivo ? "Attiva" : "Spenta"}</span></label></div>
+        <span class="small muted">${r.attivo ? `Attiva per tutti dal ${dataIt(r.dal)}. Chi compie gli anni ha 7 giorni per aprire il pacco.` : "Per ora la vedi solo tu, in prova. Chi compie gli anni trova solo gli auguri."}</span></div>
+      <div class="card"><h3>Premi del ${oggi().slice(0, 4)}</h3><div class="stack" style="gap:8px">${r.premi.map((p) => `<div class="riga tra small"><span>${h(p.nome)}</span><span class="num">${String(p.perc).replace(".", ",")}% · usciti <b>${r.usciti[p.k] || 0}</b>${p.k in r.tetti ? ` su ${r.tetti[p.k]}` : ""}</span></div>`).join("")}
+        <div class="riga tra small"><span>Drop-in a chi è senza abbonamento</span><span class="num">usciti <b>${r.usciti.dropin || 0}</b></span></div></div>
+        <form class="form" data-form="regaliTetti" style="margin-top:8px"><div class="date2"><label class="campo">Paracalli all'anno<input type="number" name="paracalli" min="0" max="99" value="${r.tetti.paracalli}" required></label><label class="campo">Occhiali all'anno<input type="number" name="occhiali" min="0" max="99" value="${r.tetti.occhiali}" required></label></div><p class="errore" role="alert"></p><button class="btn full" type="submit">Salva le scorte</button></form></div>
+      ${daDare.length ? `<h3>Da consegnare</h3><div class="lista">${daDare.map((x) => `<div class="el"><div class="cosa"><b>${h(x.chi)}</b><span class="small muted">${h(x.nome)} · vinto il ${dataIt(x.il)}</span></div><button class="btn sm" data-act="regaloDato" data-id="${h(x.id)}">Consegnato</button></div>`).join("")}</div>` : ""}
+      <h3>Premi usciti</h3>${altri.length ? `<div class="lista">${altri.map((x) => `<button class="el" data-act="apriSocio" data-id="${h(x.uid)}"><div class="cosa"><b>${h(x.chi)}</b><span class="small muted">${h(x.nome)} · ${dataIt(x.il)}${x.cod ? ` · ${h(x.cod)}` : ""}${x.usatoDa && x.usatoIl ? ` · ${h(x.usatoDa)}` : ""}</span></div>${stato(x)}</button>`).join("")}</div>` : '<p class="vuoto">Ancora nessuno.</p>'}`;
+  },
+};
+azioni.regaliAttivo = async (el) => {
+  const on = el.checked;
+  el.disabled = true;
+  try {
+    if (on && !(await conferma("Accendere l'estrazione per tutti?", "Da oggi chi compie gli anni apre il pacco e riceve davvero il premio. Puoi spegnerla quando vuoi: i premi già vinti restano validi.", "Accendi"))) { el.checked = false; el.disabled = false; return; }
+    S.cache.regali = await api("regaliSalva", { attivo: on }); S.cache.regaloMio = null; toast(on ? "Estrazione attiva per tutti" : "Estrazione spenta"); ridisegna();
+  } catch (e) { el.checked = !on; el.disabled = false; toast(e.message, true); }
+};
+moduliInvio.regaliTetti = async (f, d) => { S.cache.regali = await api("regaliSalva", { tetti: { paracalli: Number(d.paracalli), occhiali: Number(d.occhiali) } }); toast("Scorte salvate"); ridisegna(); };
+azioni.regaloDato = (el) => esegui(el, async () => { S.cache.regali = await api("regaloConsegnato", { id: el.dataset.id }); toast("Segnato come consegnato"); ridisegna(); });
 
 schermi.piani = {
   titolo: "Abbonamenti e prezzi", tab: "altro", indietro: "altro",

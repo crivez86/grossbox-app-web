@@ -297,7 +297,8 @@ function mostraDropinDaPagare() {
   if (!d || document.getElementById("velo")) return;
   popup({
     titolo: "Drop-in: manca il pagamento",
-    corpo: `<div class="avviso info"><div>🎟️ <b>${h(d.tipo || "Classe")}</b> – ${h(d.quando || "")}<br>Il drop-in costa <b>${euro(d.cent || 1500)}</b>: paga ora con carta e la classe viene prenotata subito a tuo nome.</div></div><p class="small muted">Finché non paghi il posto non è prenotato.</p>`,
+    corpo: `<div class="avviso info"><div>🎟️ <b>${h(d.tipo || "Classe")}</b> – ${h(d.quando || "")}<br>Il drop-in costa <b>${euro(d.cent || 1500)}</b>: paga ora con carta e la classe viene prenotata subito a tuo nome.</div></div><p class="small muted">Finché non paghi il posto non è prenotato.</p>
+      <div class="campo"><label for="dropinCod">Hai il codice di un amico?</label><div class="riga" style="flex-wrap:nowrap;gap:8px"><input type="text" id="dropinCod" class="maiusc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AMICO-…" style="flex:1;min-width:0"><button type="button" class="btn" data-act="dropinCodice">Usa</button></div></div>`,
     piede: `<button class="btn pri full" data-act="dropinPaga">Paga ${euro(d.cent || 1500)} con Nexi</button><button class="btn ghost full" data-act="dropinRinuncia">Non mi interessa più</button>`,
   });
 }
@@ -307,6 +308,15 @@ azioni.dropinPaga = async (el) => {
   try { const r = await api("pagaNexi", { piano: "dropin" }); vaiANexi(r.action, r.campi); }
   catch (e) { el.disabled = false; el.textContent = testo; toast(e.message, true); }
 };
+// ingresso regalato da un amico: niente pagamento, la classe scelta si prenota subito
+azioni.dropinCodice = async (el) => {
+  const codice = document.getElementById("dropinCod").value.trim();
+  if (!codice) { toast("Scrivi il codice.", true); return; }
+  el.disabled = true;
+  try { const r = await api("pagaNexi", { piano: "dropin", codice }); if (!r.omaggio) throw new Error("Codice non valido."); azioni.dropinOmaggio(r); }
+  catch (e) { el.disabled = false; toast(e.message, true); }
+};
+azioni.dropinOmaggio = (r) => { const d = dropinInSospeso(); if (!d) return false; prenotaDropinPagato(d, { attivato: true, omaggio: true, fine: r.fine }); return true; };
 azioni.dropinRinuncia = () => { try { localStorage.removeItem(DROPIN_DOPO); } catch (e) { /* niente */ } if (S.avvisi) S.avvisi.dropin = null; api("dropinRinuncia").catch(() => {}); chiudiPopup(); };
 // pagamento riuscito: prenota la classe scelta alla registrazione con l'ingresso appena comprato
 async function prenotaDropinPagato(d, s) {
@@ -316,8 +326,8 @@ async function prenotaDropinPagato(d, s) {
   await aggiornaMe().catch(() => {});
   chiudiPopup();
   const ricevuta = s.ricevutaId ? `<button class="btn full" data-act="apriRicevuta" data-id="${s.ricevutaId}">Vedi la ricevuta</button>` : "";
-  if (!errore) popup({ titolo: "Drop-in prenotato", corpo: `<div class="avviso ok">Pagamento riuscito: sei prenotato a <b>${h(d.tipo || "classe")}</b> – ${h(d.quando || "")}. Ti aspettiamo!</div><p class="small muted">Porta scarpe da ginnastica e una borraccia. Per qualsiasi cosa scrivici su WhatsApp.</p>`, piede: `${ricevuta}<button class="btn pri full" data-act="chiudiPopup">Ok</button>` });
-  else popup({ titolo: "Pagamento riuscito", corpo: `<div class="avviso warn">Pagamento riuscito, ma la classe non è stata prenotata (${h(errore)}). Il tuo ingresso è valido: scegli la classe dal palinsesto.</div>`, piede: `${ricevuta}<button class="btn pri full" data-act="vai" data-to="palinsesto">Prenota una classe</button>` });
+  if (!errore) popup({ titolo: "Drop-in prenotato", corpo: `<div class="avviso ok">${s.omaggio ? "Ingresso gratuito attivato" : "Pagamento riuscito"}: sei prenotato a <b>${h(d.tipo || "classe")}</b> – ${h(d.quando || "")}. Ti aspettiamo!</div><p class="small muted">Porta scarpe da ginnastica e una borraccia. Per qualsiasi cosa scrivici su WhatsApp.</p>`, piede: `${ricevuta}<button class="btn pri full" data-act="chiudiPopup">Ok</button>` });
+  else popup({ titolo: s.omaggio ? "Ingresso attivato" : "Pagamento riuscito", corpo: `<div class="avviso warn">${s.omaggio ? "Ingresso gratuito attivato" : "Pagamento riuscito"}, ma la classe non è stata prenotata (${h(errore)}). Il tuo ingresso è valido: scegli la classe dal palinsesto.</div>`, piede: `${ricevuta}<button class="btn pri full" data-act="vai" data-to="palinsesto">Prenota una classe</button>` });
 }
 function mostraEsitoPagamento(p) {
   // acquisto dal distributore (ordini GM…): si torna alla pagina del distributore

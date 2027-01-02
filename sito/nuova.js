@@ -2,6 +2,7 @@
 // Se questo file non si carica (es. senza rete) l'app resta quella di prima.
 import { VERSIONE_WEB, conferma, S, h, schermi, azioni, vai, ridisegna, ridisegnaChrome, icona, LOGO, imgSicura, iniziali, isStaff, oggi, addGiorni, giornoBreve, giornoLungo, numGiorno, apiVeloce, apiOffline, numeroVai, vibra, toast, htmlNews, api, htmlMedaglia, popup, htmlRateBarre, TIPI_ABB, bloccaSelezione, dataIt } from "/core.js?v=20261224i";
 import { htmlDispoScheda, inRampa } from "/onramp.js?v=20261224i";
+import { aggiornaMe } from "/app.js?v=20261224i";
 import { htmlAvvisiSocio, messaggioRitmo, messaggioRaccolta, raccolta, numRitmo, htmlClasse } from "/socio.js?v=20261224i";
 
 // "v2" (la 2.0 è per tutti) arriva solo con la risposta "me", come "beta"
@@ -207,49 +208,65 @@ const svgPacco = (aperto) => `<svg viewBox="0 0 172 166" aria-hidden="true">
   <g class="augCop"><path d="M18 52a6 6 0 0 1 6-6H148a6 6 0 0 1 6 6V74a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4Z" fill="#ff8a2a"/><path d="M112 46H148a6 6 0 0 1 6 6V74a4 4 0 0 1-4 4H112Z" fill="#e96a07"/><path d="M72 46H100V78H72Z" fill="#fff"/><path d="M91 46H100V78H91Z" fill="#dcdcd7"/>
     <path d="M86 46C66 46 38 38 40 20 42 4 70 8 86 46Z" fill="#f4f4f2"/><path d="M86 46C106 46 134 38 132 20 130 4 102 8 86 46Z" fill="#f4f4f2"/><path d="M82 42C68 40 50 34 51 23 53 15 70 20 82 42Z" fill="#c9c9c4"/><path d="M90 42C104 40 122 34 121 23 119 15 102 20 90 42Z" fill="#c9c9c4"/><circle cx="86" cy="43" r="9" fill="#fff"/></g></svg>`;
 const corAuguri = () => { let s = ""; const col = ["#fd7205", "#ffc23d", "#f4f4f2", "#ff5d52", "#5fc77e"]; for (let i = 0; i < 46; i++) { const a = -Math.PI * (0.06 + 0.88 * ((i * 0.618) % 1)), r = 90 + ((i * 53) % 120); s += `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r * 0.85)}px;--g:${(i * 97) % 540}deg;width:${6 + (i % 3) * 2}px;height:${9 + (i % 4) * 2}px;background:${col[i % 5]};animation-delay:${(0.2 + (i % 6) * 0.03).toFixed(2)}s"></i>`; } return `<span class="augCor" aria-hidden="true">${s}</span>`; };
-const htmlAuguri = (nome, aperto, ferma) => (aperto
+const htmlAuguri = (nome, aperto, ferma, dopo) => (aperto
   ? `<section class="aug aperto${ferma ? " ferma" : ""}" aria-label="Auguri di buon compleanno">${ferma ? "" : corAuguri()}<div class="augScena"><div class="augPacco">${svgPacco(true)}</div><img class="augLogo" src="${LOGO}" alt="GrossBox"></div>
       <b class="augT">Tanti auguri ${h(nome)}!</b><span class="augS">Oggi l'unico carico da alzare è una fetta di torta. Buon compleanno da tutta la famiglia GrossBox.</span></section>`
-  : `<button type="button" class="aug" data-act="apriAuguri"><span class="augPacco">${svgPacco(false)}</span><b class="augT">Oggi è la tua festa, ${h(nome)}!</b><span class="augS">GrossBox ti ha lasciato un pacco.</span><span class="augTocca">Aprilo</span></button>`);
+  : `<button type="button" class="aug" data-act="apriAuguri"><span class="augPacco">${svgPacco(false)}</span><b class="augT">${dopo ? `${h(nome)}, c'è un pacco per te!` : `Oggi è la tua festa, ${h(nome)}!`}</b><span class="augS">${dopo ? "È il regalo di GrossBox per il tuo compleanno." : "GrossBox ti ha lasciato un pacco."}</span><span class="augTocca">Aprilo</span></button>`);
 // il giorno arriva dal server: così una copia salvata ieri sul telefono non mostra gli auguri in ritardo
 const nomeAuguri = () => String((S.utente && S.utente.nome) || "").trim().split(/\s+/)[0];
 const auguriAperti = () => { try { return localStorage.getItem("gbAuguri") === `${S.utente._id}|${oggi()}`; } catch (e) { return S.cache.auguriAperti === oggi(); } };
-// estrazione del regalo di compleanno: il premio lo sceglie il server (regaloApri), qui c'è solo la scena. Per ora solo in prova sull'account admin.
+// estrazione del regalo di compleanno: il premio lo sceglie il server (regaloApri), qui c'è solo la scena. Finché non è attivo per tutti lo vede solo l'admin, in prova.
 const REGALI = {
-  amico: ["#fd7205", "Ingresso per un amico", "Hai vinto un ingresso per un amico", "Scegliete il giorno e venite insieme.", '<circle cx="26" cy="24" r="11" fill="#141414"/><path d="M6 62c0-15 9-22 20-22s20 7 20 22Z" fill="#141414"/><circle cx="52" cy="28" r="9" fill="#fd7205"/><path d="M36 62c1-13 7-19 16-19s16 6 16 19Z" fill="#fd7205"/>'],
-  credito: ["#2f9e5b", "5 € al distributore", "Hai vinto 5 € al distributore", "Li trovi nel tuo credito.", '<rect x="14" y="6" width="46" height="62" rx="6" fill="#141414"/><rect x="20" y="12" width="25" height="40" rx="3" fill="#2f9e5b"/><rect x="24" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="24" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><circle cx="53" cy="20" r="3.5" fill="#ffc23d"/><rect x="20" y="57" width="25" height="6" rx="2" fill="#555"/>'],
-  sconto: ["#d62839", "Sconto 5% sul rinnovo", "Hai vinto il 5% di sconto", "Vale sul prossimo rinnovo dell'abbonamento.", '<path d="M8 20h58a4 4 0 0 1 4 4v8a6 6 0 0 0 0 12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-8a6 6 0 0 0 0-12v-8a4 4 0 0 1 4-4Z" fill="#d62839"/><text x="37" y="48" font-family="Barlow Condensed" font-weight="800" font-size="29" fill="#fff" text-anchor="middle">-5%</text>'],
+  amico: ["#fd7205", "Ingresso per un amico", "Hai vinto un ingresso per un amico", "Mandagli il codice: il suo drop-in è gratis.", '<circle cx="26" cy="24" r="11" fill="#141414"/><path d="M6 62c0-15 9-22 20-22s20 7 20 22Z" fill="#141414"/><circle cx="52" cy="28" r="9" fill="#fd7205"/><path d="M36 62c1-13 7-19 16-19s16 6 16 19Z" fill="#fd7205"/>'],
+  credito: ["#2f9e5b", "2 € al distributore", "Hai vinto 2 € al distributore", "Li trovi già nel tuo credito.", '<rect x="14" y="6" width="46" height="62" rx="6" fill="#141414"/><rect x="20" y="12" width="25" height="40" rx="3" fill="#2f9e5b"/><rect x="24" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="24" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><circle cx="53" cy="20" r="3.5" fill="#ffc23d"/><rect x="20" y="57" width="25" height="6" rx="2" fill="#555"/>'],
+  sconto: ["#d62839", "Sconto 5% sul rinnovo", "Hai vinto il 5% di sconto", "Si applica da solo al prossimo rinnovo.", '<path d="M8 20h58a4 4 0 0 1 4 4v8a6 6 0 0 0 0 12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-8a6 6 0 0 0 0-12v-8a4 4 0 0 1 4-4Z" fill="#d62839"/><text x="37" y="48" font-family="Barlow Condensed" font-weight="800" font-size="29" fill="#fff" text-anchor="middle">-5%</text>'],
   paracalli: ["#7a4fd0", "Paracalli Velites", "Hai vinto un paio di paracalli Velites", "Passa al box: scegliamo insieme la taglia.", '<g fill="#141414"><path d="M9 26c0-9 5-17 13-17s13 8 13 17v22H9Z"/><path d="M39 26c0-9 5-17 13-17s13 8 13 17v22H39Z"/></g><g fill="#f4f4f2"><circle cx="16" cy="21" r="3"/><circle cx="22" cy="17" r="3"/><circle cx="28" cy="21" r="3"/><circle cx="46" cy="21" r="3"/><circle cx="52" cy="17" r="3"/><circle cx="58" cy="21" r="3"/></g><g fill="#7a4fd0"><rect x="6" y="50" width="32" height="14" rx="4"/><rect x="36" y="50" width="32" height="14" rx="4"/></g><path d="M37 49v16" stroke="#f4f4f2" stroke-width="3"/>'],
   occhiali: ["#1f8fb5", "Occhiali Velites", "Hai vinto un paio di occhiali Velites", "Passa al box a ritirarli.", '<path d="M3 24h68l-2 9c-2 13-8 19-17 19-8 0-12-5-15-12-3 7-7 12-15 12-9 0-15-6-17-19Z" fill="#141414"/><path d="M9 29h23c-1 10-4 17-11 17-6 0-10-5-12-17ZM42 29h23c-2 12-6 17-12 17-7 0-10-7-11-17Z" fill="#1f8fb5"/><path d="m14 32 9 0-7 9ZM47 32h9l-7 9Z" fill="#fff" opacity=".55"/>'],
-  ingresso: ["#e0a100", "Un ingresso omaggio", "Hai vinto un ingresso omaggio", "Una classe in più, offerta da noi.", '<rect x="4" y="33" width="66" height="8" rx="3" fill="#141414"/><rect x="14" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="50" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="8" y="24" width="6" height="26" rx="3" fill="#141414"/><rect x="60" y="24" width="6" height="26" rx="3" fill="#141414"/>'],
+  ingresso: ["#e0a100", "Un ingresso omaggio", "Hai vinto un ingresso omaggio", "È già sul tuo profilo: una classe in più, offerta da noi.", '<rect x="4" y="33" width="66" height="8" rx="3" fill="#141414"/><rect x="14" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="50" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="8" y="24" width="6" height="26" rx="3" fill="#141414"/><rect x="60" y="24" width="6" height="26" rx="3" fill="#141414"/>'],
 };
 // chi non ha un abbonamento da più di un mese non partecipa all'estrazione: nel pacco trova sempre un drop-in gratuito
 const REGALO_EX = { dropin: ["#fd7205", "Un drop-in gratuito", "Il tuo regalo è un drop-in gratuito", "Ci manchi! Torna ad allenarti con noi.", REGALI.amico[4].replace(/<circle cx="52".*$/, "").replace('cx="26"', 'cx="37"').replace("M6 62c0-15 9-22 20-22s20 7 20 22Z", "M13 62c0-15 10-22 24-22s24 7 24 22Z")] };
 const regaloDi = (k) => REGALI[k] || REGALO_EX[k];
 const cartaRegalo = (k, vince) => `<div class="regCarta${vince ? " vince" : ""}" style="--k:${regaloDi(k)[0]}"><svg viewBox="0 0 74 74">${regaloDi(k)[4]}</svg><b>${regaloDi(k)[1]}</b></div>`;
-function htmlRegalo(nome, k, ferma, al) {
-  const giro = Object.keys(REGALI), v = giro.indexOf(k), uno = v < 0, g = regaloDi(k);
+const dataRegalo = (al) => new Date(`${al}T12:00:00`).toLocaleDateString("it-IT", { day: "numeric", month: "long", ...(al.slice(0, 4) === oggi().slice(0, 4) ? {} : { year: "numeric" }) });
+// che cosa si fa col premio: il pulsante cambia da premio a premio
+const htmlUsaRegalo = (k, cod) => (k === "amico" && cod ? `<b class="regCod">${h(cod)}</b><button type="button" class="augTocca" data-act="regaloInvia" data-cod="${h(cod)}">Manda il codice</button>`
+  : k === "ingresso" || k === "dropin" ? '<button type="button" class="augTocca" data-act="vai" data-to="palinsesto">Prenota una classe</button>' : "");
+function htmlRegalo(nome, r, ferma) {
+  const k = r.k, al = r.al, giro = Object.keys(REGALI), v = giro.indexOf(k), uno = v < 0, g = regaloDi(k);
   // 20 carte, la diciottesima è quella estratta; le altre girano in ordine, così due vicine non sono mai uguali
   const nastro = uno ? cartaRegalo(k, true) : Array.from({ length: 20 }, (_, i) => cartaRegalo(giro[(v + i - 17 + 20 * giro.length) % giro.length], i === 17)).join("");
   return `<section class="aug premio aperto${uno ? " uno" : ""}${ferma ? " ferma" : ""}" aria-label="${h(g[2])}">${ferma ? "" : corAuguri()}<b class="augT">Tanti auguri ${h(nome)}!</b>
     <div class="regEst" aria-hidden="true"><i class="regFreccia"></i><div class="regEntra"><div class="regNastro">${nastro}</div></div></div><div class="regScatola" aria-hidden="true">${svgPacco(true)}</div>
-    <div class="regDopo"><b class="augT">${h(g[2])}</b><span class="augS">${h(g[3])}${al ? ` Hai tempo fino al ${h(new Date(`${al}T12:00:00`).toLocaleDateString("it-IT", { day: "numeric", month: "long" }))}.` : ""}</span><button type="button" class="augTocca" data-act="regaloAncora" data-caso="socio">${uno ? "Prova l'estrazione" : "Riprova l'estrazione"}</button><button type="button" class="regAltro" data-act="regaloAncora" data-caso="ex">${uno ? "Rivedi il pacco di chi è senza abbonamento" : "Vedi il pacco di chi è senza abbonamento"}</button><span class="regProva">Prova visibile solo a te: nessun premio viene assegnato.</span><span class="regPrima" aria-hidden="true">Che cosa ci sarà dentro?</span></div></section>`;
+    <div class="regDopo"><b class="augT">${h(g[2])}</b><span class="augS">${h(g[3])}${al ? ` Hai tempo fino al ${h(dataRegalo(al))}.` : ""}</span>${r.prova
+    ? `<button type="button" class="augTocca" data-act="regaloAncora" data-caso="socio">${uno ? "Prova l'estrazione" : "Riprova l'estrazione"}</button><button type="button" class="regAltro" data-act="regaloAncora" data-caso="ex">${uno ? "Rivedi il pacco di chi è senza abbonamento" : "Vedi il pacco di chi è senza abbonamento"}</button><span class="regProva">Prova visibile solo a te: nessun premio viene assegnato.</span>`
+    : htmlUsaRegalo(k, r.cod)}<span class="regPrima" aria-hidden="true">Che cosa ci sarà dentro?</span></div></section>`;
 }
 const regaloInProva = () => !!(S.avvisi && S.avvisi.regalo === "prova");
+const regaloDaAprire = () => !!(S.avvisi && (S.avvisi.regalo === "prova" || S.avvisi.regalo === "attivo"));
+// dopo il giorno dell'apertura il premio ancora da usare resta in una scheda piccola (Home per una settimana, pagina Abbonamento finché vale)
+export function htmlMieiRegali(soloRecenti) {
+  return ((S.avvisi && S.avvisi.regali) || []).filter((r) => r.al && regaloDi(r.k) && (!r.usato || ["ingresso", "dropin"].includes(r.k)) && (!soloRecenti || r.il >= addGiorni(oggi(), -7))).map((r) => `<div class="card regMio" style="--k:${regaloDi(r.k)[0]}"><svg viewBox="0 0 74 74" aria-hidden="true">${regaloDi(r.k)[4]}</svg><div><b>${h(regaloDi(r.k)[1])}</b><span class="small muted">${h(regaloDi(r.k)[3])} Vale fino al ${h(dataRegalo(r.al))}.</span>${r.k === "amico" && r.cod ? `<span class="regCod">${h(r.cod)}</span><button type="button" class="btn sm" data-act="regaloInvia" data-cod="${h(r.cod)}">Manda il codice</button>` : ""}</div></div>`).join("");
+}
 const htmlCompleanno = () => {
-  if (regaloInProva()) { const r = S.cache.regaloProva; return r ? htmlRegalo(nomeAuguri(), r.k, Date.now() - r.il > 5500, r.al) : htmlAuguri(nomeAuguri(), false, true); }
-  return S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "";
+  const r = S.cache.regaloMio;   // appena aperto: resta com'è finché non si chiude l'app
+  if (r && r.uid === (S.utente && S.utente._id) && r.giorno === oggi()) return htmlRegalo(nomeAuguri(), r, Date.now() - r.il > 5500);
+  if (regaloDaAprire()) return htmlAuguri(nomeAuguri(), false, true, !regaloInProva() && S.avvisi.compleanno !== oggi());
+  const mio = ((S.avvisi && S.avvisi.regali) || []).find((x) => x.il === oggi() && regaloDi(x.k));
+  if (mio) return htmlRegalo(nomeAuguri(), mio, true);
+  return htmlMieiRegali(true) || (S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "");
 };
 azioni.apriAuguri = async (el) => {
-  if (regaloInProva()) {
+  if (regaloDaAprire()) {
     if (el.dataset.apro) return;
     el.dataset.apro = "1"; vibra();
     try {
       const r = await api("regaloApri", { caso: S.cache.regaloCaso || "socio" });
-      if (!regaloDi(r.premio)) throw new Error("Aggiorna l'app e riprova.");
-      S.cache.regaloProva = { k: r.premio, al: r.al || "", il: Date.now() };
+      if (!regaloDi(r.premio)) throw new Error("Aggiorna l'app per aprire il pacco.");
+      const mio = S.cache.regaloMio = { k: r.premio, al: r.al || "", cod: r.cod || "", prova: !!r.prova, uid: S.utente._id, giorno: oggi(), il: Date.now() };
+      if (!r.prova) { S.avvisi.regalo = ""; S.cache.mioCredito = undefined; aggiornaMe().catch(() => {}); }
       const qui = el.isConnected ? el : document.querySelector(".nh .aug");
-      if (qui) qui.outerHTML = htmlRegalo(nomeAuguri(), r.premio, false, r.al);
+      if (qui) qui.outerHTML = htmlRegalo(nomeAuguri(), mio, false);
     } catch (e) { delete el.dataset.apro; toast(e.message, true); }
     return;
   }
@@ -257,7 +274,12 @@ azioni.apriAuguri = async (el) => {
   try { localStorage.setItem("gbAuguri", `${S.utente._id}|${oggi()}`); } catch (e) { /* si riapre la prossima volta */ }
   vibra(); el.outerHTML = htmlAuguri(nomeAuguri(), true, false);
 };
-azioni.regaloAncora = (el) => { S.cache.regaloProva = null; S.cache.regaloCaso = el.dataset.caso; const c = el.closest(".aug"); if (c) c.outerHTML = htmlAuguri(nomeAuguri(), false, true); };
+azioni.regaloAncora = (el) => { S.cache.regaloMio = null; S.cache.regaloCaso = el.dataset.caso; const c = el.closest(".aug"); if (c) c.outerHTML = htmlAuguri(nomeAuguri(), false, true); };
+azioni.regaloInvia = async (el) => {
+  const cod = el.dataset.cod, testo = `Ti regalo un ingresso da GrossBox! Come si usa:\n1. Registrati su https://grossbox.app\n2. Quando lo staff ti approva, apri Altro → Abbonamento → Acquista abbonamento\n3. Scegli Drop-in e scrivi il codice ${cod}\nL'ingresso è gratis: poi fissiamo il giorno e ci alleniamo insieme 💪`;
+  if (typeof navigator.share === "function") { try { await navigator.share({ text: testo }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+  window.open(`https://wa.me/?text=${encodeURIComponent(testo)}`, "_blank");
+};
 function htmlSettimana(scelto) {
   // questa settimana e, scorrendo di lato, la prossima (fin dove arriva il palinsesto)
   const o = oggi(), l = lunedi(o), mie = S.cache.mie || [], pross = mieProssime();
@@ -1581,4 +1603,4 @@ button.pcC{cursor:pointer}.pcC:hover{background:#36363b}
 @media (prefers-reduced-motion:reduce){body.nuova *,body.nuova *::before,#nhFondo svg{animation:none!important;transition:none!important}}
 `;
 
-S.nuova = { attiva, voci: () => (soloGare() ? VOCI_GARE : VOCI_SOCIO).map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe, quieto, allunga };
+S.nuova = { attiva, voci: () => (soloGare() ? VOCI_GARE : VOCI_SOCIO).map((v) => ({ ...v })), chrome, spegni, prima, dopo, porta, righe, quieto, allunga, regali: () => htmlMieiRegali(false) };

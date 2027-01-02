@@ -348,7 +348,7 @@ schermi.abbonamento = {
     // pacchetti Personal: crediti dei personal training, separati dall'abbonamento delle classi
     const pt = av.personal ? `<div class="card" style="gap:6px"><div class="riga tra"><h3 style="margin:0">Personal training</h3><span class="badge ${av.personal.crediti ? "ok" : "warn"}">${av.personal.crediti} ${av.personal.crediti === 1 ? "credito" : "crediti"}</span></div>
       <span class="small muted">${h(av.personal.pacchetti.join(", "))}${av.personal.fine ? ` · validi fino al ${dataIt(av.personal.fine)}` : ""}</span>${S.nuova && S.nuova.attiva() ? "" : (av.personal.dettagli || []).filter((x) => x.onramp).slice(0, 1).map(htmlDispoScheda).join("")}</div>` : "";
-    return `${stato}${htmlRateSocio(av.rata, a, av.rateAuto)}${prossimo}${htmlSospensioniSocio(av.sospensioni)}${pt}<div>${tess}</div>
+    return `${stato}${htmlRateSocio(av.rata, a, av.rateAuto)}${prossimo}${htmlSospensioniSocio(av.sospensioni)}${pt}${S.nuova && S.nuova.regali ? S.nuova.regali() : ""}<div>${tess}</div>
       <button class="btn pri full" data-act="apriRinnovo">${a ? "Rinnova abbonamento" : "Acquista abbonamento"}</button>
       <h3>Pagamenti e ricevute</h3>
       ${p.pagamenti.length ? `<div class="lista">${p.pagamenti.map((r) => `<button class="el" data-act="apriRicevuta" data-id="${r._id}">
@@ -507,6 +507,7 @@ function htmlScelta(motivo) {
       <p class="small" id="esitoCodice" role="status" style="margin:0"></p></div>
     <div class="card" style="gap:6px"><div class="riga tra small"><span>Abbonamento</span><span id="tAbb"></span></div>
       <div class="riga tra small" id="rigaTess" hidden><span>Tesseramento <span class="muted">(da rinnovare, obbligatorio)</span></span><span id="tTess"></span></div>
+      <div class="riga tra small" id="rigaRegalo" hidden style="color:var(--ok)"><span>Regalo di compleanno</span><b id="tRegalo"></b></div>
       <div class="riga tra small" id="rigaSconto" hidden style="color:var(--ok)"><span id="nSconto"></span><b id="tSconto"></b></div>
       <div class="sep"></div><div class="totale"><span>Totale</span><span id="tTot"></span></div></div>
     <div id="campoFascia" hidden>${htmlSceltaFascia(u.fipeFascia)}</div>
@@ -524,18 +525,27 @@ function aggiornaTotale() {
   const tess = !piano.senzaTesseramento && (!u.tessScadenza || u.tessScadenza < dataP);
   const tCent = tess ? S.info.tesseramentoCent : 0;
   // codice sconto sul tesseramento: solo per gli abbonamenti che ne hanno uno attivo; cambiando abbonamento lo sconto si toglie
-  const conCodice = tess && (S.info.codicePiani || []).includes(piano.codice), sc = conCodice && scontoOk && scontoOk.piano === piano.codice ? scontoOk : null;
+  // sul Drop-in il codice è quello dell'ingresso regalato da un amico: lo rende gratis
+  const conCodice = piano.codice === "dropin" || (tess && (S.info.codicePiani || []).includes(piano.codice)), sc = conCodice && scontoOk && scontoOk.piano === piano.codice ? scontoOk : null;
   document.getElementById("campoCodice").hidden = !conCodice;
   document.getElementById("rigaSconto").hidden = !sc;
   if (sc) { document.getElementById("nSconto").textContent = `Codice ${sc.codiceSconto}`; document.getElementById("tSconto").textContent = `− ${euro(sc.scontoCent)}`; }
+  // sconto vinto col pacco di compleanno: lo applica il server, qui si mostra
+  const rg = scontoRegaloDi(piano);
+  document.getElementById("rigaRegalo").hidden = !rg;
+  document.getElementById("tRegalo").textContent = `− ${euro(rg)}`;
   document.getElementById("campoData").hidden = !!piano.ingressi;
   document.getElementById("campoRic").hidden = !piano.rate;
   document.getElementById("rigaTess").hidden = !tess;
   document.getElementById("campoFascia").hidden = !tess;
   document.getElementById("tAbb").textContent = euro(piano.prezzoCent) + (piano.rate ? " (1ª rata)" : "");
   document.getElementById("tTess").textContent = euro(tCent);
-  document.getElementById("tTot").textContent = euro(piano.prezzoCent + tCent - (sc ? sc.scontoCent : 0));
+  document.getElementById("tTot").textContent = euro(piano.prezzoCent + tCent - rg - (sc ? sc.scontoCent : 0));
+  const paga = document.querySelector('[data-act="pagaNexi"]');
+  if (paga && !paga.disabled) paga.textContent = sc && sc.omaggio ? "Attiva il drop-in gratuito" : "Paga con Nexi";
 }
+// centesimi dello sconto del 5% ancora da usare (stesse regole di scontoRegalo sul server)
+const scontoRegaloDi = (p) => (((S.avvisi && S.avvisi.regali) || []).some((r) => r.k === "sconto" && !r.usato) && !p.personal && !p.ingressi && p.codice !== "onramp" ? Math.round(p.prezzoCent * 0.05) : 0);
 let scontoOk = null; // codice accettato dal server: { piano, codiceSconto, tessCent, scontoCent }
 azioni.applicaCodice = (el) => esegui(el, async () => {
   const f = document.getElementById("formRinnovo"), e = document.getElementById("esitoCodice");
@@ -545,7 +555,7 @@ azioni.applicaCodice = (el) => esegui(el, async () => {
     const r = await api("verificaCodice", { codice: document.getElementById("codiceSconto").value, piano, dataPartenza: f.dataPartenza.value });
     if (!r.codiceSconto) throw new Error("Codice non valido.");
     scontoOk = { ...r, piano };
-    e.style.color = "var(--ok)"; e.textContent = r.tessCent ? `Codice applicato: tesseramento a ${euro(r.tessCent)}.` : "Codice applicato: il tesseramento è gratis!";
+    e.style.color = "var(--ok)"; e.textContent = r.omaggio ? "Codice valido: il drop-in è gratis!" : r.tessCent ? `Codice applicato: tesseramento a ${euro(r.tessCent)}.` : "Codice applicato: il tesseramento è gratis!";
   } catch (x) { e.style.color = "var(--bad)"; e.textContent = x.message; }
   if (document.getElementById("formRinnovo") === f) aggiornaTotale();
 });
@@ -581,11 +591,18 @@ azioni.pagaNexi = (el) => esegui(el, async () => {
   // codice scritto ma non applicato: meglio dirlo prima di pagare il prezzo pieno
   const campoC = document.getElementById("campoCodice"), sc = !campoC.hidden && scontoOk && scontoOk.piano === piano.codice ? scontoOk : null;
   if (!campoC.hidden && !sc && document.getElementById("codiceSconto").value.trim()) { document.getElementById("errRinnovo").textContent = "Hai scritto un codice sconto: tocca Applica, oppure cancellalo per pagare il prezzo intero."; return; }
-  el.textContent = "Ti porto su Nexi…";
+  el.textContent = sc && sc.omaggio ? "Attivo l'ingresso…" : "Ti porto su Nexi…";
   const fascia = !document.getElementById("campoFascia").hidden && f.querySelector("input[name=fipeFascia]:checked");
   const r = await api("pagaNexi", { piano: sel.value, dataPartenza: f.dataPartenza.value, consensoRicorrente: !!f.consensoRicorrente.checked, ...(fascia ? { fipeFascia: fascia.value } : {}), ...(sc ? { codice: sc.codiceSconto } : {}) });
+  if (r.omaggio) return esitoOmaggio(r);
   vaiANexi(r.action, r.campi);
 });
+// codice di un amico: niente pagamento, l'ingresso è già sul profilo. Con un drop-in già scelto alla registrazione si prenota subito la classe
+function esitoOmaggio(r) {
+  S.cache.pag = null;
+  if (azioni.dropinOmaggio && azioni.dropinOmaggio(r)) return;
+  aggiornaMe().catch(() => {}).then(() => { chiudiPopup(); popup({ titolo: "Ingresso attivato", corpo: `<div class="avviso ok">Il tuo drop-in gratuito è attivo fino al ${dataIt(r.fine)}. Scegli la classe e ti aspettiamo!</div>`, piede: '<button class="btn pri full" data-act="vai" data-to="palinsesto">Prenota una classe</button>' }); });
+}
 // Ricevuta stampabile (Salva come PDF dal menu di stampa)
 azioni.apriRicevuta = (el) => esegui(el, async () => {
   const r = await api("ricevuta", { id: el.dataset.id });
