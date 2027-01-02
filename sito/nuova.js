@@ -214,12 +214,45 @@ const htmlAuguri = (nome, aperto, ferma) => (aperto
 // il giorno arriva dal server: così una copia salvata ieri sul telefono non mostra gli auguri in ritardo
 const nomeAuguri = () => String((S.utente && S.utente.nome) || "").trim().split(/\s+/)[0];
 const auguriAperti = () => { try { return localStorage.getItem("gbAuguri") === `${S.utente._id}|${oggi()}`; } catch (e) { return S.cache.auguriAperti === oggi(); } };
-const htmlCompleanno = () => (S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "");
-azioni.apriAuguri = (el) => {
+// estrazione del regalo di compleanno: il premio lo sceglie il server (regaloApri), qui c'è solo la scena. Per ora solo in prova sull'account admin.
+const REGALI = {
+  amico: ["#fd7205", "Ingresso per un amico", "Hai vinto un ingresso per un amico", "Scegliete il giorno e venite insieme.", '<circle cx="26" cy="24" r="11" fill="#141414"/><path d="M6 62c0-15 9-22 20-22s20 7 20 22Z" fill="#141414"/><circle cx="52" cy="28" r="9" fill="#fd7205"/><path d="M36 62c1-13 7-19 16-19s16 6 16 19Z" fill="#fd7205"/>'],
+  credito: ["#2f9e5b", "5 € al distributore", "Hai vinto 5 € al distributore", "Li trovi nel tuo credito.", '<rect x="14" y="6" width="46" height="62" rx="6" fill="#141414"/><rect x="20" y="12" width="25" height="40" rx="3" fill="#2f9e5b"/><rect x="24" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="17" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="24" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><rect x="34" y="35" width="7" height="13" rx="2" fill="#f4f4f2"/><circle cx="53" cy="20" r="3.5" fill="#ffc23d"/><rect x="20" y="57" width="25" height="6" rx="2" fill="#555"/>'],
+  sconto: ["#d62839", "Sconto 5% sul rinnovo", "Hai vinto il 5% di sconto", "Vale sul prossimo rinnovo dell'abbonamento.", '<path d="M8 20h58a4 4 0 0 1 4 4v8a6 6 0 0 0 0 12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-8a6 6 0 0 0 0-12v-8a4 4 0 0 1 4-4Z" fill="#d62839"/><text x="37" y="48" font-family="Barlow Condensed" font-weight="800" font-size="29" fill="#fff" text-anchor="middle">-5%</text>'],
+  ingresso: ["#e0a100", "Un ingresso omaggio", "Hai vinto un ingresso omaggio", "Una classe in più, offerta da noi.", '<rect x="4" y="33" width="66" height="8" rx="3" fill="#141414"/><rect x="14" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="50" y="17" width="10" height="40" rx="4" fill="#e0a100"/><rect x="8" y="24" width="6" height="26" rx="3" fill="#141414"/><rect x="60" y="24" width="6" height="26" rx="3" fill="#141414"/>'],
+};
+const cartaRegalo = (k, vince) => `<div class="regCarta${vince ? " vince" : ""}" style="--k:${REGALI[k][0]}"><svg viewBox="0 0 74 74">${REGALI[k][4]}</svg><b>${REGALI[k][1]}</b></div>`;
+function htmlRegalo(nome, k, ferma) {
+  const giro = Object.keys(REGALI), v = giro.indexOf(k);
+  // 20 carte, la diciottesima è quella estratta; le altre girano in ordine, così due vicine non sono mai uguali
+  const nastro = Array.from({ length: 20 }, (_, i) => cartaRegalo(giro[(v + i - 17 + 20) % 4], i === 17)).join("");
+  return `<section class="aug premio aperto${ferma ? " ferma" : ""}" aria-label="${h(REGALI[k][2])}">${ferma ? "" : corAuguri()}<b class="augT">Tanti auguri ${h(nome)}!</b>
+    <div class="regEst" aria-hidden="true"><i class="regFreccia"></i><div class="regEntra"><div class="regNastro">${nastro}</div></div></div><div class="regScatola" aria-hidden="true">${svgPacco(true)}</div>
+    <div class="regDopo"><b class="augT">${h(REGALI[k][2])}</b><span class="augS">${h(REGALI[k][3])}</span><button type="button" class="augTocca" data-act="regaloAncora">Riprova l'estrazione</button><span class="regProva">Prova visibile solo a te: nessun premio viene assegnato.</span><span class="regPrima" aria-hidden="true">Che cosa ci sarà dentro?</span></div></section>`;
+}
+const regaloInProva = () => !!(S.avvisi && S.avvisi.regalo === "prova");
+const htmlCompleanno = () => {
+  if (regaloInProva()) { const r = S.cache.regaloProva; return r ? htmlRegalo(nomeAuguri(), r.k, Date.now() - r.il > 5500) : htmlAuguri(nomeAuguri(), false, true); }
+  return S.avvisi && S.avvisi.compleanno === oggi() ? htmlAuguri(nomeAuguri(), auguriAperti(), true) : "";
+};
+azioni.apriAuguri = async (el) => {
+  if (regaloInProva()) {
+    if (el.dataset.apro) return;
+    el.dataset.apro = "1"; vibra();
+    try {
+      const r = await api("regaloApri", {});
+      if (!REGALI[r.premio]) throw new Error("Aggiorna l'app e riprova.");
+      S.cache.regaloProva = { k: r.premio, il: Date.now() };
+      const qui = el.isConnected ? el : document.querySelector(".nh .aug");
+      if (qui) qui.outerHTML = htmlRegalo(nomeAuguri(), r.premio, false);
+    } catch (e) { delete el.dataset.apro; toast(e.message, true); }
+    return;
+  }
   S.cache.auguriAperti = oggi();
   try { localStorage.setItem("gbAuguri", `${S.utente._id}|${oggi()}`); } catch (e) { /* si riapre la prossima volta */ }
   vibra(); el.outerHTML = htmlAuguri(nomeAuguri(), true, false);
 };
+azioni.regaloAncora = (el) => { S.cache.regaloProva = null; const c = el.closest(".aug"); if (c) c.outerHTML = htmlAuguri(nomeAuguri(), false, true); };
 function htmlSettimana(scelto) {
   // questa settimana e, scorrendo di lato, la prossima (fin dove arriva il palinsesto)
   const o = oggi(), l = lunedi(o), mie = S.cache.mie || [], pross = mieProssime();
